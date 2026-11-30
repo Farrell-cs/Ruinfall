@@ -11,9 +11,9 @@ public class CameraFollow {
     private final OrthographicCamera camera;
     private final PlayerController target;
 
-    private final Vector2 baseOffset = new Vector2(0.0f, 2.2f);
-    private float lookAheadX = 1.8f;
-    private float smoothSpeed = 10.0f;
+    private final Vector2 baseOffset = new Vector2(0.0f, 2.6f);
+    private float lookAheadX = 2.8f;
+    private float smoothSpeed = 9.0f;
     private float minY = 0.0f;
 
     private Rectangle worldBounds;

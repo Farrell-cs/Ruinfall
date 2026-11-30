@@ -7,8 +7,8 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
-import com.Ruinfall.frontend.objects.enemies.WormBoss;
-import com.Ruinfall.frontend.objects.enemies.WormSegment;
+import com.Ruinfall.frontend.objects.enemies.DragonSegment;
+import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.states.SwingState;
@@ -129,7 +129,7 @@ public class Barrels extends Rock {
     public void onCollision(Collidable other) {
         if (!active) return;
 
-        if (other instanceof WormBoss || other instanceof WormSegment || other instanceof Stalactite) {
+        if (other instanceof FakeDragon || other instanceof DragonSegment || other instanceof Stalactite) {
             onHeavyImpact();
             return;
         }
@@ -236,9 +236,9 @@ public class Barrels extends Rock {
     }
 
     /**
-     * Applies AoE damage to nearby WormBoss hitboxes and knocks back nearby enemy projectiles.
+     * Applies AoE damage to nearby FakeDragon hitboxes and knocks back nearby enemy projectiles.
      */
-    public void detonate(WormBoss boss, BulletManager bulletManager) {
+    public void detonate(FakeDragon boss, BulletManager bulletManager) {
         if (detonated) {
             return;
         }
@@ -255,10 +255,12 @@ public class Barrels extends Rock {
                 float dx = bx - cx;
                 float dy = by - cy;
                 if (dx * dx + dy * dy <= radiusSq) {
-                    boss.takeDamage(explosionDamage);
+                    float dist = (float) Math.sqrt(Math.max(0.0001f, dx * dx + dy * dy));
+                    boss.takeDamage(explosionDamage, FakeDragon.DamageSource.EXPLOSION, bx, by, dx / dist, dy / dist);
                     break;
                 }
             }
+            boss.accelerateStage3Phase(0.75f);
         }
 
         if (bulletManager != null) {

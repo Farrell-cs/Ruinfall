@@ -65,7 +65,12 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         Color targetColor = resolveBlockColor();
 
         Color prev = batch.getColor();
-        batch.setColor(targetColor);
+        if (player.isInvulnerable()) {
+            boolean blink = ((int) (flashTimer * 24.0f)) % 2 == 0;
+            batch.setColor(targetColor.r, targetColor.g, targetColor.b, blink ? 0.35f : 0.95f);
+        } else {
+            batch.setColor(targetColor);
+        }
         batch.draw(blockTexture, bounds.x, bounds.y, bounds.width, bounds.height);
 
         // Visual slash effect when in SwingState
@@ -76,16 +81,39 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         }
 
         // Dash cooldown indicator bar above player while recharging
+        float indicatorY = bounds.y + bounds.height + 0.18f;
         if (player.getDashes().getCooldownRemaining() > 0.0f) {
             float progress = player.getDashes().getCooldownProgress();
             float barW = 0.9f;
             float barH = 0.12f;
             float barX = bounds.x + (bounds.width - barW) * 0.5f;
-            float barY = bounds.y + bounds.height + 0.18f;
             batch.setColor(0.12f, 0.12f, 0.16f, 0.85f);
-            batch.draw(blockTexture, barX, barY, barW, barH);
+            batch.draw(blockTexture, barX, indicatorY, barW, barH);
             batch.setColor(0.25f, 0.85f, 1.0f, 0.95f);
-            batch.draw(blockTexture, barX, barY, barW * progress, barH);
+            batch.draw(blockTexture, barX, indicatorY, barW * progress, barH);
+            indicatorY += 0.18f;
+        }
+
+        // Bomb cooldown indicator bar above player while recharging
+        if (!player.canDropBomb()) {
+            float progress = player.getBombCooldownProgress();
+            float barW = 0.9f;
+            float barH = 0.10f;
+            float barX = bounds.x + (bounds.width - barW) * 0.5f;
+            batch.setColor(0.12f, 0.12f, 0.16f, 0.85f);
+            batch.draw(blockTexture, barX, indicatorY, barW, barH);
+            batch.setColor(1.0f, 0.62f, 0.18f, 0.95f);
+            batch.draw(blockTexture, barX, indicatorY, barW * progress, barH);
+            indicatorY += 0.16f;
+        }
+
+        // Double-jump ready feather pip above player when airborne
+        if (!player.isGrounded() && player.canAirJump()) {
+            float pipW = 0.24f;
+            float pipH = 0.14f;
+            float pipX = bounds.x + (bounds.width - pipW) * 0.5f;
+            batch.setColor(0.85f, 0.96f, 1.0f, 0.92f);
+            batch.draw(blockTexture, pipX, indicatorY, pipW, pipH);
         }
 
         batch.setColor(prev);

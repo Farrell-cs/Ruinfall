@@ -20,7 +20,7 @@ public class GrapplePoint extends GameObject {
     private GrappleState currentState = GrappleState.IDLE;
     private float grappleRadius;
     private float cooldownTimer = 0f;
-    private final float cooldownDuration = 0.35f;
+    private final float cooldownDuration = 0.18f;
     private boolean targeted = false;
 
     private final Circle rangeCircle;

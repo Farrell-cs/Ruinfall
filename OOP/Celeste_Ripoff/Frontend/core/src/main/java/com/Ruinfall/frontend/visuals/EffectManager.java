@@ -2,6 +2,7 @@ package com.Ruinfall.frontend.visuals;
 
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
 import com.Ruinfall.frontend.objects.Interactables.CrystalStalactite;
+import com.Ruinfall.frontend.objects.Interactables.PlayerBomb;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.badlogic.gdx.graphics.Color;
@@ -73,6 +74,21 @@ public class EffectManager {
         public PointPayload(float x, float y) {
             this.x = x;
             this.y = y;
+        }
+    }
+
+    public static final class BossHitPayload {
+        public final float x, y, dirX, dirY;
+        public final int damage;
+        public final boolean melee;
+
+        public BossHitPayload(float x, float y, float dirX, float dirY, int damage, boolean melee) {
+            this.x = x;
+            this.y = y;
+            this.dirX = dirX;
+            this.dirY = dirY;
+            this.damage = damage;
+            this.melee = melee;
         }
     }
 
@@ -163,6 +179,26 @@ public class EffectManager {
             }
         });
 
+        bus.subscribe(GameEventBus.GameEvent.PLAYER_BOMB_EXPLODED, (event, payload) -> {
+            if (payload instanceof PlayerBomb.BombExplosionPayload p) {
+                particles.emitShockwave(p.x, p.y, 0.35f, p.radius, 0.20f, 0.26f, new Color(1.0f, 0.78f, 0.22f, 0.95f));
+                particles.emitBurst(p.x, p.y, 22, 4f, 15f, 3f, 6f, 0.16f, 0.34f, 0.26f, 0.50f, new Color(1.0f, 0.52f, 0.14f, 1f));
+                particles.emitBurst(p.x, p.y, 10, 2f, 7f, 4f, -4f, 0.20f, 0.38f, 0.30f, 0.55f, new Color(0.35f, 0.36f, 0.40f, 0.75f));
+                cameraShake.addTrauma(0.48f);
+                hitstop.trigger(0.035f);
+                triggerFlash(new Color(1f, 0.82f, 0.40f, 0.32f), 0.08f);
+            }
+        });
+
+        bus.subscribe(GameEventBus.GameEvent.PLAYER_HIT_SPIKES, (event, payload) -> {
+            if (payload instanceof PointPayload p) {
+                particles.emitBurst(p.x, p.y, 12, 3.5f, 9.5f, 3f, 18f, 0.10f, 0.20f, 0.18f, 0.34f, new Color(0.95f, 0.22f, 0.26f, 1f));
+                particles.emitBurst(p.x, p.y, 6, 2.5f, 6.5f, 4f, 4f, 0.08f, 0.16f, 0.14f, 0.24f, new Color(1.0f, 0.85f, 0.45f, 0.9f));
+                cameraShake.addTrauma(0.28f);
+                triggerFlash(new Color(0.95f, 0.18f, 0.20f, 0.28f), 0.09f);
+            }
+        });
+
         bus.subscribe(GameEventBus.GameEvent.BOSS_TUNNEL_BREACH, (event, payload) -> {
             if (payload instanceof TunnelBreachPayload p) {
                 float backAngle = MathUtils.atan2(-p.dirY, -p.dirX) * MathUtils.radiansToDegrees;
@@ -180,6 +216,26 @@ public class EffectManager {
                 cameraShake.addTrauma(0.85f);
                 hitstop.trigger(0.055f);
                 triggerFlash(new Color(ringColor.r, ringColor.g, ringColor.b, 0.35f), 0.14f);
+            }
+        });
+
+        bus.subscribe(GameEventBus.GameEvent.BOSS_STAGE2_TELEGRAPH, (event, payload) -> {
+            if (payload instanceof PointPayload p) {
+                particles.emitShockwave(p.x, p.y, 0.3f, 3.2f, 0.18f, 0.25f, new Color(1.0f, 0.65f, 0.15f, 0.90f));
+                particles.emitBurst(p.x, p.y, 14, 3f, 9f, 4f, 0f, 0.14f, 0.28f, 0.18f, 0.32f, Color.GOLD);
+                cameraShake.addTrauma(0.22f);
+            }
+        });
+
+        bus.subscribe(GameEventBus.GameEvent.BOSS_HIT, (event, payload) -> {
+            if (payload instanceof BossHitPayload p) {
+                float angleDeg = MathUtils.atan2(p.dirY, p.dirX) * MathUtils.radiansToDegrees;
+                particles.emitDirectional(p.x, p.y, angleDeg, 75f, 10, 4f, 13f, 3.5f, 6f, 0.14f, 0.22f, Color.WHITE);
+                particles.emitDirectional(p.x, p.y, angleDeg, 55f, 6, 3f, 10f, 4f, 12f, 0.12f, 0.24f, new Color(1.0f, 0.78f, 0.28f, 1f));
+                if (p.melee) {
+                    hitstop.trigger(0.028f);
+                    cameraShake.addTrauma(0.14f);
+                }
             }
         });
 
@@ -230,6 +286,19 @@ public class EffectManager {
         if (MathUtils.randomBoolean(0.4f)) {
             particles.emit(x, y, -vx * 0.12f, -vy * 0.12f, 5f, 0f, 0.14f, 0.1f, 0.20f, new Color(0.88f, 0.95f, 1f, 0.55f));
         }
+    }
+
+    public void onBombFuseTick(float x, float y, float progress) {
+        Color sparkColor = progress > 0.65f
+            ? new Color(1.0f, 0.35f, 0.15f, 1.0f)
+            : new Color(1.0f, 0.86f, 0.30f, 1.0f);
+        particles.emit(
+            x + MathUtils.random(-0.08f, 0.08f),
+            y,
+            MathUtils.random(-1.8f, 1.8f),
+            MathUtils.random(1.8f, 4.2f),
+            4f, 14f, 0.11f, 0.15f, 0.22f, sparkColor
+        );
     }
 
     public void triggerFlash(Color color, float duration) {

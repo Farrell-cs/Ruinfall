@@ -12,8 +12,25 @@ import java.util.Queue;
  * Object Pool + Manager for bullets.
  */
 public class BulletManager {
+    private static final int DEFAULT_PREWARM_COUNT = 160;
     private final List<Bullet> activeBullets = new ArrayList<>();
     private final Queue<Bullet> bulletPool = new LinkedList<>();
+
+    public BulletManager() {
+        prewarm(DEFAULT_PREWARM_COUNT);
+    }
+
+    public final void prewarm(int count) {
+        for (int i = 0; i < count; i++) {
+            Bullet b = new Bullet(0, 0, BulletType.DANMAKU, 1);
+            b.destroy();
+            bulletPool.offer(b);
+        }
+    }
+
+    public int getPooledCount() {
+        return bulletPool.size();
+    }
 
     public Bullet spawnPlayerBullet(float x, float y, float vx, float vy, int damage) {
         return spawnPlayerBullet(x, y, vx, vy, damage, null);
@@ -45,8 +62,10 @@ public class BulletManager {
     }
 
     public void recycleBullet(Bullet bullet) {
-        bullet.destroy();
-        bulletPool.offer(bullet);
+        if (bullet != null) {
+            bullet.reset();
+            bulletPool.offer(bullet);
+        }
     }
 
     public void update(float delta) {

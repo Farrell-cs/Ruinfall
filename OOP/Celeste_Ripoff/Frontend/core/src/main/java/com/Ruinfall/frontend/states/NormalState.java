@@ -46,6 +46,7 @@ public class NormalState extends PlayerState {
         boolean grounded = motor.isGrounded();
         if (grounded) {
             wallSlideTimer = stats.wallSlideTime;
+            player.setGrappleMomentumActive(false);
         }
 
         handleDucking(grounded, input.getMoveY());
@@ -68,16 +69,32 @@ public class NormalState extends PlayerState {
             player.getVelocity().x = nextVx;
         } else {
             float speedMult = player.getMovementSpeedMultiplier();
-            float nextVx = MovementMath.computeHorizontalVelocity(
-                player.getVelocity().x,
-                effectiveMoveX,
-                stats.maxRun * speedMult,
-                stats.runAccel * speedMult,
-                stats.runReduce,
-                stats.airMult,
-                grounded,
-                dt
-            );
+            float currentVx = player.getVelocity().x;
+            float effectiveMaxRun = stats.maxRun * speedMult;
+            float nextVx;
+
+            if (!grounded && player.isGrappleMomentumActive() && Math.abs(currentVx) > effectiveMaxRun
+                && (effectiveMoveX == 0 || (int) Math.signum(currentVx) == effectiveMoveX)) {
+                // Smooth Celeste-style air-drag clamping to preserve grapple launch momentum
+                float targetVx = effectiveMoveX != 0
+                    ? effectiveMoveX * effectiveMaxRun
+                    : Math.signum(currentVx) * effectiveMaxRun;
+                nextVx = MovementMath.approach(currentVx, targetVx, stats.grappleAirDrag * dt);
+                if (Math.abs(nextVx) <= effectiveMaxRun + 0.05f) {
+                    player.setGrappleMomentumActive(false);
+                }
+            } else {
+                nextVx = MovementMath.computeHorizontalVelocity(
+                    currentVx,
+                    effectiveMoveX,
+                    effectiveMaxRun,
+                    stats.runAccel * speedMult,
+                    stats.runReduce,
+                    stats.airMult,
+                    grounded,
+                    dt
+                );
+            }
             player.getVelocity().x = nextVx;
         }
 
@@ -151,6 +168,11 @@ public class NormalState extends PlayerState {
             return true;
         }
 
+        if (player.canAirJump()) {
+            player.performAirDoubleJump();
+            return true;
+        }
+
         return false;
     }
 
@@ -184,6 +206,10 @@ public class NormalState extends PlayerState {
             if (player.getInput().isJumpHeld()) {
                 player.getVelocity().y = Math.max(player.getVelocity().y, player.getVarJumpSpeed());
                 return;
+            }
+            // Variable jump height: releasing jump early cuts upward velocity for crisp micro-hops
+            if (player.getVelocity().y > 0.0f) {
+                player.getVelocity().y *= 0.52f;
             }
             player.cancelVarJump();
         }

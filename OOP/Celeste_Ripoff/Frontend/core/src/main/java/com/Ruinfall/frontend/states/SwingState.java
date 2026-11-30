@@ -5,7 +5,11 @@ import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.commands.SwingCommand;
 import com.Ruinfall.frontend.core.KinematicMotor2D;
 import com.Ruinfall.frontend.data.PlayerMovementStats;
+import com.Ruinfall.frontend.objects.enemies.Enemy;
 import com.Ruinfall.frontend.systems.GameEventBus;
+
+import java.util.HashSet;
+import java.util.Set;
 
 public class SwingState extends PlayerState {
 
@@ -27,6 +31,7 @@ public class SwingState extends PlayerState {
     private float reachDistance = 1.5f;
     private float pogoBounceVelocity = 18.0f;
     private boolean hasHitThisSwing = false;
+    private final Set<Enemy> hitEnemies = new HashSet<>();
 
     private SwingCommand lastCommand;
 
@@ -43,6 +48,7 @@ public class SwingState extends PlayerState {
     public void enter() {
         swingTimer = 0f;
         hasHitThisSwing = false;
+        hitEnemies.clear();
 
         determineSwingDirection();
         calculateHitboxOffset();
@@ -164,10 +170,28 @@ public class SwingState extends PlayerState {
                 vx = -Math.signum(swingVector.x) * Math.max(Math.abs(vx), player.getStats().maxRun * 0.6f);
             }
             player.getVelocity().set(vx, pogoBounceVelocity);
-            player.getDashes().tryRefillOnGround(); // Pogo resets dash count like in platformers
+            player.getDashes().forceRefill(); // Pogo refreshes Air Dash
+            player.refillAirJumps();          // Pogo refreshes Air Double-Jump
             GameEventBus.getInstance().publish(GameEventBus.GameEvent.POGO_BOUNCE, player);
             System.out.println("[SwingState] POGO BOUNCE triggered! Velocity set to: " + pogoBounceVelocity);
         }
+    }
+
+    public boolean canHitEnemy(Enemy enemy) {
+        return enemy != null && !hitEnemies.contains(enemy);
+    }
+
+    /**
+     * Registers a single hit against an enemy for this swing activation, preventing
+     * multi-segment double-hits while allowing independent pogo feedback.
+     */
+    public boolean registerEnemyHit(Enemy enemy, boolean isPogoable) {
+        if (!canHitEnemy(enemy)) {
+            return false;
+        }
+        hitEnemies.add(enemy);
+        onSwingHit(isPogoable);
+        return true;
     }
 
     public boolean hasHitThisSwing() {

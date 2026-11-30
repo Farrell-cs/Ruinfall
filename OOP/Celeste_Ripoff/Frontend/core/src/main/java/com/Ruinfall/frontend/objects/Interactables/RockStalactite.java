@@ -3,6 +3,8 @@ package com.Ruinfall.frontend.objects.Interactables;
 import com.badlogic.gdx.graphics.Color;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.GameObject;
+import com.Ruinfall.frontend.objects.enemies.DragonSegment;
+import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.objects.patterns.HeavyFallBehavior;
@@ -34,6 +36,10 @@ public class RockStalactite extends Stalactite {
         if (entity instanceof PlayerController player) {
             player.takeDamage(2);
             player.getVelocity().set(0, -100f);
+        } else if (entity instanceof FakeDragon boss) {
+            boss.takeDamage(30, FakeDragon.DamageSource.STALACTITE, x + width * 0.5f, y + height * 0.5f, 0f, -1f);
+        } else if (entity instanceof DragonSegment seg) {
+            seg.takeDamage(30, FakeDragon.DamageSource.STALACTITE, x + width * 0.5f, y + height * 0.5f, 0f, -1f);
         }
 
         Item drop = ItemFactory.createItem(x, y, ItemType.LIFE);

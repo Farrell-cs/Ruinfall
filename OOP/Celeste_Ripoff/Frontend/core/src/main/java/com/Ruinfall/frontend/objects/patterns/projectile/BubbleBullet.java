@@ -116,7 +116,9 @@ public class BubbleBullet implements IBulletBehavior {
                 : bulletManager.spawnEnemyBullet(originX, originY, vx, vy, burstDamage);
 
             if (child != null) {
-                child.setSize(bullet.getWidth() * 0.75f, bullet.getHeight() * 0.75f);
+                float childSize = MathUtils.clamp(bullet.getWidth() * 0.75f, 0.28f, 0.65f);
+                child.setSize(childSize, childSize);
+                child.setScale(1.0f);
                 child.setBehavior(new LinearBullet(bounds, boundsMargin));
             }
         }

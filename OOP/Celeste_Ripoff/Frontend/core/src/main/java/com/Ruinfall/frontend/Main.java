@@ -3,13 +3,13 @@ package com.Ruinfall.frontend;
 import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.Interactables.*;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
-import com.Ruinfall.frontend.objects.enemies.WormBoss;
-import com.Ruinfall.frontend.objects.enemies.WormSegment;
-import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
+import com.Ruinfall.frontend.objects.enemies.FakeDragon;
+import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.objects.patterns.projectile.BubbleBullet;
 import com.Ruinfall.frontend.systems.BulletManager;
+import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.systems.StalactiteFactory;
 import com.badlogic.gdx.ApplicationAdapter;
@@ -48,10 +48,12 @@ public class Main extends ApplicationAdapter {
     private BoxRoom boxRoom;
     private final List<GrapplePoint> grapplePoints = new ArrayList<>();
     private BulletManager bulletManager;
-    private WormBoss wormBoss;
+    private FakeDragon fakeDragon;
 
     private final List<Stalactite> stalactites = new ArrayList<>();
     private final List<Rock> breakables = new ArrayList<>();
+    private final List<SpikeHazard> spikeHazards = new ArrayList<>();
+    private final List<PlayerBomb> playerBombs = new ArrayList<>();
     private final List<Item> activeItems = new ArrayList<>();
 
     private float accumulator;
@@ -62,32 +64,16 @@ public class Main extends ApplicationAdapter {
         blockTexture = ProceduralTextures.getBlockTexture();
 
         camera = new OrthographicCamera();
-        viewport = new ExtendViewport(24.0f, 14.0f, camera);
+        viewport = new ExtendViewport(30.0f, 17.5f, camera);
 
         boxRoom = new BoxRoom();
         player = new PlayerController();
+        player.respawn();
         bulletManager = new BulletManager();
-        wormBoss = new WormBoss(-18.0f, 10.0f, "Eater of Ruin", 300, boxRoom.getArenaBounds(), 8, 1.0f);
+        fakeDragon = EntityFactory.createFakeDragon(-34.0f, 16.0f, "Eocaecilia", 300, boxRoom.getArenaBounds());
 
-        // Multi-anchor grapple network across ceiling nodes, mid-air lanes, and platform undersides
-        grapplePoints.clear();
-        grapplePoints.addAll(boxRoom.createGrappleNetwork());
-
-        // Add spaced-out, asynchronously randomized ceiling stalactites framing combat lanes
-        float[] stalactiteLaneXs = {-17.0f, -8.5f, 0.0f, 8.5f, 17.0f};
-        for (float sx : stalactiteLaneXs) {
-            RegeneratingStalactite rs = new RegeneratingStalactite(sx, 12.5f);
-            rs.configureRandomization(1.1f, 0.25f, 0.90f, 3.5f, 7.5f, 1.6f);
-            rs.setSolids(boxRoom.getBlocks());
-            stalactites.add(rs);
-        }
-
-        // Add stationary explosive barrels anchored cleanly on floor and platform slots
-        breakables.add(new Barrels(-11.0f, 0.0f));
-        breakables.add(new Barrels(9.6f, 0.0f));
-        breakables.add(new Barrels(-15.9f, 2.8f));
-        breakables.add(new Barrels(14.5f, 2.8f));
-        breakables.add(new Barrels(-0.7f, 5.6f));
+        populateArenaEntities();
+        fakeDragon.setArenaStalactites(stalactites);
 
         // Subscribe to GameEventBus to receive dropped items
         GameEventBus.getInstance().subscribe(GameEventBus.GameEvent.ROCK_SHATTERED, (event, payload) -> {
@@ -166,7 +152,7 @@ public class Main extends ApplicationAdapter {
                 if (r.isActive()) {
                     r.update(FIXED_DT);
                 } else if (r instanceof Barrels barrel && !barrel.hasDetonated()) {
-                    barrel.detonate(wormBoss, bulletManager);
+                    barrel.detonate(fakeDragon, bulletManager);
                 }
             }
 
@@ -179,8 +165,26 @@ public class Main extends ApplicationAdapter {
 
             player.stepPhysics(FIXED_DT);
 
-            if (wormBoss != null && wormBoss.isActive()) {
-                wormBoss.updateBoss(FIXED_DT, player, bulletManager);
+            // Collect newly dropped player bombs and bind arena solids
+            for (PlayerBomb dropped : player.drainDroppedBombs()) {
+                dropped.setSolids(boxRoom.getBlocks());
+                playerBombs.add(dropped);
+            }
+
+            // Update active player bombs & detonate when fuse expires
+            for (int i = playerBombs.size() - 1; i >= 0; i--) {
+                PlayerBomb bomb = playerBombs.get(i);
+                bomb.update(FIXED_DT);
+                if (bomb.isReadyToDetonate()) {
+                    bomb.detonate(fakeDragon, breakables, bulletManager);
+                }
+                if (!bomb.isActive() || bomb.hasDetonated()) {
+                    playerBombs.remove(i);
+                }
+            }
+
+            if (fakeDragon != null && fakeDragon.isActive()) {
+                fakeDragon.updateBoss(FIXED_DT, player, bulletManager);
             }
             bulletManager.update(FIXED_DT);
 
@@ -239,6 +243,20 @@ public class Main extends ApplicationAdapter {
             }
         }
 
+        // Render floor & platform spike hazards
+        for (SpikeHazard spike : spikeHazards) {
+            if (spike.isActive()) {
+                spike.render(batch, blockTexture);
+            }
+        }
+
+        // Render player-dropped bombs
+        for (PlayerBomb bomb : playerBombs) {
+            if (bomb.isActive()) {
+                bomb.render(batch, blockTexture);
+            }
+        }
+
         // Render items
         for (Item item : activeItems) {
             if (item.isActive()) {
@@ -260,6 +278,7 @@ public class Main extends ApplicationAdapter {
             viewport.getWorldHeight()
         );
         renderBossHpBar();
+        renderBombHud();
         batch.end();
     }
 
@@ -285,10 +304,10 @@ public class Main extends ApplicationAdapter {
             } else if (playerCore.overlaps(sBounds)) {
                 s.onCollision(player);
                 stalactiteConsumed = true;
-            } else if (wormBoss != null && wormBoss.isActive() && wormBoss.isAlive()) {
-                for (Rectangle box : wormBoss.getActiveHitboxes()) {
+            } else if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
+                for (Rectangle box : fakeDragon.getActiveHitboxes()) {
                     if (sBounds.overlaps(box)) {
-                        s.onCollision(wormBoss);
+                        s.onCollision(fakeDragon);
                         stalactiteConsumed = true;
                         break;
                     }
@@ -311,10 +330,13 @@ public class Main extends ApplicationAdapter {
             Rectangle rBounds = r.getCoreHitbox();
             if (swingRect != null && !player.getSwingState().hasHitThisSwing() && swingRect.overlaps(rBounds)) {
                 r.onCollision(player);
-            } else if (wormBoss != null && wormBoss.isActive() && wormBoss.isAlive()) {
-                for (Rectangle box : wormBoss.getActiveHitboxes()) {
+                if (!r.isActive() && fakeDragon != null) {
+                    fakeDragon.accelerateStage3Phase(0.75f);
+                }
+            } else if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
+                for (Rectangle box : fakeDragon.getActiveHitboxes()) {
                     if (rBounds.overlaps(box)) {
-                        r.onCollision(wormBoss);
+                        r.onCollision(fakeDragon);
                         break;
                     }
                 }
@@ -329,40 +351,102 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        // Player & Swing vs WormBoss
-        if (wormBoss != null && wormBoss.isActive() && wormBoss.isAlive()) {
-            List<Rectangle> bossBoxes = wormBoss.getActiveHitboxes();
+        // Player & Swing vs FakeDragon (per-swing enemy tracking + unified multi-segment hurtbox)
+        if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
+            List<Rectangle> bossBoxes = fakeDragon.getActiveHitboxes();
             boolean swingConnected = false;
-            for (Rectangle box : bossBoxes) {
-                if (swingRect != null && !player.getSwingState().hasHitThisSwing() && swingRect.overlaps(box)) {
-                    wormBoss.takeDamage(15);
-                    player.getSwingState().onSwingHit(true);
-                    swingConnected = true;
-                    break;
+            if (swingRect != null && player.getSwingState().canHitEnemy(fakeDragon)) {
+                for (Rectangle box : bossBoxes) {
+                    if (swingRect.overlaps(box)) {
+                        float hitX = box.x + box.width * 0.5f;
+                        float hitY = box.y + box.height * 0.5f;
+                        Vector2 swingDir = player.getSwingState().getSwingVector();
+                        fakeDragon.takeDamage(15, FakeDragon.DamageSource.MELEE_SWING, hitX, hitY, swingDir.x, swingDir.y);
+                        player.getSwingState().registerEnemyHit(fakeDragon, true);
+                        swingConnected = true;
+                        break;
+                    }
                 }
             }
             if (!swingConnected) {
                 for (Rectangle box : bossBoxes) {
                     if (playerCore.overlaps(box)) {
-                        wormBoss.onCollision(player);
+                        fakeDragon.onCollision(player);
                         break;
                     }
                 }
             }
         }
 
-        // Projectiles vs Player & WormBoss
+        // Player & Swing vs CrystalStalactites (knock down or pogo) and Floor/Platform Spike Hazards
+        for (Stalactite s : stalactites) {
+            if (!s.isActive() || !(s instanceof CrystalStalactite crystal)) continue;
+            if (swingRect != null && !player.getSwingState().hasHitThisSwing() && swingRect.overlaps(crystal.getCoreHitbox())) {
+                crystal.trigger();
+                player.getSwingState().onSwingHit(crystal.isPogoable());
+                break;
+            }
+        }
+
+        // Player vs Floor & Platform Spike Hazards (FakeDragon passes through unaffected; downward slash pogos!)
+        for (SpikeHazard spike : spikeHazards) {
+            if (!spike.isActive()) continue;
+            Rectangle spikeBox = spike.getCoreHitbox();
+            if (swingRect != null && !player.getSwingState().hasHitThisSwing() && swingRect.overlaps(spikeBox)) {
+                player.getSwingState().onSwingHit(spike.isPogoable());
+                break;
+            }
+            if (spike.overlaps(player)) {
+                spike.applyTo(player);
+                break;
+            }
+        }
+
+        // PlayerBombs vs FakeDragon (direct contact triggers immediate detonation)
+        for (int i = playerBombs.size() - 1; i >= 0; i--) {
+            PlayerBomb bomb = playerBombs.get(i);
+            if (!bomb.isActive() || bomb.hasDetonated()) continue;
+            if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
+                Rectangle bombBox = bomb.getCoreHitbox();
+                for (Rectangle box : fakeDragon.getActiveHitboxes()) {
+                    if (bombBox.overlaps(box)) {
+                        bomb.onCollision(fakeDragon);
+                        bomb.detonate(fakeDragon, breakables, bulletManager);
+                        playerBombs.remove(i);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Projectiles vs Player, CrystalStalactites & FakeDragon
         List<Bullet> bullets = bulletManager.getActiveBullets();
         for (int i = bullets.size() - 1; i >= 0; i--) {
             Bullet b = bullets.get(i);
             if (b.isDestroyed()) continue;
             Rectangle bBox = b.getCoreHitbox();
+
+            boolean reflected = false;
+            if (!b.getIsPlayerBullet()) {
+                for (Stalactite s : stalactites) {
+                    if (s.isActive() && s instanceof CrystalStalactite crystal && bBox.overlaps(crystal.getCoreHitbox())) {
+                        crystal.onCollision(b);
+                        reflected = true;
+                        break;
+                    }
+                }
+            }
+            if (reflected) continue;
+
             if (!b.getIsPlayerBullet() && playerCore.overlaps(bBox)) {
                 b.onCollision(player);
-            } else if (b.getIsPlayerBullet() && wormBoss != null && wormBoss.isActive() && wormBoss.isAlive()) {
-                for (Rectangle box : wormBoss.getActiveHitboxes()) {
+            } else if (b.getIsPlayerBullet() && fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
+                for (Rectangle box : fakeDragon.getActiveHitboxes()) {
                     if (bBox.overlaps(box)) {
-                        b.onCollision(wormBoss);
+                        float hitX = b.getX() + b.getWidth() * 0.5f;
+                        float hitY = b.getY() + b.getHeight() * 0.5f;
+                        fakeDragon.takeDamage(b.getDamage(), FakeDragon.DamageSource.PROJECTILE, hitX, hitY, b.getVx(), b.getVy());
+                        b.destroy();
                         break;
                     }
                 }
@@ -371,61 +455,50 @@ public class Main extends ApplicationAdapter {
     }
 
     private void renderWormBossAndProjectiles() {
-        if (wormBoss != null && wormBoss.isActive()) {
-            for (SlimeHazard hazard : wormBoss.getSlimeHazards()) {
-                if (hazard.isActive()) {
-                    batch.setColor(hazard.getColor());
-                    batch.draw(blockTexture, hazard.getX(), hazard.getY(), hazard.getWidth(), hazard.getHeight());
-                }
-            }
-            List<WormSegment> segs = wormBoss.getSegments();
-            for (int i = segs.size() - 1; i >= 0; i--) {
-                WormSegment seg = segs.get(i);
-                if (seg.isActive()) {
-                    batch.setColor(seg.getColor());
-                    batch.draw(blockTexture, seg.getX(), seg.getY(), seg.getWidth(), seg.getHeight());
-                }
-            }
-            batch.setColor(wormBoss.getColor());
-            batch.draw(blockTexture, wormBoss.getX(), wormBoss.getY(), wormBoss.getWidth(), wormBoss.getHeight());
+        if (fakeDragon != null && fakeDragon.isActive()) {
+            fakeDragon.render(batch, blockTexture);
         }
 
         for (Bullet b : bulletManager.getActiveBullets()) {
             if (b.isDestroyed()) continue;
+            float bw = b.getWidth() * b.getScale();
+            float bh = b.getHeight() * b.getScale();
+            float bx = b.getX() + (b.getWidth() - bw) * 0.5f;
+            float by = b.getY() + (b.getHeight() - bh) * 0.5f;
             if (b.getBehavior() instanceof BubbleBullet) {
                 float wobble = 1.0f + 0.14f * MathUtils.sin(b.getStateTime() * 10.0f);
-                float w = b.getWidth() * wobble;
-                float h = b.getHeight() * (2.0f - wobble);
+                float w = bw * wobble;
+                float h = bh * (2.0f - wobble);
                 batch.setColor(0.45f, 0.88f, 1.0f, 0.85f);
-                batch.draw(blockTexture, b.getX() + (b.getWidth() - w) * 0.5f, b.getY() + (b.getHeight() - h) * 0.5f, w, h);
+                batch.draw(blockTexture, bx + (bw - w) * 0.5f, by + (bh - h) * 0.5f, w, h);
             } else {
                 Color base = b.getIsPlayerBullet() ? Color.CYAN : Color.ORANGE;
                 batch.setColor(base.r, base.g, base.b, 0.42f);
                 batch.draw(
                     blockTexture,
-                    b.getX() - b.getVx() * 0.025f,
-                    b.getY() - b.getVy() * 0.025f,
-                    b.getWidth() * 0.8f,
-                    b.getHeight() * 0.8f
+                    bx - b.getVx() * 0.025f,
+                    by - b.getVy() * 0.025f,
+                    bw * 0.8f,
+                    bh * 0.8f
                 );
                 batch.setColor(base);
-                batch.draw(blockTexture, b.getX(), b.getY(), b.getWidth(), b.getHeight());
+                batch.draw(blockTexture, bx, by, bw, bh);
             }
         }
     }
 
     private void renderBossHpBar() {
-        if (wormBoss == null || !wormBoss.isActive() || !wormBoss.isAlive()) {
+        if (fakeDragon == null || !fakeDragon.isActive() || !fakeDragon.isAlive()) {
             return;
         }
-        float ratio = Math.max(0f, Math.min(1f, wormBoss.getHp() / (float) wormBoss.getMaxHP()));
+        float ratio = Math.max(0f, Math.min(1f, fakeDragon.getHp() / (float) fakeDragon.getMaxHP()));
         float barWidth = 14.0f;
         float barHeight = 0.45f;
         float barX = camera.position.x - barWidth * 0.5f;
         float barY = camera.position.y + viewport.getWorldHeight() * 0.5f - 1.0f;
 
         Color stageColor;
-        switch (wormBoss.getCurrentStage()) {
+        switch (fakeDragon.getCurrentStage()) {
             case STAGE_2_SIDE_SWEEPS:
                 stageColor = Color.GOLD;
                 break;
@@ -442,6 +515,71 @@ public class Main extends ApplicationAdapter {
         batch.setColor(stageColor);
         batch.draw(blockTexture, barX, barY, barWidth * ratio, barHeight);
         batch.setColor(Color.WHITE);
+    }
+
+    private void renderBombHud() {
+        float hudW = 2.8f;
+        float hudH = 0.26f;
+        float hudX = camera.position.x - viewport.getWorldWidth() * 0.5f + 0.6f;
+        float topY = camera.position.y + viewport.getWorldHeight() * 0.5f - 0.95f;
+
+        // 1. Bomb cooldown bar (orange/gold)
+        float bombProgress = player.getBombCooldownProgress();
+        boolean bombReady = player.canDropBomb();
+        batch.setColor(0.10f, 0.10f, 0.14f, 0.85f);
+        batch.draw(blockTexture, hudX - 0.08f, topY - 0.08f, hudW + 0.16f, hudH + 0.16f);
+        batch.setColor(bombReady ? new Color(1.0f, 0.78f, 0.18f, 1.0f) : new Color(0.75f, 0.36f, 0.12f, 0.9f));
+        batch.draw(blockTexture, hudX, topY, hudW * bombProgress, hudH);
+
+        // 2. Dash cooldown / charge bar (cyan)
+        float dashY = topY - 0.44f;
+        float dashProgress = player.getDashes().getCooldownProgress();
+        boolean dashReady = player.getDashes().canDash();
+        batch.setColor(0.10f, 0.10f, 0.14f, 0.85f);
+        batch.draw(blockTexture, hudX - 0.08f, dashY - 0.08f, hudW + 0.16f, hudH + 0.16f);
+        batch.setColor(dashReady ? new Color(0.25f, 0.88f, 1.0f, 1.0f) : new Color(0.15f, 0.45f, 0.65f, 0.9f));
+        batch.draw(blockTexture, hudX, dashY, hudW * dashProgress, hudH);
+
+        // 3. Double-jump charge pip (bright white-blue)
+        float airJumpY = dashY - 0.42f;
+        float pipSize = 0.28f;
+        batch.setColor(0.10f, 0.10f, 0.14f, 0.85f);
+        batch.draw(blockTexture, hudX - 0.06f, airJumpY - 0.06f, pipSize + 0.12f, pipSize + 0.12f);
+        batch.setColor(player.canAirJump() ? new Color(0.88f, 0.98f, 1.0f, 1.0f) : new Color(0.28f, 0.32f, 0.38f, 0.7f));
+        batch.draw(blockTexture, hudX, airJumpY, pipSize, pipSize);
+
+        batch.setColor(Color.WHITE);
+    }
+
+    private void populateArenaEntities() {
+        // Multi-anchor grapple network snapped to generated platforms & open air lanes
+        grapplePoints.clear();
+        grapplePoints.addAll(boxRoom.createGrappleNetwork());
+
+        // Decluttered, widely spaced ceiling stalactites + 2 interactive CrystalStalactites
+        stalactites.clear();
+        float[] stalactiteLaneXs = {-28.0f, 0.0f, 28.0f};
+        float stalactiteY = BoxRoom.ARENA_HEIGHT - 1.6f;
+        for (float sx : stalactiteLaneXs) {
+            RegeneratingStalactite rs = new RegeneratingStalactite(sx, stalactiteY);
+            rs.configureRandomization(1.6f, 0.35f, 1.0f, 4.5f, 8.5f, 2.0f);
+            rs.setSolids(boxRoom.getBlocks());
+            stalactites.add(rs);
+        }
+        stalactites.addAll(boxRoom.createCrystalStalactites());
+
+        // Stationary explosive barrels + breakable support rocks on elevated ledges
+        breakables.clear();
+        List<Barrels> generatedBarrels = boxRoom.createBarrels();
+        breakables.addAll(generatedBarrels);
+        breakables.addAll(boxRoom.createSupportRocks());
+
+        // Static floor & platform spike strips (safe landing zones & spawn clearance preserved)
+        spikeHazards.clear();
+        spikeHazards.addAll(boxRoom.createSpikeHazards(generatedBarrels, grapplePoints));
+
+        playerBombs.clear();
+        activeItems.clear();
     }
 
     private void updateGrappleNetwork(float dt, float px, float py) {
@@ -475,13 +613,11 @@ public class Main extends ApplicationAdapter {
     }
 
     public void resetInteractables() {
-        for (Stalactite s : stalactites) {
-            s.reset();
-        }
-        for (Rock r : breakables) {
-            if (r instanceof Barrels barrel) {
-                barrel.reset();
-            }
+        boxRoom.regenerateLayout();
+        player.getMotor().setSolids(boxRoom.getBlocks());
+        populateArenaEntities();
+        if (fakeDragon != null) {
+            fakeDragon.setArenaStalactites(stalactites);
         }
     }
 

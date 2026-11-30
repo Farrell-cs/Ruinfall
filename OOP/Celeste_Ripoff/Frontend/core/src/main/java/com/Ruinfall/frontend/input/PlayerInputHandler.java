@@ -14,6 +14,7 @@ public class PlayerInputHandler {
     private boolean grabActive;
     private boolean grapplePressed;
     private boolean swingPressed;
+    private boolean bombPressed;
     private boolean respawnPressedThisFrame;
     private boolean toggleDashesPressedThisFrame;
 
@@ -74,6 +75,10 @@ public class PlayerInputHandler {
         swingPressed = Gdx.input.isKeyJustPressed(Input.Keys.F) ||
                        Gdx.input.isKeyJustPressed(Input.Keys.P) ||
                        Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
+
+        bombPressed = Gdx.input.isKeyJustPressed(Input.Keys.B) ||
+                      Gdx.input.isKeyJustPressed(Input.Keys.Q) ||
+                      Gdx.input.isButtonJustPressed(Input.Buttons.RIGHT);
 
         respawnPressedThisFrame = Gdx.input.isKeyJustPressed(Input.Keys.R);
         toggleDashesPressedThisFrame = Gdx.input.isKeyJustPressed(Input.Keys.T);
@@ -153,6 +158,10 @@ public class PlayerInputHandler {
         return swingPressed;
     }
 
+    public boolean isBombPressed() {
+        return bombPressed;
+    }
+
     public boolean isRespawnPressedThisFrame() {
         return respawnPressedThisFrame;
     }
@@ -177,5 +186,9 @@ public class PlayerInputHandler {
 
     public void triggerSwingForTest(boolean pressed) {
         this.swingPressed = pressed;
+    }
+
+    public void triggerBombForTest(boolean pressed) {
+        this.bombPressed = pressed;
     }
 }

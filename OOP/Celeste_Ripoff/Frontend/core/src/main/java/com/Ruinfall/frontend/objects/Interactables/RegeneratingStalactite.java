@@ -4,8 +4,8 @@ import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.core.ISolid;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
-import com.Ruinfall.frontend.objects.enemies.WormBoss;
-import com.Ruinfall.frontend.objects.enemies.WormSegment;
+import com.Ruinfall.frontend.objects.enemies.DragonSegment;
+import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.badlogic.gdx.graphics.Color;
@@ -196,7 +196,7 @@ public class RegeneratingStalactite extends Stalactite {
         }
         if (other instanceof PlayerController player) {
             onEntityHit(player);
-        } else if (other instanceof WormBoss || other instanceof WormSegment || other instanceof Barrels) {
+        } else if (other instanceof FakeDragon || other instanceof DragonSegment || other instanceof Barrels) {
             onEntityHit((GameObject) other);
         }
     }
@@ -206,12 +206,14 @@ public class RegeneratingStalactite extends Stalactite {
         if (!active || state != State.FALLING) {
             return;
         }
+        float cx = x + width * 0.5f;
+        float cy = y + height * 0.5f;
         if (entity instanceof PlayerController player) {
             player.takeDamage(playerDamage);
-        } else if (entity instanceof WormBoss boss) {
-            boss.takeDamage(bossDamage);
-        } else if (entity instanceof WormSegment seg) {
-            seg.takeDamage(bossDamage);
+        } else if (entity instanceof FakeDragon boss) {
+            boss.takeDamage(bossDamage, FakeDragon.DamageSource.STALACTITE, cx, cy, 0f, -1f);
+        } else if (entity instanceof DragonSegment seg) {
+            seg.takeDamage(bossDamage, FakeDragon.DamageSource.STALACTITE, cx, cy, 0f, -1f);
         } else if (entity instanceof Barrels barrel) {
             barrel.onHeavyImpact();
         }

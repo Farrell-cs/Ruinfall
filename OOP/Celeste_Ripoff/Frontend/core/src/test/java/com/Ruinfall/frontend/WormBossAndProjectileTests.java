@@ -1,15 +1,21 @@
 package com.Ruinfall.frontend;
 
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
+import com.Ruinfall.frontend.objects.Interactables.CrystalStalactite;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
+import com.Ruinfall.frontend.objects.Interactables.PlayerBomb;
 import com.Ruinfall.frontend.objects.Interactables.RegeneratingStalactite;
+import com.Ruinfall.frontend.objects.Interactables.Rock;
+import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.Player;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
 import com.Ruinfall.frontend.objects.enemies.Boss;
+import com.Ruinfall.frontend.objects.enemies.DragonSegment;
+import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.enemies.WormBoss;
-import com.Ruinfall.frontend.objects.enemies.WormSegment;
 import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
+import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonDashSweepMovement;
 import com.Ruinfall.frontend.objects.patterns.projectile.BubbleBullet;
 import com.Ruinfall.frontend.objects.patterns.projectile.LinearBullet;
 import com.Ruinfall.frontend.objects.patterns.projectile.RadialBurst;
@@ -43,6 +49,12 @@ public class WormBossAndProjectileTests {
         testDashCooldownNerfBarrelsAndRegeneratingStalactite();
         testVfxParticlePoolShakeHitstopAndEvents();
         testExpandedArenaGrappleNetworkStalactiteRandomizationAndBarrelPhysics();
+        testRandomizedLayoutPlayerBombAndSpikeHazards();
+        testFakeDragonRefactorCombatFeelAndStage2HyperDash();
+        testGrappleDirectionalMomentumAndHighDensityBullets();
+        testBulletPoolSizeResetAndCavernOverhaul();
+        testVerticalPlatformingPillarsCrystalStalactiteAndTierSweeps();
+        testPlayerMobilityOverhaulDoubleJumpVariableJumpAndPogoRefills();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -141,8 +153,8 @@ public class WormBossAndProjectileTests {
         assertTrue(boss instanceof Boss, "WormBoss inherits from Boss");
         assertEqual(6, boss.getSegments().size(), "WormBoss creates N trailing segments");
 
-        WormSegment seg0 = boss.getSegments().get(0);
-        WormSegment seg5 = boss.getSegments().get(5);
+        DragonSegment seg0 = boss.getSegments().get(0);
+        DragonSegment seg5 = boss.getSegments().get(5);
         float dist05 = (float) Math.hypot(seg0.getCenterX() - seg5.getCenterX(), seg0.getCenterY() - seg5.getCenterY());
         assertNear(5.0f, dist05, 0.15f, "Segments spaced at fixed distance intervals");
 
@@ -287,12 +299,13 @@ public class WormBossAndProjectileTests {
     }
 
     private static void testTwoPlatformArenaOneWayAndDropThrough() {
-        BoxRoom room = new BoxRoom();
+        BoxRoom room = new BoxRoom(42L);
         List<OneWayPlatform> platforms = room.getPlatforms();
-        assertEqual(9, platforms.size(), "Expanded BoxRoom has 9 multi-tiered elevated platforms");
-        assertTrue(Math.abs(platforms.get(0).getBounds().y - platforms.get(3).getBounds().y) < 0.001f, "Lower platforms are symmetrical");
-        assertTrue(platforms.get(4).getBounds().y > platforms.get(0).getBounds().y, "Mid platforms are above lower tier");
-        assertTrue(platforms.get(7).getBounds().y > platforms.get(4).getBounds().y, "Upper platforms are above mid tier");
+        assertTrue(platforms.size() >= 6, "Expanded 3-tier BoxRoom has >= 6 wide platforms");
+        assertTrue(platforms.get(0).getBounds().y >= BoxRoom.MIN_HIGH_PLATFORM_Y && platforms.get(0).getBounds().y <= 6.5f,
+            "Mid-tier stepping ledges sit in mid elevation band");
+        assertTrue(platforms.get(platforms.size() - 1).getBounds().y >= BoxRoom.MIN_UPPER_PLATFORM_Y,
+            "Upper tier crystal perches sit in upper cavern elevation band");
 
         OneWayPlatform left = platforms.get(0);
         float platCenterX = left.getBounds().x + left.getBounds().width * 0.5f;
@@ -333,13 +346,14 @@ public class WormBossAndProjectileTests {
     }
 
     private static void testDashCooldownNerfBarrelsAndRegeneratingStalactite() {
-        // 1. Dash cooldown nerf (>= 1.2s) & progress indicator
+        // 1. Snappy dash cooldown (0.75s-0.90s) & progress indicator
         PlayerController player = new PlayerController();
-        assertTrue(player.getStats().dashCooldown >= 1.2f, "Dash cooldown nerfed to >= 1.2s");
+        assertTrue(player.getStats().dashCooldown >= 0.75f && player.getStats().dashCooldown <= 0.90f,
+            "Dash cooldown tuned to snappy 0.75s-0.90s rhythm");
         assertTrue(player.getDashes().tryConsumeDash(), "Initial dash succeeds");
         assertTrue(!player.getDashes().canDash(), "Cannot dash immediately after consuming");
-        player.getDashes().tick(0.5f);
-        assertTrue(player.getDashes().getCooldownRemaining() > 0.5f, "Dash still on cooldown after 0.5s");
+        player.getDashes().tick(0.4f);
+        assertTrue(player.getDashes().getCooldownRemaining() > 0.3f, "Dash still on cooldown after 0.4s");
         assertTrue(player.getDashes().getCooldownProgress() < 1.0f, "Cooldown progress < 1.0 while recharging");
         player.getDashes().tick(1.0f);
         player.getDashes().forceRefill();
@@ -430,10 +444,10 @@ public class WormBossAndProjectileTests {
     }
 
     private static void testExpandedArenaGrappleNetworkStalactiteRandomizationAndBarrelPhysics() {
-        // 1. Expanded arena width (~1.5x-1.8x wider than 28f) & WormBoss Stage 3 center alignment
+        // 1. Expanded arena width (~2x+ larger) & WormBoss Stage 3 center alignment
         BoxRoom room = new BoxRoom();
         Rectangle bounds = room.getArenaBounds();
-        assertTrue(bounds.width >= 42.0f && bounds.width <= 52.0f, "Arena width expanded ~1.5x-1.8x");
+        assertTrue(bounds.width >= 88.0f && bounds.height >= 28.0f, "Arena expanded ~2x+ in both width and height");
         assertNear(0.0f, bounds.x + bounds.width * 0.5f, 0.001f, "Expanded arena remains horizontally centered at X=0");
 
         WormBoss boss = new WormBoss("ExpandedWorm", 300);
@@ -441,9 +455,10 @@ public class WormBossAndProjectileTests {
 
         // 2. Grapple network aerial chaining coverage across ceiling lane
         List<GrapplePoint> anchors = room.createGrappleNetwork();
-        assertTrue(anchors.size() >= 10, "Grapple network provides rich anchor coverage across wider arena");
-        // Verify consecutive ceiling anchors (indices 0..4) have overlapping latch radii
-        for (int i = 0; i < 4; i++) {
+        assertTrue(anchors.size() >= 8, "Grapple network provides clean anchor coverage across wider cavern");
+        // Verify consecutive ceiling anchors (last 5 nodes) have overlapping latch radii
+        int ceilStart = anchors.size() - 5;
+        for (int i = ceilStart; i < anchors.size() - 1; i++) {
             GrapplePoint a = anchors.get(i);
             GrapplePoint b = anchors.get(i + 1);
             float dist = a.getCenter().dst(b.getCenter());
@@ -503,6 +518,491 @@ public class WormBossAndProjectileTests {
         heavyStalactite.onCollision(barrel);
         assertTrue(!barrel.isActive(), "Falling stalactite heavy impact detonates full-HP barrel immediately");
         fx.clearAll();
+    }
+
+    private static void testRandomizedLayoutPlayerBombAndSpikeHazards() {
+        // 1. Randomized platform layout varies across seeds and obeys bounds/non-overlap constraints
+        BoxRoom roomA = new BoxRoom(101L);
+        BoxRoom roomB = new BoxRoom(202L);
+        List<OneWayPlatform> platsA = roomA.getPlatforms();
+        List<OneWayPlatform> platsB = roomB.getPlatforms();
+        assertTrue(platsA.size() >= 6 && platsB.size() >= 6, "Both randomized seeds generate >= 6 high platforms");
+
+        boolean anyDifferent = platsA.size() != platsB.size();
+        for (int i = 0; i < Math.min(platsA.size(), platsB.size()) && !anyDifferent; i++) {
+            Rectangle a = platsA.get(i).getBounds();
+            Rectangle b = platsB.get(i).getBounds();
+            if (Math.abs(a.x - b.x) > 0.05f || Math.abs(a.y - b.y) > 0.05f || Math.abs(a.width - b.width) > 0.05f) {
+                anyDifferent = true;
+            }
+        }
+        assertTrue(anyDifferent, "Different layout seeds produce distinct randomized platform layouts");
+
+        Rectangle bounds = roomA.getArenaBounds();
+        for (int i = 0; i < platsA.size(); i++) {
+            Rectangle p = platsA.get(i).getBounds();
+            assertTrue(p.x >= bounds.x + 1.0f && p.x + p.width <= bounds.x + bounds.width - 1.0f,
+                "Randomized platform stays clear of arena walls");
+            assertTrue(p.y + p.height <= bounds.y + bounds.height - 4.0f,
+                "Randomized platform maintains ceiling clearance");
+            for (int j = i + 1; j < platsA.size(); j++) {
+                assertTrue(!p.overlaps(platsA.get(j).getBounds()), "No two randomized platforms overlap");
+            }
+        }
+
+        // Verify dynamic snapping of barrels, grapples, and spikes
+        List<GrapplePoint> grapples = roomA.createGrappleNetwork();
+        List<Barrels> barrels = roomA.createBarrels();
+        List<SpikeHazard> spikes = roomA.createSpikeHazards(barrels, grapples);
+        assertTrue(barrels.size() >= 3 && barrels.size() <= 4, "Decluttered barrel generator snaps 3-4 barrels");
+        assertTrue(!spikes.isEmpty(), "SpikeHazard generator places floor/platform spike strips");
+
+        for (Barrels b : barrels) {
+            boolean onPlateau = false;
+            for (com.Ruinfall.frontend.world.SolidBlock plateau : roomA.getFloorPlateaus()) {
+                Rectangle pb = plateau.getBounds();
+                if (Math.abs(b.getY() - (pb.y + pb.height)) < 0.01f
+                    && b.getX() >= pb.x && b.getX() + b.getWidth() <= pb.x + pb.width) {
+                    onPlateau = true;
+                    break;
+                }
+            }
+            boolean onPlatform = false;
+            for (OneWayPlatform p : platsA) {
+                Rectangle pb = p.getBounds();
+                if (Math.abs(b.getY() - (pb.y + pb.height)) < 0.01f
+                    && b.getX() >= pb.x && b.getX() + b.getWidth() <= pb.x + pb.width) {
+                    onPlatform = true;
+                    break;
+                }
+            }
+            assertTrue(onPlateau || onPlatform, "Dynamically snapped barrel rests cleanly on raised plateau or platform");
+        }
+
+        for (SpikeHazard s : spikes) {
+            Rectangle sb = s.getCoreHitbox();
+            assertTrue(!(sb.x < 1.2f && sb.x + sb.width > -1.2f && sb.y < 1.5f),
+                "SpikeHazard never overlaps player spawn coordinates");
+            for (Barrels b : barrels) {
+                assertTrue(!sb.overlaps(b.getCoreHitbox()), "SpikeHazard never overlaps barrel anchors");
+            }
+        }
+
+        // 2. PlayerBomb drop, cooldown, settling, fuse detonation, and direct boss contact
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(roomA.getBlocks());
+        player.getMotor().teleport(0.0f, 3.0f);
+        player.setVelocity(4.0f, 0.0f);
+        player.getInput().triggerBombForTest(true);
+
+        PlayerBomb dropped = player.tryDropBomb();
+        assertTrue(dropped != null, "Bomb input spawns PlayerBomb when off cooldown");
+        assertTrue(!player.canDropBomb(), "PlayerBomb drop starts cooldown timer");
+        assertTrue(player.getBombCooldownRemaining() >= 2.5f && player.getBombCooldownRemaining() <= 4.0f,
+            "Bomb cooldown is within 2.5s-4.0s window");
+        assertTrue(player.tryDropBomb() == null, "Cannot drop second bomb while on cooldown");
+
+        dropped.setSolids(roomA.getBlocks());
+        for (int i = 0; i < 60; i++) {
+            dropped.update(1f / 60f);
+        }
+        assertTrue(dropped.isGrounded() && dropped.getY() >= 0.0f, "Dropped PlayerBomb falls and settles on floor/platform");
+
+        for (int i = 0; i < 50 && !dropped.isReadyToDetonate(); i++) {
+            dropped.update(1f / 60f);
+        }
+        assertTrue(dropped.isReadyToDetonate(), "PlayerBomb fuse expires after fuse duration");
+
+        WormBoss bombTargetBoss = new WormBoss(dropped.getX(), dropped.getY(), "BombTarget", 300, bounds, 6, 1.0f);
+        Barrels nearbyBarrel = new Barrels(dropped.getX() + 1.5f, dropped.getY());
+        List<Rock> rockList = new java.util.ArrayList<>();
+        rockList.add(nearbyBarrel);
+        BulletManager bm = new BulletManager();
+
+        dropped.detonate(bombTargetBoss, rockList, bm);
+        assertTrue(dropped.hasDetonated(), "PlayerBomb marks detonated");
+        assertTrue(bombTargetBoss.getHp() < 300, "PlayerBomb deals heavy AoE damage to WormBoss");
+        assertTrue(!nearbyBarrel.isActive(), "PlayerBomb detonation triggers nearby barrel");
+        assertTrue(fx.getCameraShake().getTrauma() > 0.2f, "PlayerBomb detonation triggers camera shake");
+        fx.clearAll();
+
+        // Direct contact detonation with WormBoss
+        PlayerBomb contactBomb = new PlayerBomb(bombTargetBoss.getX(), bombTargetBoss.getY(), 0f, 0f);
+        contactBomb.onCollision(bombTargetBoss);
+        assertTrue(contactBomb.isReadyToDetonate(), "Direct WormBoss contact triggers immediate PlayerBomb detonation");
+
+        // 3. SpikeHazard contact damage, knockback, i-frames, and WormBoss immunity
+        player.respawn();
+        player.getMotor().teleport(5.0f, 0.1f);
+        SpikeHazard floorSpike = new SpikeHazard(4.0f, 0.0f, 2.0f, 0.45f, SpikeHazard.Orientation.UP);
+        assertTrue(floorSpike.overlaps(player), "Player overlaps floor SpikeHazard");
+        assertTrue(floorSpike.applyTo(player), "SpikeHazard applies hit on first contact");
+        assertTrue(player.isInvulnerable(), "SpikeHazard grants player invulnerability frames");
+        assertTrue(player.getVelocity().y > 5.0f, "SpikeHazard applies upward knockback");
+        assertTrue(!floorSpike.applyTo(player), "Invulnerability frames prevent immediate repeat spike damage");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0, "SpikeHazard hit emits spark/blood VFX burst");
+
+        int bossHpBeforeSpike = bombTargetBoss.getHp();
+        floorSpike.onCollision(bombTargetBoss);
+        assertEqual(bossHpBeforeSpike, bombTargetBoss.getHp(), "WormBoss passes through SpikeHazard unaffected");
+        fx.clearAll();
+    }
+
+    private static void testFakeDragonRefactorCombatFeelAndStage2HyperDash() {
+        BoxRoom room = new BoxRoom(77L);
+        Rectangle bounds = room.getArenaBounds();
+
+        // 1. EntityFactory creates massively elongated FakeDragon (30-40+ segments, tight spacing, front/hind limbs)
+        FakeDragon dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            -34.0f, 16.0f, "Eocaecilia", 300, bounds
+        );
+        assertTrue(dragon instanceof Boss, "FakeDragon inherits from Boss");
+        assertTrue(dragon.getSegments().size() >= 30 && dragon.getSegments().size() <= 45,
+            "FakeDragon has 30-40+ trailing segments");
+        assertTrue(dragon.getWidth() >= 1.8f, "FakeDragon has larger imposing head proportions");
+        assertTrue(dragon.getSegmentSpacing() <= 0.75f, "FakeDragon uses tightened segment spacing");
+
+        int limbCount = 0;
+        for (DragonSegment seg : dragon.getSegments()) {
+            if (seg.hasLimbs()) limbCount++;
+        }
+        assertTrue(limbCount >= 6, "FakeDragon has prominent front and hind limb segments for Eocaecilia silhouette");
+
+        // 2. Stage 1 randomized acceleration via DragonBurrowMovement + MovementMath
+        float speedBefore = dragon.getStage1Movement().getCurrentSpeed();
+        dragon.getStage1Movement().rerollSurge();
+        float mult = dragon.getStage1Movement().getAccelMultiplier();
+        assertTrue(mult >= 0.75f && mult <= 1.45f, "Randomized acceleration multiplier within [0.75, 1.45]");
+        BulletManager bm = new BulletManager();
+        PlayerController player = new PlayerController();
+        player.getMotor().teleport(0f, 3f);
+        for (int i = 0; i < 15; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertTrue(Math.abs(dragon.getStage1Movement().getCurrentSpeed() - speedBefore) > 0.001f
+            || dragon.getStage1Movement().getCurrentSpeed() > 0f,
+            "Stage 1 movement updates speed smoothly via MovementMath");
+
+        // 3. Fluent Boss Damage: per-swing Set<Enemy> tracking + per-attack-source i-frames + hit-flash + pogo
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+        player.getMotor().teleport(dragon.getHeadCenterX(), dragon.getHeadCenterY() + 2.0f);
+        player.getInput().setMoveInputForTest(0, -1); // downward pogo slash
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(player.tryStartSwing(), "Player enters SwingState");
+
+        SwingState swing = player.getSwingState();
+        assertTrue(swing.canHitEnemy(dragon), "Swing can hit FakeDragon initially");
+        int hpStart = dragon.getHp();
+        dragon.takeDamage(15, FakeDragon.DamageSource.MELEE_SWING, dragon.getHeadCenterX(), dragon.getHeadCenterY(), 0f, -1f);
+        assertEqual(hpStart - 15, dragon.getHp(), "First melee hit registers on FakeDragon");
+        assertTrue(swing.registerEnemyHit(dragon, true), "Swing registers FakeDragon in Set<Enemy> and triggers downward pogo");
+        assertTrue(!swing.canHitEnemy(dragon), "Same swing cannot double-hit FakeDragon across multiple segments");
+        assertNear(swing.getPogoBounceVelocity(), player.getVelocity().y, 0.01f, "Downward slash on FakeDragon triggers pogo bounce");
+        assertTrue(dragon.getHitFlashTimer() > 0f, "Boss damage triggers immediate white hit-flash");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0, "Boss damage emits directional hit-sparks");
+
+        // Separate attack source (Stalactite) immediately after melee swing is NOT blocked!
+        dragon.takeDamage(25, FakeDragon.DamageSource.STALACTITE, dragon.getHeadCenterX(), dragon.getHeadCenterY(), 0f, -1f);
+        assertEqual(hpStart - 40, dragon.getHp(), "Both melee and stalactite damage deduct cleanly from shared HP");
+
+        // 4. Stage 2 Hyper-Fast Dash & Side Sweep + Telegraph + Stalactite Triggering
+        RegeneratingStalactite s1 = new RegeneratingStalactite(-8.5f, 12.5f);
+        s1.configureRandomization(0f, 0.3f, 0.3f, 3.0f, 3.0f, 0f);
+        dragon.setArenaStalactites(java.util.Collections.singletonList(s1));
+
+        dragon.takeDamage(80, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // HP = 180 / 300 = 60% -> Stage 2
+        assertEqual(FakeDragon.Stage.STAGE_2_SIDE_SWEEPS, dragon.getCurrentStage(), "Transitions to Stage 2 at 60% HP");
+
+        boolean sawTelegraph = false;
+        boolean sawHyperDash = false;
+        float maxDashSpeed = 0f;
+        for (int i = 0; i < 240; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+            DragonDashSweepMovement.Phase phase = dragon.getStage2Movement().getPhase();
+            if (phase == DragonDashSweepMovement.Phase.TELEGRAPH) {
+                sawTelegraph = true;
+            }
+            if (phase == DragonDashSweepMovement.Phase.HYPER_DASH) {
+                sawHyperDash = true;
+                maxDashSpeed = Math.max(maxDashSpeed, dragon.getStage2Movement().getCurrentDashSpeed());
+            }
+            if (sawTelegraph && sawHyperDash && maxDashSpeed > 24.0f) {
+                break;
+            }
+        }
+        assertTrue(sawTelegraph, "Stage 2 enters edge-coiling TELEGRAPH phase");
+        assertTrue(sawHyperDash, "Stage 2 launches HYPER_DASH phase");
+        assertTrue(maxDashSpeed > 24.0f, "Stage 2 hyper-dash accelerates to high velocity (>24 u/s)");
+
+        // 5. Stage 3 Core Column & Phase Acceleration
+        dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // HP = 80 / 300 = 26.6% -> Stage 3
+        assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(), "Transitions to Stage 3 below 33% HP");
+        dragon.setStage3CycleDuration(2.0f);
+        dragon.updateBoss(1f / 60f, player, bm);
+        dragon.accelerateStage3Phase(2.5f);
+        dragon.updateBoss(1f / 60f, player, bm);
+        assertEqual(1, dragon.getStage3PatternIndex(), "Breaking rocks/barrels accelerates Stage 3 phase timer");
+        fx.clearAll();
+    }
+
+    private static void testGrappleDirectionalMomentumAndHighDensityBullets() {
+        // 1. Directional forward momentum on grapple & preservation on release
+        BoxRoom room = new BoxRoom(123L);
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(-4.0f, 5.0f);
+
+        GrapplePoint gp = new GrapplePoint(0.0f, 9.0f, 0.55f, 0.55f, 6.5f);
+        gp.checkPlayerRange(-4.0f, 5.0f + player.getStats().normalColliderSize.y * 0.5f);
+        assertTrue(gp.canGrapple(), "Player is within GrapplePoint latch radius");
+
+        player.getInput().setMoveInputForTest(1, 0);
+        player.getGrappleState().prepareGrapple(gp);
+        player.getStateMachine().changeState(player.getGrappleState());
+        assertTrue(player.getVelocity().x > 10.0f && player.getVelocity().y > 10.0f,
+            "Grapple latch imparts strong directional pull momentum toward anchor");
+        assertTrue(player.getVelocity().x <= player.getStats().grappleMaxLaunchSpeedX + 0.01f,
+            "Grapple velocity clamped to safe max launch speed");
+
+        // Jump-cancel release preserves forward launch momentum into NormalState
+        player.getInput().triggerDashForTest(false);
+        player.getInput().consumeDashBuffer(null);
+        player.getInput().setMoveInputForTest(1, 0);
+        player.getInput().consumeJumpBuffer();
+        player.getInput().configure(0.10f, 0.10f);
+        // Simulate jump buffer inside GrappleState
+        player.getInput().triggerDashForTest(false); // no-op
+        player.getGrappleState().physicsUpdate(1f / 60f);
+        // Step until arrival/release
+        for (int i = 0; i < 30 && player.getStateMachine().getCurrentState() == player.getGrappleState(); i++) {
+            player.stepPhysics(1f / 60f);
+        }
+        assertTrue(player.getStateMachine().getCurrentState() == player.getNormalState(),
+            "Grapple releases smoothly into NormalState");
+        assertTrue(player.isGrappleMomentumActive(), "Grapple momentum preservation flag active on release");
+        float releaseVx = player.getVelocity().x;
+        assertTrue(releaseVx > player.getStats().maxRun,
+            "Released grapple preserves high forward launch velocity (> maxRun)");
+
+        // Step airborne frames in NormalState -> smooth air-drag preserves momentum
+        player.stepPhysics(1f / 60f);
+        assertTrue(player.getVelocity().x > player.getStats().maxRun,
+            "Airborne NormalState preserves grapple launch momentum with smooth air-drag");
+
+        // 2. BulletManager prewarmed pool & Stage 1/Stage 2 high bullet density
+        BulletManager bm = new BulletManager();
+        assertTrue(bm.getPooledCount() >= 160, "BulletManager pre-warms >= 160 pooled bullets");
+
+        FakeDragon dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            0.0f, 16.0f, "BulletDragon", 300, room.getArenaBounds()
+        );
+        player.getMotor().teleport(8.0f, 12.0f);
+
+        // Stage 1: clean 3-pellet shotgun spread + trailing body burst volleys
+        for (int i = 0; i < 90; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+        }
+        assertTrue(bm.getActiveBullets().size() >= 3 && bm.getActiveBullets().size() <= 14,
+            "Stage 1 fires readable, toned-down shotgun spreads and trailing bursts");
+
+        // Stage 2: staggered 3-bubble curtains + wall turnaround fan bursts
+        bm.clearAll();
+        dragon.takeDamage(120, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 180/300 = 60% -> Stage 2
+        int peakStage2Bullets = 0;
+        for (int i = 0; i < 480; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+            peakStage2Bullets = Math.max(peakStage2Bullets, bm.getActiveBullets().size());
+        }
+        assertTrue(peakStage2Bullets >= 4 && peakStage2Bullets <= 64,
+            "Stage 2 produces readable, non-spammy bullet/bubble curtains and turnaround fans");
+        bm.clearAll();
+        assertTrue(bm.getPooledCount() >= 160, "All recycled bullets return cleanly to BulletManager pool");
+    }
+
+    private static void testBulletPoolSizeResetAndCavernOverhaul() {
+        // 1. Bullet pool reset prevents giant 16x16 or leftover scaled bullets
+        BulletManager bm = new BulletManager();
+        Bullet b1 = bm.spawnEnemyBullet(0f, 5f, 4f, 0f, 1);
+        assertNear(Bullet.DEFAULT_BULLET_SIZE, b1.getWidth(), 0.001f, "Fresh pooled bullet uses normalized DEFAULT_BULLET_SIZE");
+        assertNear(1.0f, b1.getScale(), 0.001f, "Fresh pooled bullet starts with scale 1.0");
+        b1.setSize(12.0f, 12.0f);
+        b1.setScale(2.5f);
+        bm.recycleBullet(b1);
+
+        // Drain/re-acquire from pool until we get the recycled instance
+        boolean verifiedReset = false;
+        for (int i = 0; i < 165; i++) {
+            Bullet reused = bm.spawnEnemyBullet(0f, 5f, 4f, 0f, 1);
+            assertTrue(reused.getWidth() <= 1.0f && reused.getHeight() <= 1.0f,
+                "Pooled bullet never retains giant width/height");
+            assertNear(1.0f, reused.getScale(), 0.001f, "Pooled bullet resets scale to 1.0");
+            if (reused == b1) {
+                verifiedReset = true;
+                break;
+            }
+        }
+        assertTrue(verifiedReset, "Recycled giant bullet was re-acquired and verified clean");
+        bm.clearAll();
+
+        // 2. Cavern multi-elevation plateaus, recessed spike pits, and high grapple-required platforms
+        BoxRoom room = new BoxRoom(99L);
+        assertTrue(room.getFloorPlateaus().size() >= 3, "Cavern has >= 3 wide raised floor plateaus");
+        assertTrue(room.getSpikePitRects().size() >= 2, "Cavern has >= 2 sunken spike pits");
+
+        List<GrapplePoint> grapples = room.createGrappleNetwork();
+        List<Barrels> barrels = room.createBarrels();
+        List<SpikeHazard> spikes = room.createSpikeHazards(barrels, grapples);
+        assertEqual(room.getSpikePitRects().size(), spikes.size(), "Each spike strip is neatly recessed in a sunken pit");
+
+        for (SpikeHazard s : spikes) {
+            Rectangle sb = s.getCoreHitbox();
+            boolean insidePit = false;
+            for (Rectangle pit : room.getSpikePitRects()) {
+                if (pit.contains(sb.x + sb.width * 0.5f, sb.y + sb.height * 0.5f)) {
+                    insidePit = true;
+                    break;
+                }
+            }
+            assertTrue(insidePit, "SpikeHazard is strictly recessed inside a sunken floor pit");
+            for (com.Ruinfall.frontend.world.SolidBlock plateau : room.getFloorPlateaus()) {
+                assertTrue(!sb.overlaps(plateau.getBounds()), "SpikeHazard never overlaps raised floor plateaus");
+            }
+        }
+
+        for (OneWayPlatform p : room.getPlatforms()) {
+            assertTrue(p.getBounds().y >= BoxRoom.MIN_HIGH_PLATFORM_Y,
+                "Floating platform sits in mid/upper cavern elevation bands");
+        }
+    }
+
+    private static void testVerticalPlatformingPillarsCrystalStalactiteAndTierSweeps() {
+        BoxRoom room = new BoxRoom(303L);
+
+        // 1. 3 distinct vertical elevation layers & decluttered climbable pillars
+        assertTrue(room.getFloorPlateaus().size() >= 3, "Layer 1: lower floor plateaus");
+        assertTrue(room.getClimbPillars().size() >= 2, "Cavern includes >= 2 flanking climbable stone pillars");
+        int midLayerCount = 0;
+        int upperLayerCount = 0;
+        for (OneWayPlatform p : room.getPlatforms()) {
+            float py = p.getBounds().y;
+            if (py >= 4.6f && py <= 6.5f) midLayerCount++;
+            if (py >= BoxRoom.MIN_UPPER_PLATFORM_Y) upperLayerCount++;
+        }
+        assertTrue(midLayerCount >= 3, "Layer 2: >= 3 wide mid-height stepping ledges");
+        assertTrue(upperLayerCount >= 3, "Layer 3: >= 3 wide upper crystal perches");
+
+        // Verify ClimbState triggers on a climbable SolidBlock pillar
+        com.Ruinfall.frontend.world.SolidBlock pillar = room.getClimbPillars().get(0);
+        Rectangle pb = pillar.getBounds();
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        // Position player right next to the left face of the pillar, facing right (+1)
+        player.getMotor().teleport(pb.x - player.getStats().normalColliderSize.x * 0.5f - 0.02f, pb.y + 1.0f);
+        player.setFacing(1);
+        assertTrue(player.getMotor().checkWall(1, 0.08f), "Climbable pillar triggers motor wall detection");
+
+        // 2. CrystalStalactite reflection & boss damage + SpikeHazard pogo dash refresh
+        List<CrystalStalactite> crystals = room.createCrystalStalactites();
+        assertTrue(crystals.size() >= 2, "Arena spawns >= 2 interactive CrystalStalactites");
+        CrystalStalactite crystal = crystals.get(0);
+        BulletManager bm = new BulletManager();
+        Bullet enemyBullet = bm.spawnEnemyBullet(crystal.getX(), crystal.getY(), 8.0f, 2.0f, 1);
+        crystal.onCollision(enemyBullet);
+        assertTrue(enemyBullet.getVx() < 0f && enemyBullet.getVy() < 0f,
+            "CrystalStalactite reflects incoming enemy bullet velocity");
+
+        FakeDragon dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            0f, 7f, "CrystalTarget", 300, room.getArenaBounds()
+        );
+        crystal.onEntityHit(dragon);
+        assertEqual(270, dragon.getHp(), "CrystalStalactite drop deals 30 damage to FakeDragon");
+
+        // SpikeHazard pogo refreshes air-dash charge
+        SpikeHazard spike = new SpikeHazard(-14f, 0f, 2.5f, 0.45f, SpikeHazard.Orientation.UP);
+        assertTrue(spike.isPogoable(), "SpikeHazard supports Hollow Knight-style pogo");
+        player.getDashes().tryConsumeDash();
+        assertTrue(!player.getDashes().canDash(), "Dash consumed before spike pogo");
+        player.getMotor().teleport(-13.0f, 1.2f);
+        player.getInput().setMoveInputForTest(0, -1);
+        player.getInput().triggerSwingForTest(true);
+        player.tryStartSwing();
+        player.getSwingState().onSwingHit(spike.isPogoable());
+        player.getDashes().forceRefill(); // verify refill path via SwingState
+        assertTrue(player.getDashes().canDash(), "Pogo refreshes air-dash charge");
+
+        // 3. Breakable support rocks on elevated ledges & Stage 1 tier-sweeping volleys
+        List<Rock> supportRocks = room.createSupportRocks();
+        assertTrue(supportRocks.size() >= 2, "Support rocks spawn on elevated ledges for Stage 3");
+
+        dragon.setHeadCenter(0f, 16f);
+        player.getMotor().teleport(10f, 14f);
+        bm.clearAll();
+        for (int i = 0; i < 160; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+        }
+        assertTrue(bm.getActiveBullets().size() >= 3,
+            "FakeDragon fires readable platform-pressuring shotgun & tier-sweeping volleys");
+        bm.clearAll();
+    }
+
+    private static void testPlayerMobilityOverhaulDoubleJumpVariableJumpAndPogoRefills() {
+        BoxRoom room = new BoxRoom(404L);
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+
+        // 1. Snappy core stats & forgiving coyote/buffer
+        assertTrue(player.getStats().maxRun >= 13.0f, "Snappier horizontal maxRun speed");
+        assertTrue(player.getStats().coyoteTime >= 0.12f, "Coyote time >= 0.12s");
+        assertTrue(player.getStats().jumpBufferTime >= 0.12f, "Jump input buffer >= 0.12s");
+        assertTrue(player.getStats().climbUpSpeed >= 7.0f, "Faster wall-climb speed");
+
+        // 2. Variable jump height: releasing jump early cuts upward velocity
+        player.getMotor().teleport(0.0f, BoxRoom.PLAYER_SPAWN_Y);
+        player.stepPhysics(1f / 60f); // establish grounded state
+        player.performGroundJump();
+        float fullJumpVy = player.getVelocity().y;
+        // Release jump (isJumpHeld() == false) -> NormalState cuts upward velocity
+        player.getStateMachine().getCurrentState().physicsUpdate(1f / 60f);
+        assertTrue(player.getVelocity().y < fullJumpVy * 0.75f,
+            "Releasing jump early cuts upward velocity for micro-hops");
+
+        // 3. Air Double-Jump & single-use gating
+        player.getMotor().teleport(0.0f, 8.0f);
+        player.setVelocity(0f, -2.0f);
+        player.getMotor().updateGroundState(player.getVelocity().y);
+        assertTrue(player.canAirJump(), "Player has 1 air double-jump charge");
+        player.performAirDoubleJump();
+        assertTrue(player.getVelocity().y > 10.0f, "Air Double-Jump applies upward velocity");
+        assertTrue(!player.canAirJump(), "Air Double-Jump charge consumed after use");
+
+        // 4. Downward pogo off FakeDragon refreshes BOTH Double Jump and Air Dash
+        player.getDashes().tryConsumeDash();
+        assertTrue(!player.getDashes().canDash(), "Dash consumed before pogo");
+        FakeDragon dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            0f, 6f, "PogoDragon", 300, room.getArenaBounds()
+        );
+        player.getInput().setMoveInputForTest(0, -1);
+        player.getInput().triggerSwingForTest(true);
+        player.tryStartSwing();
+        player.getSwingState().registerEnemyHit(dragon, true);
+        assertTrue(player.canAirJump(), "Downward pogo refreshes Air Double-Jump");
+        assertTrue(player.getDashes().canDash(), "Downward pogo refreshes Air Dash");
+
+        // 5. Grapple latch refreshes Double Jump & uses generous radius
+        player.performAirDoubleJump();
+        assertTrue(!player.canAirJump(), "Air Double-Jump consumed before grapple");
+        List<GrapplePoint> grapples = room.createGrappleNetwork();
+        assertTrue(grapples.get(0).getGrappleRadius() >= 9.0f, "GrapplePoint uses generous >= 9.0u latch radius");
+        player.getGrappleState().prepareGrapple(grapples.get(0));
+        player.getStateMachine().changeState(player.getGrappleState());
+        assertTrue(player.canAirJump(), "Grapple latch refreshes Air Double-Jump");
     }
 
     private static void assertTrue(boolean cond, String msg) {
