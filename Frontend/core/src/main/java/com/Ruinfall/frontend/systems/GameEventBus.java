@@ -39,8 +39,25 @@ public class GameEventBus {
         CRYSTAL_SHATTERED,
         ROCK_SHATTERED,
         ROCK_BROKEN,
+        BARREL_HIT,
         BARREL_EXPLODED,
-        SWING_EXECUTED
+        BARREL_RESPAWNED,
+        BOMB_DROPPED,
+        PLAYER_BOMB_EXPLODED,
+        PLAYER_HIT_SPIKES,
+        SWING_EXECUTED,
+        PLAYER_DASH_START,
+        PLAYER_DASH_END,
+        GRAPPLE_LATCHED,
+        BOSS_TUNNEL_BREACH,
+        BOSS_STAGE_CHANGED,
+        BOSS_STAGE2_TELEGRAPH,
+        BOSS_HIT,
+        BOSS_DEATH_STARTED,
+        BOSS_DEFEATED,
+        BULLET_SPAWNED,
+        BUBBLE_POPPED,
+        BULLET_HIT
     }
 
     // ------------------------------------------------------------------ //

@@ -91,7 +91,10 @@ public class Item extends GameObject {
     public void applyBonus(PlayerController player) {
         if (itemTypeEnum != null) {
             switch (itemTypeEnum) {
-                case BOMB -> System.out.println("[Item] Collected BOMB! +1 Bomb resource");
+                case BOMB -> {
+                    player.addBombAmmo(Math.max(1, itemTypeEnum.getSpecialBonus()));
+                    System.out.println("[Item] Collected BOMB! Ammo: " + player.getBombAmmo() + "/" + player.getMaxBombs());
+                }
                 case LIFE -> {
                     System.out.println("[Item] Collected LIFE! +" + itemTypeEnum.getHpBonus() + " HP");
                 }

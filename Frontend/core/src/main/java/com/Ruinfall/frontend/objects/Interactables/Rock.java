@@ -119,9 +119,11 @@ public class Rock extends GameObject {
             takeHit(bullet.getDamage());
             bullet.destroy();
         } else if (other instanceof PlayerController player) {
-            // Check if player is swinging down to bounce
+            // Only register a single hit per player swing
             SwingState swingState = player.getSwingState();
-            if (swingState != null && player.getStateMachine().getCurrentState() == swingState) {
+            if (swingState != null
+                && player.getStateMachine().getCurrentState() == swingState
+                && !swingState.hasHitThisSwing()) {
                 onSwingHit(swingState.getCurrentDirection(), player.getFacingDirection());
                 swingState.onSwingHit(isPogoable());
             }

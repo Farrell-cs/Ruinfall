@@ -2,19 +2,26 @@ package com.Ruinfall.frontend.visuals;
 
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.viewport.Viewport;
 import com.Ruinfall.frontend.PlayerController;
 
-public class
-CameraFollow {
+public class CameraFollow {
     private final OrthographicCamera camera;
     private final PlayerController target;
 
-    private final Vector2 baseOffset = new Vector2(0.0f, 2.2f);
-    private float lookAheadX = 1.8f;
-    private float smoothSpeed = 10.0f;
+    private final Vector2 baseOffset = new Vector2(0.0f, 2.6f);
+    private float lookAheadX = 2.8f;
+    private float smoothSpeed = 9.0f;
     private float minY = 0.0f;
+
+    private Rectangle worldBounds;
+    private Viewport viewport;
+
+    private boolean focusOverrideActive = false;
+    private final Vector2 focusPoint = new Vector2();
+    private float targetZoom = 1.0f;
 
     private final Vector2 shakeOffset = new Vector2();
     private final Vector2 shakeDirection = new Vector2();
@@ -27,8 +34,14 @@ CameraFollow {
         snapToTarget();
     }
 
+    public void setWorldBounds(Rectangle bounds, Viewport viewport) {
+        this.worldBounds = bounds != null ? new Rectangle(bounds) : null;
+        this.viewport = viewport;
+        snapToTarget();
+    }
+
     public void snapToTarget() {
-        Vector2 desired = computeTargetPosition();
+        Vector2 desired = clampToWorldBounds(computeTargetPosition());
         camera.position.set(desired.x, desired.y, 0.0f);
         camera.update();
     }
@@ -38,12 +51,33 @@ CameraFollow {
         shakeTimer = shakeDuration;
     }
 
-    public void update(float dt) {
-        Vector2 desired = computeTargetPosition();
+    public void focusOnPoint(float x, float y, float zoom) {
+        this.focusOverrideActive = true;
+        this.focusPoint.set(x, y);
+        this.targetZoom = MathUtils.clamp(zoom, 0.55f, 1.25f);
+    }
 
-        float expFactor = 1.0f - (float) Math.exp(-smoothSpeed * dt);
+    public void clearFocus() {
+        this.focusOverrideActive = false;
+        this.targetZoom = 1.0f;
+    }
+
+    public boolean isFocusOverrideActive() {
+        return focusOverrideActive;
+    }
+
+    public void update(float dt) {
+        Vector2 rawDesired = focusOverrideActive ? new Vector2(focusPoint) : computeTargetPosition();
+        Vector2 desired = clampToWorldBounds(rawDesired);
+
+        float followRate = focusOverrideActive ? 5.5f : smoothSpeed;
+        float expFactor = 1.0f - (float) Math.exp(-followRate * dt);
         camera.position.x = MathUtils.lerp(camera.position.x, desired.x, expFactor);
         camera.position.y = MathUtils.lerp(camera.position.y, desired.y, expFactor);
+        camera.zoom = MathUtils.lerp(camera.zoom, targetZoom, 1.0f - (float) Math.exp(-4.5f * dt));
+
+        Vector2 clamped = clampToWorldBounds(new Vector2(camera.position.x, camera.position.y));
+        camera.position.set(clamped.x, clamped.y, 0.0f);
 
         if (shakeTimer > 0.0f) {
             shakeTimer -= dt;
@@ -54,7 +88,12 @@ CameraFollow {
             shakeOffset.setZero();
         }
 
-        camera.position.add(shakeOffset.x, shakeOffset.y, 0.0f);
+        CameraShake globalShake = EffectManager.getInstance().getCameraShake();
+        camera.position.add(
+            shakeOffset.x + globalShake.getOffsetX(),
+            shakeOffset.y + globalShake.getOffsetY(),
+            0.0f
+        );
         camera.update();
     }
 
@@ -64,5 +103,36 @@ CameraFollow {
         float tx = playerPos.x + baseOffset.x + ahead;
         float ty = Math.max(minY, playerPos.y + baseOffset.y);
         return new Vector2(tx, ty);
+    }
+
+    private Vector2 clampToWorldBounds(Vector2 pos) {
+        if (worldBounds == null) {
+            return pos;
+        }
+        float viewW = viewport != null ? viewport.getWorldWidth() : camera.viewportWidth;
+        float viewH = viewport != null ? viewport.getWorldHeight() : camera.viewportHeight;
+        if (viewW <= 0f || viewH <= 0f) {
+            return pos;
+        }
+
+        float halfW = viewW * 0.5f;
+        float halfH = viewH * 0.5f;
+
+        if (worldBounds.width <= viewW) {
+            pos.x = worldBounds.x + worldBounds.width * 0.5f;
+        } else {
+            pos.x = MathUtils.clamp(pos.x, worldBounds.x + halfW, worldBounds.x + worldBounds.width - halfW);
+        }
+
+        if (worldBounds.height <= viewH) {
+            pos.y = worldBounds.y + worldBounds.height * 0.5f;
+        } else {
+            pos.y = MathUtils.clamp(pos.y, worldBounds.y + halfH, worldBounds.y + worldBounds.height - halfH);
+        }
+        return pos;
+    }
+
+    public Rectangle getWorldBounds() {
+        return worldBounds != null ? new Rectangle(worldBounds) : null;
     }
 }

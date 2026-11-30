@@ -5,6 +5,8 @@ import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
+import com.Ruinfall.frontend.objects.enemies.DragonSegment;
+import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.systems.GameEventBus;
@@ -35,6 +37,10 @@ public class CrystalStalactite extends Stalactite {
         if (entity instanceof PlayerController player) {
             player.takeDamage(1);
             player.getVelocity().set(player.getVelocity().x * 0.5f, 0);
+        } else if (entity instanceof FakeDragon boss) {
+            boss.takeDamage(30, FakeDragon.DamageSource.STALACTITE, x + width * 0.5f, y + height * 0.5f, 0f, -1f);
+        } else if (entity instanceof DragonSegment seg) {
+            seg.takeDamage(30, FakeDragon.DamageSource.STALACTITE, x + width * 0.5f, y + height * 0.5f, 0f, -1f);
         }
 
         Item drop = ItemFactory.createItem(x, y, ItemType.SHIELD);
@@ -66,9 +72,11 @@ public class CrystalStalactite extends Stalactite {
     }
 
     public void reflectBullet(Bullet bullet) {
-        System.out.println("[CrystalStalactite] Reflected/Refracted projectile at (" + bullet.getX() + ", " + bullet.getY() + ")");
-        // Reverse direction or refract the bullet
+        if (bullet == null || bullet.isDestroyed()) return;
+        // Reflect/refract enemy projectiles away from the player
+        bullet.setVx(-bullet.getVx());
+        bullet.setVy(-bullet.getVy());
         bullet.setAngle(bullet.getAngle() + 180f);
-        bullet.destroy(); // bullet consumed/reflected
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.CRYSTAL_SHATTERED, this);
     }
 }

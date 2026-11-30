@@ -1,10 +1,13 @@
 package com.Ruinfall.frontend.states;
 
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.core.KinematicMotor2D;
 import com.Ruinfall.frontend.data.PlayerMovementStats;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
+import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.visuals.EffectManager;
 
 public class GrappleState extends PlayerState {
     private GrapplePoint targetPoint;
@@ -12,13 +15,10 @@ public class GrappleState extends PlayerState {
     private boolean jumpCancelRequested;
 
     private final Vector2 direction = new Vector2();
+    private final Vector2 biasedDirection = new Vector2();
     private final Vector2 playerCenter = new Vector2();
 
-    // Tune these to match your PlayerMovementStats scale
-    private float grapplePullSpeed = 24f;
-    private float grappleEndSpeed = 14f;
-    private float releaseDistance = 0.75f;
-    private float grappleJumpBoostY = 13f;
+    private float releaseDistance = 0.80f;
     private float maxGrappleTime = 1.2f;
 
     public GrappleState(PlayerController player, PlayerStateMachine stateMachine) {
@@ -41,15 +41,23 @@ public class GrappleState extends PlayerState {
 
         player.cancelVarJump();
         player.clearPendingUltra();
-        player.getVelocity().setZero();
         player.getMotor().setDucking(false);
 
         if (targetPoint != null) {
             targetPoint.engage();
+            player.refillAirJumps();
             updateDirection();
-            if (Math.abs(direction.x) > 0.01f) {
-                player.setFacing(direction.x > 0.0f ? 1 : -1);
+            applyDirectionalPullVelocity();
+            if (Math.abs(biasedDirection.x) > 0.01f) {
+                player.setFacing(biasedDirection.x > 0.0f ? 1 : -1);
             }
+            Vector2 anchor = targetPoint.getCenter();
+            GameEventBus.getInstance().publish(
+                GameEventBus.GameEvent.GRAPPLE_LATCHED,
+                new EffectManager.PointPayload(anchor.x, anchor.y)
+            );
+        } else {
+            player.getVelocity().setZero();
         }
     }
 
@@ -78,7 +86,7 @@ public class GrappleState extends PlayerState {
             return;
         }
 
-        // 2. Jump cancel out of grapple (momentum slingshot)
+        // 2. Jump cancel out of grapple (directional momentum slingshot)
         if (jumpCancelRequested || player.getInput().hasBufferedJump()) {
             performGrappleJump();
             return;
@@ -93,15 +101,14 @@ public class GrappleState extends PlayerState {
             return;
         }
 
-        // 5. Face direction of pull & apply constant pull velocity
-        if (Math.abs(direction.x) > 0.01f) {
-            player.setFacing(direction.x > 0.0f ? 1 : -1);
+        // 5. Face direction of pull & apply directional pull momentum with input bias
+        applyDirectionalPullVelocity();
+        if (Math.abs(biasedDirection.x) > 0.01f) {
+            player.setFacing(biasedDirection.x > 0.0f ? 1 : -1);
         }
 
-        player.getVelocity().set(direction).scl(grapplePullSpeed);
-
         // 6. Check if player slammed into a wall mid-pull
-        if (Math.abs(direction.x) > 0.1f && motor.checkWall((int) Math.signum(direction.x), 0.05f)) {
+        if (Math.abs(biasedDirection.x) > 0.1f && motor.checkWall((int) Math.signum(biasedDirection.x), 0.05f)) {
             finishGrapple(false);
             return;
         }
@@ -119,7 +126,6 @@ public class GrappleState extends PlayerState {
 
         Vector2 size = motor.isDucking() ? stats.duckColliderSize : stats.normalColliderSize;
 
-        // Swap motor.getPosition() to motor.getX()/getY() if your KinematicMotor2D uses separate floats
         playerCenter.set(
             motor.getPosition().x,
             motor.getPosition().y + size.y * 0.5f
@@ -134,29 +140,67 @@ public class GrappleState extends PlayerState {
             direction.setZero();
         }
 
+        int moveX = player.getInput().getMoveX();
+        biasedDirection.set(direction.x + moveX * stats.grappleInputBias, direction.y);
+        if (biasedDirection.len2() > 0.0001f) {
+            biasedDirection.nor();
+        } else {
+            biasedDirection.set(direction);
+        }
+
         return distance;
+    }
+
+    private void applyDirectionalPullVelocity() {
+        PlayerMovementStats stats = player.getStats();
+        float vx = MathUtils.clamp(biasedDirection.x * stats.grapplePullSpeed, -stats.grappleMaxLaunchSpeedX, stats.grappleMaxLaunchSpeedX);
+        float vy = MathUtils.clamp(biasedDirection.y * stats.grapplePullSpeed, -stats.maxFall, stats.grappleMaxLaunchSpeedY);
+        player.getVelocity().set(vx, vy);
     }
 
     private void performGrappleJump() {
         player.getInput().consumeJumpBuffer();
 
+        PlayerMovementStats stats = player.getStats();
         Vector2 lift = player.getMotor().getClampedLiftBoost();
-        float vx = direction.x * grappleEndSpeed + lift.x;
-        float vy = Math.max(direction.y * grappleEndSpeed, grappleJumpBoostY) + lift.y;
+        int moveX = player.getInput().getMoveX();
+
+        float baseVx = Math.abs(player.getVelocity().x) > 0.1f
+            ? player.getVelocity().x * 0.85f
+            : biasedDirection.x * stats.grapplePullSpeed * 0.72f;
+        float vx = MathUtils.clamp(baseVx + moveX * 4.5f + lift.x, -stats.grappleMaxLaunchSpeedX, stats.grappleMaxLaunchSpeedX);
+        float vy = MathUtils.clamp(
+            Math.max(biasedDirection.y * stats.grapplePullSpeed * 0.65f, stats.grappleJumpBoostY) + lift.y,
+            -stats.maxFall,
+            stats.grappleMaxLaunchSpeedY
+        );
 
         player.getVelocity().set(vx, vy);
+        player.setGrappleMomentumActive(true);
         transitionOut();
     }
 
     private void finishGrapple(boolean reachedTarget) {
+        PlayerMovementStats stats = player.getStats();
         if (reachedTarget) {
-            Vector2 endVel = new Vector2(direction).scl(grappleEndSpeed);
-            if (endVel.y >= -0.01f) {
-                endVel.y = Math.max(endVel.y, grappleJumpBoostY * 0.75f);
+            int moveX = player.getInput().getMoveX();
+            float pullVx = biasedDirection.x * stats.grapplePullSpeed * 0.88f;
+            float prevVx = player.getVelocity().x * 0.92f;
+            float bestVx = Math.abs(prevVx) >= Math.abs(pullVx) ? prevVx : pullVx;
+            float vx = MathUtils.clamp(bestVx + moveX * 3.0f, -stats.grappleMaxLaunchSpeedX, stats.grappleMaxLaunchSpeedX);
+            float vy = biasedDirection.y * stats.grapplePullSpeed * 0.72f;
+            if (vy >= -0.01f) {
+                vy = Math.max(vy, stats.grappleJumpBoostY * 0.78f);
             }
-            player.getVelocity().set(endVel);
+            vy = MathUtils.clamp(vy, -stats.maxFall, stats.grappleMaxLaunchSpeedY);
+            player.getVelocity().set(vx, vy);
+            player.setGrappleMomentumActive(true);
         } else {
-            player.getVelocity().scl(0.5f);
+            // Preserve partial directional momentum instead of zeroing
+            float vx = MathUtils.clamp(player.getVelocity().x * 0.75f, -stats.grappleMaxLaunchSpeedX, stats.grappleMaxLaunchSpeedX);
+            float vy = MathUtils.clamp(player.getVelocity().y * 0.75f, -stats.maxFall, stats.grappleMaxLaunchSpeedY);
+            player.getVelocity().set(vx, vy);
+            player.setGrappleMomentumActive(Math.abs(vx) > stats.maxRun);
         }
 
         transitionOut();

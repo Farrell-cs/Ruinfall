@@ -40,6 +40,22 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
 
         Rectangle bounds = computeCurrentRenderBounds();
         ghostTrail.update(emitTrail, bounds, trailColor, dt);
+
+        if (!player.isCanDash()) {
+            EffectManager.getInstance().onSlimeDebuffTick(
+                player.getPosition().x,
+                player.getPosition().y
+            );
+        }
+
+        if (player.getVelocity().len2() > 256.0f) {
+            EffectManager.getInstance().onHighVelocityTrail(
+                player.getPosition().x,
+                player.getPosition().y + 0.6f,
+                player.getVelocity().x,
+                player.getVelocity().y
+            );
+        }
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
@@ -49,7 +65,12 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         Color targetColor = resolveBlockColor();
 
         Color prev = batch.getColor();
-        batch.setColor(targetColor);
+        if (player.isInvulnerable()) {
+            boolean blink = ((int) (flashTimer * 24.0f)) % 2 == 0;
+            batch.setColor(targetColor.r, targetColor.g, targetColor.b, blink ? 0.35f : 0.95f);
+        } else {
+            batch.setColor(targetColor);
+        }
         batch.draw(blockTexture, bounds.x, bounds.y, bounds.width, bounds.height);
 
         // Visual slash effect when in SwingState
@@ -57,6 +78,42 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             Vector2 hitbox = player.getSwingState().getHitboxOffset();
             batch.setColor(1.0f, 0.95f, 0.4f, 0.8f);
             batch.draw(blockTexture, hitbox.x - 0.4f, hitbox.y - 0.4f, 0.8f, 0.8f);
+        }
+
+        // Dash cooldown indicator bar above player while recharging
+        float indicatorY = bounds.y + bounds.height + 0.18f;
+        if (player.getDashes().getCooldownRemaining() > 0.0f) {
+            float progress = player.getDashes().getCooldownProgress();
+            float barW = 0.9f;
+            float barH = 0.12f;
+            float barX = bounds.x + (bounds.width - barW) * 0.5f;
+            batch.setColor(0.12f, 0.12f, 0.16f, 0.85f);
+            batch.draw(blockTexture, barX, indicatorY, barW, barH);
+            batch.setColor(0.25f, 0.85f, 1.0f, 0.95f);
+            batch.draw(blockTexture, barX, indicatorY, barW * progress, barH);
+            indicatorY += 0.18f;
+        }
+
+        // Bomb cooldown indicator bar above player while recharging
+        if (!player.canDropBomb()) {
+            float progress = player.getBombCooldownProgress();
+            float barW = 0.9f;
+            float barH = 0.10f;
+            float barX = bounds.x + (bounds.width - barW) * 0.5f;
+            batch.setColor(0.12f, 0.12f, 0.16f, 0.85f);
+            batch.draw(blockTexture, barX, indicatorY, barW, barH);
+            batch.setColor(1.0f, 0.62f, 0.18f, 0.95f);
+            batch.draw(blockTexture, barX, indicatorY, barW * progress, barH);
+            indicatorY += 0.16f;
+        }
+
+        // Double-jump ready feather pip above player when airborne
+        if (!player.isGrounded() && player.canAirJump()) {
+            float pipW = 0.24f;
+            float pipH = 0.14f;
+            float pipX = bounds.x + (bounds.width - pipW) * 0.5f;
+            batch.setColor(0.85f, 0.96f, 1.0f, 0.92f);
+            batch.draw(blockTexture, pipX, indicatorY, pipW, pipH);
         }
 
         batch.setColor(prev);
@@ -77,6 +134,10 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
     private Color resolveBlockColor() {
         int dashes = player.getDashes().getCurrentDashes();
         Color base = dashes >= 2 ? TWO_DASH_COLOR : (dashes == 1 ? ONE_DASH_COLOR : ZERO_DASH_COLOR);
+
+        if (!player.isCanDash()) {
+            base = new Color(base).lerp(new Color(0.30f, 0.90f, 0.28f, 1.0f), 0.55f);
+        }
 
         if (player.getStamina().isLowStamina()) {
             boolean flashOn = ((int) (flashTimer * 14.0f)) % 2 == 0;

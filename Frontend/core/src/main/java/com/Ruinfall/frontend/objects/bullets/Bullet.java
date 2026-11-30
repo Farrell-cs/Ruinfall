@@ -4,87 +4,95 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
+import com.Ruinfall.frontend.objects.Player;
 import com.Ruinfall.frontend.objects.enemies.Enemy;
+import com.Ruinfall.frontend.objects.enemies.WormSegment;
 import com.Ruinfall.frontend.objects.patterns.bulletStrategy.BulletMovementPattern;
+import com.Ruinfall.frontend.objects.patterns.projectile.BubbleBullet;
+import com.Ruinfall.frontend.objects.patterns.projectile.IBulletBehavior;
+import com.Ruinfall.frontend.systems.BulletManager;
+import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.visuals.EffectManager;
 
 public class Bullet extends GameObject {
+    public static final float DEFAULT_BULLET_SIZE = 0.45f;
+
     private BulletType bulletType;
     private int damage;
     private float vx = 20, vy = 20;
     private float angle = 90f;
+    private float scale = 1.0f;
     private boolean isPlayerBullet;
     private boolean grazed;
     private BulletMovementPattern movementPattern;
-    // TODO: Deklarasikan atribut-atribut private berikut:
-    // 1. float vx dan vy (komponen kecepatan vektor 2D)
-    // 2. float angle dengan nilai awal 90f (sudut rotasi visual peluru dalam derajat)
-    // 3. boolean isPlayerBullet (penanda apakah peluru ini milik player atau musuh)
-    // 4. boolean grazed (penanda apakah peluru ini sudah pernah di-graze oleh player)
+    private IBulletBehavior behavior;
+    private boolean destroyHookInvoked;
+
+    /**
+     * Resets all pooled state so recycled bullets never retain stale size, scale,
+     * sprite, or behavior values from previous uses.
+     */
+    public void reset() {
+        this.width = DEFAULT_BULLET_SIZE;
+        this.height = DEFAULT_BULLET_SIZE;
+        this.scale = 1.0f;
+        this.sprite = null;
+        this.animation = null;
+        this.color = Color.YELLOW;
+        this.movementPattern = null;
+        this.behavior = null;
+        this.destroyHookInvoked = false;
+        this.grazed = false;
+        this.stateTime = 0f;
+        this.vx = 0f;
+        this.vy = 0f;
+        this.speed = 0f;
+        this.angle = 90f;
+        this.active = false;
+    }
 
     // Pool Re-initialization untuk Object Pool Pattern
     public void init(float x, float y, float vx, float vy, BulletType bulletType, int damage, boolean isPlayerBullet) {
+        reset();
         this.x = x;
         this.y = y;
         this.vx = vx;
         this.vy = vy;
-        this.movementPattern = null;
 
-        this.angle = (float)Math.toDegrees(Math.atan2(vy, vx)) + 90;
-        this.speed = (float)Math.hypot(vx, vy);
+        this.angle = (float) Math.toDegrees(Math.atan2(vy, vx)) + 90f;
+        this.speed = (float) Math.hypot(vx, vy);
 
         this.bulletType = bulletType;
         this.damage = damage;
         this.isPlayerBullet = isPlayerBullet;
 
         this.active = true;
-        this.stateTime = 0;
-
-        this.grazed = false;
-
-        // TODO:
-        // 1. Perbarui nilai posisi (x, y) dan komponen kecepatan vektor (vx, vy) dari parameter yang diterima
-        // 2. Hitung sudut rotasi `angle` menggunakan rumus Math.atan2 sebagaimana dijelaskan di atas, lalu ganti ke degree.
-        // 3. Perbarui nilai `speed` dengan menghitung panjang resultan kedua vektor kecepatan menggunakan rumus: Math.hypot sebagaimana dijelaskan di paragraf atas.
-        // 4. Simpan atribut identitas peluru (bulletType, damage, dan isPlayerBullet) sesuai nilai parameter
-        // 5. Aktifkan kembali peluru ini (active) dan mulai ulang waktu state animasinya (stateTime) dari 0
-        // 6. Pastikan status graze (grazed) direset menjadi tidak aktif agar peluru daur ulang ini dapat di-graze kembali
     }
 
     // Konstruktor dengan kecepatan default (speed = 400f)
     public Bullet(float x, float y, BulletType bulletType, int damage) {
-        super(x, y, 16, 16, 400f, Color.YELLOW);
-        // TODO:
+        super(x, y, DEFAULT_BULLET_SIZE, DEFAULT_BULLET_SIZE, 400f, Color.YELLOW);
         this.bulletType = bulletType;
         this.damage = damage;
-        vx = 0;
-        vy = 400f;
-        angle = 90f;
-        isPlayerBullet = true;
-        grazed = false;
-        // 1. Inisialisasi atribut bulletType dan damage dari parameter
-        // 2. Beri kecepatan awal vx sebagai nol dan vy sebagai 400f (bergerak lurus ke atas)
-        // 3. Set sudut rotasi visual angle agar 90 derajat ke atas
-        // 4. Tandai peluru ini sebagai dirinya adalah milik player (isPlayerBullet), lalu tandai status graze dalam keadaan tidak aktif
+        this.vx = 0;
+        this.vy = 400f;
+        this.angle = 90f;
+        this.scale = 1.0f;
+        this.isPlayerBullet = true;
+        this.grazed = false;
     }
 
     // Konstruktor overload dengan kecepatan custom
     public Bullet(float x, float y, float speed, BulletType bulletType, int damage) {
-        super(x, y, 16, 16, speed, Color.YELLOW);
+        super(x, y, DEFAULT_BULLET_SIZE, DEFAULT_BULLET_SIZE, speed, Color.YELLOW);
         this.bulletType = bulletType;
         this.damage = damage;
-        vx = 0;
-        vy = speed;
-        if (speed < 0)
-            angle = 270f;
-        else
-            angle = 90f;
-        isPlayerBullet = true;
-        grazed = false;
-        // TODO:
-        // 1. Inisialisasi atribut bulletType dan damage dari parameter
-        // 2. Beri kecepatan awal vx sebagai nol dan vy sesuai dengan speed
-        // 3. Set sudut rotasi visual angle: jika speed bernilai negatif gunakan 270f (menghadap bawah), jika tidak gunakan 90f
-        // 4. Tandai peluru ini sebagai dirinya adalah milik player (isPlayerBullet), lalu tandai status graze dalam keadaan tidak aktif
+        this.vx = 0;
+        this.vy = speed;
+        this.angle = (speed < 0) ? 270f : 90f;
+        this.scale = 1.0f;
+        this.isPlayerBullet = true;
+        this.grazed = false;
     }
 
 
@@ -92,11 +100,20 @@ public class Bullet extends GameObject {
     public void update(float delta) {
         super.update(delta);
 
-        if (movementPattern != null) {
+        if (behavior != null) {
+            behavior.update(this, delta);
+        } else if (movementPattern != null) {
             movementPattern.move(this, delta);
         } else {
             setX(getX() + vx * delta);
             setY(getY() + vy * delta);
+        }
+    }
+
+    public void notifyDestroyed(BulletManager bulletManager) {
+        if (!destroyHookInvoked && behavior != null) {
+            destroyHookInvoked = true;
+            behavior.onDestroy(this, bulletManager);
         }
     }
 
@@ -112,8 +129,49 @@ public class Bullet extends GameObject {
         return vx;
     }
 
+    public void setVx(float vx) {
+        this.vx = vx;
+        updateAngleAndSpeedFromVelocity();
+    }
+
     public float getVy() {
         return vy;
+    }
+
+    public void setVy(float vy) {
+        this.vy = vy;
+        updateAngleAndSpeedFromVelocity();
+    }
+
+    private void updateAngleAndSpeedFromVelocity() {
+        this.speed = (float) Math.hypot(vx, vy);
+        if (this.speed > 0.0001f) {
+            this.angle = (float) Math.toDegrees(Math.atan2(vy, vx)) + 90f;
+        }
+    }
+
+    public void setSize(float width, float height) {
+        if (width > 0f) this.width = width;
+        if (height > 0f) this.height = height;
+    }
+
+    public float getScale() {
+        return scale;
+    }
+
+    public void setScale(float scale) {
+        if (scale > 0f) {
+            this.scale = Math.min(3.0f, Math.max(0.1f, scale));
+        }
+    }
+
+    @Override
+    public com.badlogic.gdx.math.Rectangle getCoreHitbox() {
+        float scaledW = width * scale;
+        float scaledH = height * scale;
+        float offsetX = (width - scaledW) * 0.5f;
+        float offsetY = (height - scaledH) * 0.5f;
+        return new com.badlogic.gdx.math.Rectangle(x + offsetX, y + offsetY, scaledW, scaledH);
     }
 
     public float getAngle() {
@@ -135,21 +193,27 @@ public class Bullet extends GameObject {
     public BulletMovementPattern getMovementPattern() { return movementPattern; }
     public void setMovementPattern(BulletMovementPattern movementPattern) { this.movementPattern = movementPattern; }
 
+    public IBulletBehavior getBehavior() { return behavior; }
+    public void setBehavior(IBulletBehavior behavior) {
+        this.behavior = behavior;
+        this.destroyHookInvoked = false;
+    }
+
     // TODO:
     // 1. Buat getter untuk isPlayerBullet, vx, dan vy
     // 2. Buat getter dan setter untuk angle
     // 3. Buat getter hasBeenGrazed() yang mengembalikan nilai atribut grazed
     // 4. Buat setter setGrazed(boolean grazed)
 
-@Override
+    @Override
     public void render(SpriteBatch batch) {
         if (batch != null && active) {
             if (sprite != null) {
-                // TODO: Gambar sprite peluru menggunakan batch.draw() dengan parameter:
-                // sprite, posisi (x, y), titik origin putar di tengah (width / 2f, height / 2f),
-                // ukuran (width, height), scale (1f, 1f), dan sudut rotasi (angle - 90f)
-
-                batch.draw(sprite, x, y, width / 2f, height / 2f, width, height, 1f, 1f, angle - 90f);
+                float drawW = width * scale;
+                float drawH = height * scale;
+                float drawX = x + (width - drawW) * 0.5f;
+                float drawY = y + (height - drawH) * 0.5f;
+                batch.draw(sprite, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, 1f, angle - 90f);
             } else {
                 super.render(batch);
             }
@@ -158,7 +222,10 @@ public class Bullet extends GameObject {
 
     @Override
     public void onCollision(Collidable other) {
-        if (other instanceof Enemy enemy) {
+        if (isDestroyed()) {
+            return;
+        }
+        if (isPlayerBullet && other instanceof Enemy enemy) {
             // 1. Tampilkan pesan bahwa Bullet mengenai Enemy dalam format:
             //    Bullet hit [EnemyName] for [damage] DMG!
             System.out.println("Bullet hit " + enemy.getName() + " for " + damage + " DMG!");
@@ -168,7 +235,30 @@ public class Bullet extends GameObject {
 
             // 3. Bikin si bullet hancur (destroy) setelah mengenai Enemy, apapun hasilnya
             //    (baik enemy kalah atau masih hidup), krn satu bullet cuma boleh kena satu target.
+            emitHitVfx();
+            destroy();
+        } else if (isPlayerBullet && other instanceof WormSegment segment) {
+            segment.takeDamage(damage);
+            emitHitVfx();
+            destroy();
+        } else if (!isPlayerBullet && other instanceof Player player) {
+            player.takeDamage(damage);
+            emitHitVfx();
             destroy();
         }
+    }
+
+    private void emitHitVfx() {
+        GameEventBus.getInstance().publish(
+            GameEventBus.GameEvent.BULLET_HIT,
+            new EffectManager.BulletVfxPayload(
+                x + width * 0.5f,
+                y + height * 0.5f,
+                vx,
+                vy,
+                behavior instanceof BubbleBullet,
+                isPlayerBullet
+            )
+        );
     }
 }

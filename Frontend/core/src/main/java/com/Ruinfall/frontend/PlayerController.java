@@ -1,8 +1,10 @@
 package com.Ruinfall.frontend;
 
+import com.Ruinfall.frontend.commands.BombCommand;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
+import com.Ruinfall.frontend.objects.Interactables.PlayerBomb;
 import com.Ruinfall.frontend.objects.Player;
 import com.Ruinfall.frontend.states.*;
 import com.badlogic.gdx.math.Rectangle;
@@ -18,6 +20,7 @@ import com.Ruinfall.frontend.objects.GameObject;
 public class PlayerController extends GameObject implements Player {
     public enum JumpKind {
         GROUND,
+        AIR_DOUBLE,
         WALL_KICK,
         NEUTRAL_WALL,
         CLIMB,
@@ -56,7 +59,10 @@ public class PlayerController extends GameObject implements Player {
 
     private final Vector2 lastDashDirection = new Vector2();
     private boolean lastDashWasDemodash;
-    private final Vector2 spawnPosition = new Vector2(0.0f, 0.05f);
+    private final Vector2 spawnPosition = new Vector2(
+        com.Ruinfall.frontend.world.BoxRoom.PLAYER_SPAWN_X,
+        com.Ruinfall.frontend.world.BoxRoom.PLAYER_SPAWN_Y
+    );
 
     private int forcedMoveXDir;
     private float forcedMoveXTimer;
@@ -66,6 +72,18 @@ public class PlayerController extends GameObject implements Player {
     private GrapplePoint nearbyGrapplePoint;
 
     private PlayerEventListener listener;
+    private boolean canDash = true;
+    private float movementSpeedMultiplier = 1.0f;
+
+    private float bombCooldownDuration = 3.0f;
+    private float bombCooldownTimer = 0.0f;
+    private final int maxBombs = 5;
+    private final int startingBombs = 3;
+    private int bombAmmo = startingBombs;
+    private float invulnerabilityTimer = 0.0f;
+    private boolean grappleMomentumActive = false;
+    private int currentAirJumps = 1;
+    private final java.util.List<PlayerBomb> pendingDroppedBombs = new java.util.ArrayList<>();
 
     public PlayerController() {
         normalState = new NormalState(this, stateMachine);
@@ -141,12 +159,15 @@ public class PlayerController extends GameObject implements Player {
         input.tickBuffers(dt);
         motor.tickTimers(dt);
         tickMovementTimers(dt);
+        tryDropBomb();
 
         motor.updateGroundState(velocity.y);
         if (motor.isGrounded()) {
             coyoteTimer = stats.coyoteTime;
             stamina.refill();
             dashes.tryRefillOnGround();
+            refillAirJumps();
+            refillAirJumps();
 
             if (!wasGroundedLastStep) {
                 handleLandingTransition();
@@ -166,6 +187,8 @@ public class PlayerController extends GameObject implements Player {
             coyoteTimer = stats.coyoteTime;
             stamina.refill();
             dashes.tryRefillOnGround();
+            refillAirJumps();
+            refillAirJumps();
 
             if (!wasGroundedLastStep) {
                 handleLandingTransition();
@@ -175,7 +198,7 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public boolean tryStartDashFromBuffer() {
-        if (!input.hasBufferedDash() || !dashes.canDash()) {
+        if (!canDash || !input.hasBufferedDash() || !dashes.canDash()) {
             return false;
         }
 
@@ -211,11 +234,137 @@ public class PlayerController extends GameObject implements Player {
         return false;
     }
 
+    public PlayerBomb tryDropBomb() {
+        if (!canDropBomb() || !input.isBombPressed()) {
+            return null;
+        }
+        BombCommand cmd = new BombCommand(this);
+        cmd.execute();
+        PlayerBomb bomb = cmd.getSpawnedBomb();
+        if (bomb != null) {
+            bombAmmo = Math.max(0, bombAmmo - 1);
+            bombCooldownTimer = bombCooldownDuration;
+            pendingDroppedBombs.add(bomb);
+        }
+        return bomb;
+    }
+
+    public boolean canDropBomb() {
+        return bombAmmo > 0 && bombCooldownTimer <= 0.0f;
+    }
+
+    public int getBombAmmo() {
+        return bombAmmo;
+    }
+
+    public int getMaxBombs() {
+        return maxBombs;
+    }
+
+    public void addBombAmmo(int amount) {
+        if (amount > 0) {
+            bombAmmo = Math.min(maxBombs, bombAmmo + amount);
+        }
+    }
+
+    public void setBombAmmo(int ammo) {
+        this.bombAmmo = Math.max(0, Math.min(maxBombs, ammo));
+    }
+
+    public float getBombCooldownRemaining() {
+        return bombCooldownTimer;
+    }
+
+    public float getBombCooldownDuration() {
+        return bombCooldownDuration;
+    }
+
+    public float getBombCooldownProgress() {
+        if (bombCooldownDuration <= 0.0f) return 1.0f;
+        return 1.0f - Math.max(0.0f, Math.min(1.0f, bombCooldownTimer / bombCooldownDuration));
+    }
+
+    public void resetBombCooldown() {
+        bombCooldownTimer = 0.0f;
+    }
+
+    public java.util.List<PlayerBomb> drainDroppedBombs() {
+        if (pendingDroppedBombs.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        java.util.List<PlayerBomb> drained = new java.util.ArrayList<>(pendingDroppedBombs);
+        pendingDroppedBombs.clear();
+        return drained;
+    }
+
+    public boolean isInvulnerable() {
+        return invulnerabilityTimer > 0.0f;
+    }
+
+    public float getInvulnerabilityTimer() {
+        return invulnerabilityTimer;
+    }
+
+    public void triggerInvulnerability(float duration) {
+        invulnerabilityTimer = Math.max(invulnerabilityTimer, duration);
+    }
+
+    public boolean isGrappleMomentumActive() {
+        return grappleMomentumActive;
+    }
+
+    public void setGrappleMomentumActive(boolean active) {
+        this.grappleMomentumActive = active;
+    }
+
     public void recordDashLaunch(Vector2 dir, boolean wasDemodash) {
         lastDashDirection.set(dir);
         lastDashWasDemodash = wasDemodash;
         if (listener != null) {
             listener.onDashed(dir);
+        }
+    }
+
+    public boolean canAirJump() {
+        return currentAirJumps > 0;
+    }
+
+    public void refillAirJumps() {
+        currentAirJumps = stats.maxAirJumps;
+    }
+
+    public int getCurrentAirJumps() {
+        return currentAirJumps;
+    }
+
+    public int getMaxAirJumps() {
+        return stats.maxAirJumps;
+    }
+
+    public void performAirDoubleJump() {
+        if (currentAirJumps <= 0) {
+            return;
+        }
+        currentAirJumps--;
+        input.consumeJumpBuffer();
+        coyoteTimer = 0.0f;
+        motor.setDucking(false);
+
+        int moveX = getEffectiveMoveX();
+        float vx = velocity.x;
+        if (moveX != 0) {
+            vx = (Math.signum(vx) == moveX && Math.abs(vx) > stats.maxRun)
+                ? vx
+                : moveX * Math.max(Math.abs(vx), stats.maxRun * 0.88f);
+        }
+        float vy = stats.airJumpSpeed;
+
+        velocity.set(vx, vy);
+        varJumpSpeed = vy;
+        varJumpTimer = stats.varJumpTime * 0.85f;
+
+        if (listener != null) {
+            listener.onJumped(JumpKind.AIR_DOUBLE);
         }
     }
 
@@ -349,6 +498,14 @@ public class PlayerController extends GameObject implements Player {
         stamina.refill();
         dashes.forceRefill();
         dashes.cancelDashAttack();
+        refillAirJumps();
+        canDash = true;
+        movementSpeedMultiplier = 1.0f;
+        bombCooldownTimer = 0.0f;
+        bombAmmo = startingBombs;
+        invulnerabilityTimer = 0.0f;
+        grappleMomentumActive = false;
+        pendingDroppedBombs.clear();
         stateMachine.changeState(normalState);
 
         if (listener != null) {
@@ -400,6 +557,12 @@ public class PlayerController extends GameObject implements Player {
         }
         if (grabCooldownTimer > 0.0f) {
             grabCooldownTimer = Math.max(0.0f, grabCooldownTimer - dt);
+        }
+        if (bombCooldownTimer > 0.0f) {
+            bombCooldownTimer = Math.max(0.0f, bombCooldownTimer - dt);
+        }
+        if (invulnerabilityTimer > 0.0f) {
+            invulnerabilityTimer = Math.max(0.0f, invulnerabilityTimer - dt);
         }
     }
 
@@ -455,6 +618,12 @@ public class PlayerController extends GameObject implements Player {
     public GrappleState getGrappleState() { return grappleState; }
     public GrapplePoint getNearbyGrapplePoint() { return nearbyGrapplePoint; }
     public void setNearbyGrapplePoint(GrapplePoint point) { this.nearbyGrapplePoint = point; }
+    public boolean isCanDash() { return canDash; }
+    public void setCanDash(boolean canDash) { this.canDash = canDash; }
+    public float getMovementSpeedMultiplier() { return movementSpeedMultiplier; }
+    public void setMovementSpeedMultiplier(float multiplier) {
+        this.movementSpeedMultiplier = Math.max(0.05f, multiplier);
+    }
 
     public boolean isGrounded() {
         return motor.isGrounded();

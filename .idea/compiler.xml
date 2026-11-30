@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="CompilerConfiguration">
+    <bytecodeTargetLevel>
+      <module name="core_main" target="17" />
+      <module name="core_test" target="17" />
+      <module name="Frontend.core" target="17" />
+      <module name="Frontend.core.main" target="17" />
+      <module name="Frontend.core.test" target="17" />
+      <module name="Frontend.lwjgl3" target="17" />
+      <module name="Frontend.lwjgl3.main" target="17" />
+      <module name="Frontend.lwjgl3.test" target="17" />
+      <module name="lwjgl3_main" target="17" />
+      <module name="lwjgl3_test" target="17" />
+    </bytecodeTargetLevel>
+  </component>
+</project>

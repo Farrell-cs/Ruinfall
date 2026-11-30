@@ -128,6 +128,11 @@ public class AssetManager {
         return animations.get(key);
     }
 
+    public void playSound(String soundKey) {
+        // Log sound playback or trigger LibGDX Sound when loaded
+        System.out.println("[AssetManager] Playing sound: " + soundKey);
+    }
+
     // ====================================================
     // Resource Cleanup
     // ====================================================

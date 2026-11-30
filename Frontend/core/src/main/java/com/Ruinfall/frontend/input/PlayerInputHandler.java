@@ -14,6 +14,7 @@ public class PlayerInputHandler {
     private boolean grabActive;
     private boolean grapplePressed;
     private boolean swingPressed;
+    private boolean bombPressed;
     private boolean respawnPressedThisFrame;
     private boolean toggleDashesPressedThisFrame;
 
@@ -72,8 +73,12 @@ public class PlayerInputHandler {
                          Gdx.input.isKeyJustPressed(Input.Keys.F);
 
         swingPressed = Gdx.input.isKeyJustPressed(Input.Keys.F) ||
-                       Gdx.input.isKeyJustPressed(Input.Keys.Z) ||
+                       Gdx.input.isKeyJustPressed(Input.Keys.P) ||
                        Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
+
+        bombPressed = Gdx.input.isKeyJustPressed(Input.Keys.B) ||
+                      Gdx.input.isKeyJustPressed(Input.Keys.Q) ||
+                      Gdx.input.isButtonJustPressed(Input.Buttons.RIGHT);
 
         respawnPressedThisFrame = Gdx.input.isKeyJustPressed(Input.Keys.R);
         toggleDashesPressedThisFrame = Gdx.input.isKeyJustPressed(Input.Keys.T);
@@ -153,11 +158,37 @@ public class PlayerInputHandler {
         return swingPressed;
     }
 
+    public boolean isBombPressed() {
+        return bombPressed;
+    }
+
     public boolean isRespawnPressedThisFrame() {
         return respawnPressedThisFrame;
     }
 
     public boolean isToggleDashesPressedThisFrame() {
         return toggleDashesPressedThisFrame;
+    }
+
+    /**
+     * Test/automation helper to inject directional and action inputs without a live Gdx window.
+     */
+    public void setMoveInputForTest(int moveX, int moveY) {
+        this.moveX = Integer.compare(moveX, 0);
+        this.moveY = Integer.compare(moveY, 0);
+        this.rawMove.set(this.moveX, this.moveY);
+    }
+
+    public void triggerDashForTest(boolean crouchDash) {
+        this.dashBufferTimer = dashBufferDuration;
+        this.crouchDashBuffered = crouchDash;
+    }
+
+    public void triggerSwingForTest(boolean pressed) {
+        this.swingPressed = pressed;
+    }
+
+    public void triggerBombForTest(boolean pressed) {
+        this.bombPressed = pressed;
     }
 }
