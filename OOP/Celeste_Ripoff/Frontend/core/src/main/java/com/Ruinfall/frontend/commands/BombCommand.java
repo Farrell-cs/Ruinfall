@@ -34,6 +34,7 @@ public class BombCommand implements Command {
         if (spawnedBomb != null) {
             spawnedBomb.destroy();
         }
+        player.addBombAmmo(1);
         player.resetBombCooldown();
     }
 

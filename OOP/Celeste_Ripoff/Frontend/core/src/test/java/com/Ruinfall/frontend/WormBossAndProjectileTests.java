@@ -10,9 +10,11 @@ import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.Player;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
+import com.Ruinfall.frontend.objects.bullets.BulletType;
 import com.Ruinfall.frontend.objects.enemies.Boss;
 import com.Ruinfall.frontend.objects.enemies.DragonSegment;
 import com.Ruinfall.frontend.objects.enemies.FakeDragon;
+import com.Ruinfall.frontend.objects.enemies.HomingOrb;
 import com.Ruinfall.frontend.objects.enemies.WormBoss;
 import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonDashSweepMovement;
@@ -55,6 +57,7 @@ public class WormBossAndProjectileTests {
         testBulletPoolSizeResetAndCavernOverhaul();
         testVerticalPlatformingPillarsCrystalStalactiteAndTierSweeps();
         testPlayerMobilityOverhaulDoubleJumpVariableJumpAndPogoRefills();
+        testHomingOrbsGravitySlimeStage3FinisherDeathDissolveBarrelRespawnAndFiniteBombs();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -186,11 +189,15 @@ public class WormBossAndProjectileTests {
 
         // Stage 1: 100% - 66%
         assertEqual(WormBoss.Stage.STAGE_1_BURROW_RUSH, boss.getCurrentStage(), "Starts in Stage 1");
+        boolean firedStage1 = false;
         for (int i = 0; i < 75; i++) {
             boss.updateBoss(1f / 60f, player, bm);
             bm.update(1f / 60f);
+            if (!bm.getActiveBullets().isEmpty()) {
+                firedStage1 = true;
+            }
         }
-        assertTrue(!bm.getActiveBullets().isEmpty(), "Stage 1 fires LinearBullet volleys while inside bounds");
+        assertTrue(firedStage1, "Stage 1 fires LinearBullet volleys while inside bounds");
 
         // Transition to Stage 2: 66% - 33%
         boss.takeDamage(800); // HP = 1200 / 2000 = 60%
@@ -237,9 +244,13 @@ public class WormBossAndProjectileTests {
         assertEqual(2, boss.getStage3PatternIndex(), "Stage 3 cycles to third bullet-hell pattern");
         assertTrue(!bm.getActiveBullets().isEmpty(), "Stage 3 fires dense LinearBullet patterns");
 
-        // Boss death cleanup
+        // Boss Stage 3 1 HP Finisher Lock & Melee Final Blow cleanup
         boss.takeDamage(600);
-        assertTrue(!boss.isAlive(), "Boss defeated at 0 HP");
+        assertEqual(1, boss.getHp(), "Stage 3 non-melee damage clamps at 1 HP finisher lock");
+        assertTrue(boss.isWaitingForFinisher(), "Boss waits at 1 HP for melee finisher");
+        boss.takeDamage(10, FakeDragon.DamageSource.MELEE_SWING, 0f, 0f, 1f, 0f);
+        assertTrue(!boss.isAlive(), "Boss defeated at 0 HP by melee finisher");
+        assertTrue(boss.isDying(), "Boss enters white-particle death dissolve sequence");
         assertEqual(0, bm.getActiveBullets().size(), "Boss death cleans up all active enemy bullets");
         assertEqual(0, boss.getSlimeHazards().size(), "Boss death cleans up all slime hazards");
     }
@@ -376,7 +387,7 @@ public class WormBossAndProjectileTests {
         assertTrue(barrel.isActive() && !barrel.hasDetonated(), "Barrel resets cleanly");
 
         // 3. RegeneratingStalactite 4-state lifecycle
-        RegeneratingStalactite stalactite = new RegeneratingStalactite(0.0f, 12.5f);
+        RegeneratingStalactite stalactite = new RegeneratingStalactite(0.0f, BoxRoom.ARENA_HEIGHT - 1.5f);
         stalactite.setSolids(room.getBlocks());
         stalactite.setRegenCooldown(1.0f);
         assertEqual(RegeneratingStalactite.State.INTACT, stalactite.getState(), "Stalactite starts INTACT");
@@ -655,21 +666,21 @@ public class WormBossAndProjectileTests {
         BoxRoom room = new BoxRoom(77L);
         Rectangle bounds = room.getArenaBounds();
 
-        // 1. EntityFactory creates massively elongated FakeDragon (30-40+ segments, tight spacing, front/hind limbs)
+        // 1. EntityFactory creates massively elongated FakeDragon (55-65 segments, tight spacing, scaled front/hind limbs)
         FakeDragon dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
             -34.0f, 16.0f, "Eocaecilia", 300, bounds
         );
         assertTrue(dragon instanceof Boss, "FakeDragon inherits from Boss");
-        assertTrue(dragon.getSegments().size() >= 30 && dragon.getSegments().size() <= 45,
-            "FakeDragon has 30-40+ trailing segments");
+        assertTrue(dragon.getSegments().size() >= 55 && dragon.getSegments().size() <= 65,
+            "FakeDragon has 55-65 trailing segments");
         assertTrue(dragon.getWidth() >= 1.8f, "FakeDragon has larger imposing head proportions");
-        assertTrue(dragon.getSegmentSpacing() <= 0.75f, "FakeDragon uses tightened segment spacing");
+        assertTrue(dragon.getSegmentSpacing() <= 0.70f, "FakeDragon uses tightened segment spacing");
 
         int limbCount = 0;
         for (DragonSegment seg : dragon.getSegments()) {
             if (seg.hasLimbs()) limbCount++;
         }
-        assertTrue(limbCount >= 6, "FakeDragon has prominent front and hind limb segments for Eocaecilia silhouette");
+        assertTrue(limbCount >= 8, "FakeDragon has scaled anterior and posterior limb segments for 60-segment body");
 
         // 2. Stage 1 randomized acceleration via DragonBurrowMovement + MovementMath
         float speedBefore = dragon.getStage1Movement().getCurrentSpeed();
@@ -793,22 +804,24 @@ public class WormBossAndProjectileTests {
         assertTrue(player.getVelocity().x > player.getStats().maxRun,
             "Airborne NormalState preserves grapple launch momentum with smooth air-drag");
 
-        // 2. BulletManager prewarmed pool & Stage 1/Stage 2 high bullet density
+        // 2. BulletManager prewarmed pool & Stage 1/Stage 2 bullet speed/cadence
         BulletManager bm = new BulletManager();
-        assertTrue(bm.getPooledCount() >= 160, "BulletManager pre-warms >= 160 pooled bullets");
+        assertTrue(bm.getPooledCount() >= 280, "BulletManager pre-warms >= 280 pooled bullets");
 
         FakeDragon dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
             0.0f, 16.0f, "BulletDragon", 300, room.getArenaBounds()
         );
         player.getMotor().teleport(8.0f, 12.0f);
 
-        // Stage 1: clean 3-pellet shotgun spread + trailing body burst volleys
+        // Stage 1: faster cadence & aggressive ~1.4x velocity shotgun spreads
         for (int i = 0; i < 90; i++) {
             dragon.updateBoss(1f / 60f, player, bm);
             bm.update(1f / 60f);
         }
-        assertTrue(bm.getActiveBullets().size() >= 3 && bm.getActiveBullets().size() <= 14,
-            "Stage 1 fires readable, toned-down shotgun spreads and trailing bursts");
+        assertTrue(bm.getActiveBullets().size() >= 3 && bm.getActiveBullets().size() <= 18,
+            "Stage 1 fires faster, readable shotgun spreads and trailing bursts");
+        float stage1Speed = bm.getActiveBullets().get(0).getSpeed();
+        assertTrue(stage1Speed >= 13.0f, "Stage 1 bullet velocity boosted (~1.4x)");
 
         // Stage 2: staggered 3-bubble curtains + wall turnaround fan bursts
         bm.clearAll();
@@ -837,7 +850,7 @@ public class WormBossAndProjectileTests {
 
         // Drain/re-acquire from pool until we get the recycled instance
         boolean verifiedReset = false;
-        for (int i = 0; i < 165; i++) {
+        for (int i = 0; i < 290; i++) {
             Bullet reused = bm.spawnEnemyBullet(0f, 5f, 4f, 0f, 1);
             assertTrue(reused.getWidth() <= 1.0f && reused.getHeight() <= 1.0f,
                 "Pooled bullet never retains giant width/height");
@@ -1003,6 +1016,113 @@ public class WormBossAndProjectileTests {
         player.getGrappleState().prepareGrapple(grapples.get(0));
         player.getStateMachine().changeState(player.getGrappleState());
         assertTrue(player.canAirJump(), "Grapple latch refreshes Air Double-Jump");
+    }
+
+    private static void testHomingOrbsGravitySlimeStage3FinisherDeathDissolveBarrelRespawnAndFiniteBombs() {
+        BoxRoom room = new BoxRoom(505L);
+        Rectangle bounds = room.getArenaBounds();
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(0.0f, BoxRoom.PLAYER_SPAWN_Y);
+        BulletManager bm = new BulletManager();
+
+        // 1. HomingOrb spawns BulletType.TRACKING projectiles & can be slashed/destroyed
+        HomingOrb orb = new HomingOrb(6.0f, 9.0f, bounds);
+        for (int i = 0; i < 75; i++) {
+            orb.updateOrb(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+        }
+        assertTrue(!bm.getActiveBullets().isEmpty(), "HomingOrb emits TRACKING projectiles");
+        assertTrue(orb.takeDamage(2), "Player slashes destroy HomingOrb");
+        assertTrue(!orb.isActive(), "Destroyed HomingOrb becomes inactive");
+        bm.clearAll();
+
+        // 2. Gravity-driven SlimeHazard falls and flattens into a wide puddle on SolidBlock surface
+        SlimeHazard glob = new SlimeHazard(0.0f, 6.0f, 0.9f, 0.7f, 0.45f, 6.0f);
+        glob.setSolids(room.getBlocks());
+        assertTrue(!glob.isLanded(), "Fresh SlimeHazard starts airborne");
+        for (int i = 0; i < 90 && !glob.isLanded(); i++) {
+            glob.update(1f / 60f);
+        }
+        assertTrue(glob.isLanded(), "Gravity-driven SlimeHazard lands on top of floor/platform");
+        assertTrue(glob.getWidth() >= 3.5f && glob.getHeight() <= 0.45f,
+            "Landed SlimeHazard flattens into a wide, elongated puddle");
+
+        // 3. Stage 3 30s auto-drain, 1 HP finisher lock & sequential death dissolve sequence
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+        FakeDragon dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            0f, 16f, "FinisherDragon", 300, bounds
+        );
+        dragon.setArenaSolids(room.getBlocks());
+        dragon.takeDamage(210, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // HP = 90 -> Stage 3
+        assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(), "Entered Stage 3");
+
+        int hpBeforeDrain = dragon.getHp();
+        for (int i = 0; i < 120; i++) { // 2 seconds of survival drain
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertTrue(dragon.getHp() < hpBeforeDrain, "Stage 3 30s survival timer auto-drains boss HP");
+        Rectangle stage3Box = dragon.getCoreHitbox();
+        assertTrue(stage3Box.y <= 2.5f && stage3Box.y + stage3Box.height <= bounds.y + bounds.height,
+            "Stage 3 compacted 60-segment column remains melee-accessible above the spawn plateau");
+        assertTrue(!bm.getActiveBullets().isEmpty() && bm.getActiveBullets().get(0).getSpeed() >= 11.0f,
+            "Stage 3 fires faster bullet-hell projectiles (~1.4x speed)");
+
+        // Massive non-melee explosion clamps at 1 HP
+        dragon.takeDamage(500, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f);
+        assertEqual(1, dragon.getHp(), "Non-melee damage clamps Stage 3 HP at 1 HP");
+        assertTrue(dragon.isWaitingForFinisher(), "Boss locked at 1 HP waiting for melee finisher");
+
+        // Melee finisher triggers death sequence, clears hazards, grants player i-frames, and dissolves segments
+        dragon.takeDamage(15, FakeDragon.DamageSource.MELEE_SWING, 0f, 0f, 1f, 0f);
+        assertTrue(dragon.isDying(), "Melee finisher starts boss death dissolve sequence");
+        assertTrue(player.isInvulnerable(), "Boss death sequence grants player invulnerability");
+        assertEqual(0, bm.getActiveBullets().size(), "Boss death clears all enemy bullets");
+        assertEqual(0, dragon.getHomingOrbs().size(), "Boss death clears all HomingOrbs");
+
+        for (int i = 0; i < 180 && dragon.isDying(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertTrue(dragon.isDeathSequenceComplete() && !dragon.isActive(),
+            "Boss dissolves all segments and despawns cleanly after death sequence");
+        assertEqual(dragon.getSegments().size(), dragon.getDissolvedSegmentCount(),
+            "Every trailing dragon segment dissolved into glowing particles");
+
+        // 4. No wall double-jump reset
+        player.respawn();
+        player.performAirDoubleJump();
+        assertTrue(!player.canAirJump(), "Air double-jump consumed");
+        player.performWallJump(1);
+        assertTrue(!player.canAirJump(), "Wall-jump does NOT reset Air Double-Jump");
+        player.performClimbJump(1);
+        assertTrue(!player.canAirJump(), "Climb-jump does NOT reset Air Double-Jump");
+
+        // 5. Random barrel respawn (8-12s timer + valid non-overlapping anchor)
+        fx.clearAll();
+        Barrels barrel = new Barrels(-10.0f, 1.5f);
+        barrel.takeHit(3);
+        assertTrue(!barrel.isActive() && barrel.isRespawnPending(), "Destroyed barrel starts respawn timer");
+        assertTrue(barrel.getRespawnTimer() >= Barrels.MIN_RESPAWN_DELAY && barrel.getRespawnTimer() <= Barrels.MAX_RESPAWN_DELAY,
+            "Barrel respawn timer is within 8s-12s");
+        barrel.setRespawnTimer(0.05f);
+        assertTrue(barrel.tickRespawn(0.1f), "Barrel reports ready to respawn once timer elapses");
+        Vector2 newAnchor = room.findValidBarrelSpawn(player, room.createSpikeHazards(null, null), java.util.Collections.singletonList(barrel));
+        barrel.respawnAt(newAnchor.x, newAnchor.y);
+        assertTrue(barrel.isActive() && barrel.getHealth() == 3, "Respawned barrel restored to full HP at new anchor");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0, "Barrel respawn emits spawn-in particle effect");
+
+        // 6. Finite bomb inventory & ItemType.BOMB replenishment
+        player.respawn();
+        assertEqual(3, player.getBombAmmo(), "Player starts with 3 finite bombs");
+        player.setBombAmmo(0);
+        player.getInput().triggerBombForTest(true);
+        assertTrue(!player.canDropBomb() && player.tryDropBomb() == null, "Cannot drop bomb at 0 ammo");
+        Item bombPickup = new Item(0f, 0f, com.Ruinfall.frontend.objects.items.ItemType.BOMB);
+        bombPickup.applyBonus(player);
+        assertEqual(1, player.getBombAmmo(), "Collecting ItemType.BOMB replenishes bomb inventory");
+        assertTrue(player.canDropBomb(), "Player can drop bomb again after collecting BOMB pickup");
+        fx.clearAll();
     }
 
     private static void assertTrue(boolean cond, String msg) {

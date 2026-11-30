@@ -41,6 +41,7 @@ public class GameEventBus {
         ROCK_BROKEN,
         BARREL_HIT,
         BARREL_EXPLODED,
+        BARREL_RESPAWNED,
         BOMB_DROPPED,
         PLAYER_BOMB_EXPLODED,
         PLAYER_HIT_SPIKES,
@@ -52,6 +53,8 @@ public class GameEventBus {
         BOSS_STAGE_CHANGED,
         BOSS_STAGE2_TELEGRAPH,
         BOSS_HIT,
+        BOSS_DEATH_STARTED,
+        BOSS_DEFEATED,
         BULLET_SPAWNED,
         BUBBLE_POPPED,
         BULLET_HIT

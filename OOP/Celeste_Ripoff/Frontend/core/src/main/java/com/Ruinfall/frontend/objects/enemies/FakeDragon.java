@@ -1,6 +1,7 @@
 package com.Ruinfall.frontend.objects.enemies;
 
 import com.Ruinfall.frontend.PlayerController;
+import com.Ruinfall.frontend.core.ISolid;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.Interactables.RegeneratingStalactite;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
@@ -73,13 +74,15 @@ public class FakeDragon extends Boss {
         }
     }
 
-    public static final int DEFAULT_SEGMENT_COUNT = 34;
-    public static final float DEFAULT_SEGMENT_SPACING = 0.65f;
+    public static final int DEFAULT_SEGMENT_COUNT = 60;
+    public static final float DEFAULT_SEGMENT_SPACING = 0.62f;
+    public static final float STAGE_3_SURVIVAL_DURATION = 30.0f;
 
     private final Rectangle mapBounds;
     private final List<DragonSegment> segments = new ArrayList<>();
     private final List<HistorySample> history = new ArrayList<>();
     private final List<SlimeHazard> slimeHazards = new ArrayList<>();
+    private final List<HomingOrb> homingOrbs = new ArrayList<>();
     private final EnumMap<DamageSource, Float> sourceCooldowns = new EnumMap<>(DamageSource.class);
 
     private final float segmentSpacing;
@@ -104,20 +107,33 @@ public class FakeDragon extends Boss {
     private final DragonDashSweepMovement stage2Movement = new DragonDashSweepMovement();
     private final DragonCoreColumnMovement stage3Movement = new DragonCoreColumnMovement();
 
-    // Mucus drop & trailing burst state (Stages 1 & 2)
+    // Mucus drop, HomingOrb spawner & trailing burst state (Stages 1 & 2)
     private float slimeDropInterval = 0.48f;
     private float slimeDropTimer = 0f;
     private int nextSlimeSegmentIndex = 0;
+    private float orbSpawnTimer = 1.5f;
+    private final float orbSpawnInterval = 4.2f;
+    private final int maxActiveOrbs = 3;
     private float stage1TrailBurstTimer = 0f;
-    private final float stage1TrailBurstInterval = 2.40f;
+    private final float stage1TrailBurstInterval = 1.55f;
     private float tierSweepTimer = 0f;
-    private final float tierSweepInterval = 3.20f;
+    private final float tierSweepInterval = 2.15f;
     private int tierSweepIndex = 0;
 
-    // Stage 3 core column state
+    // Stage 3 core column, 30s survival drain & 1 HP finisher lock
     private float stage3CycleDuration = 3.0f;
     private float stage3CycleTimer = 0f;
     private int stage3PatternIndex = 0;
+    private float stage3HpAtEntry = 100f;
+    private float stage3DrainAccumulator = 0f;
+    private boolean waitingForFinisher = false;
+
+    // Boss death dissolve sequence state
+    private boolean dying = false;
+    private boolean deathSequenceComplete = false;
+    private float deathSequenceTimer = 0f;
+    private float deathDissolveDuration = 2.4f;
+    private int dissolvedSegmentCount = 0;
 
     // Injected Strategy-pattern shooting & bullet behaviors per stage
     private IShootingPattern stage1Pattern;
@@ -129,10 +145,11 @@ public class FakeDragon extends Boss {
     private final List<IShootingPattern> stage3Patterns = new ArrayList<>();
     private IBulletBehavior stage3Behavior;
 
-    // Cached references for hazard cleanup & Stage 2 stalactite triggers
+    // Cached references for hazard cleanup, gravity slime landing & Stage 2 stalactite triggers
     private BulletManager lastBulletManager;
     private PlayerController lastPlayer;
     private List<Stalactite> arenaStalactites;
+    private List<? extends ISolid> arenaSolids;
 
     public FakeDragon(String name, int hp) {
         this(BoxRoom.ARENA_MIN_X + 4.0f, BoxRoom.ARENA_MIN_Y + BoxRoom.ARENA_HEIGHT * 0.5f, name, hp);
@@ -180,25 +197,22 @@ public class FakeDragon extends Boss {
 
     private void initSegments(int count) {
         segments.clear();
-        int frontLimbA = Math.min(2, count - 1);
-        int frontLimbB = Math.min(3, count - 1);
-        int frontLimbC = Math.min(4, count - 1);
-        int hindLimbA = Math.max(0, count - 8);
-        int hindLimbB = Math.max(0, count - 7);
-        int hindLimbC = Math.max(0, count - 6);
+        int frontStart = Math.max(1, Math.round(count * 0.06f));
+        int frontEnd = Math.min(count - 1, frontStart + 3);
+        int hindEnd = Math.max(frontEnd + 1, count - Math.max(4, Math.round(count * 0.14f)));
+        int hindStart = Math.max(frontEnd + 1, hindEnd - 3);
 
         for (int i = 0; i < count; i++) {
             float t = i / (float) Math.max(1, count - 1);
             // Imposing Eocaecilia torso tapering smoothly toward the tail tip
-            float segSize = MathUtils.lerp(1.65f, 0.82f, t);
+            float segSize = MathUtils.lerp(1.70f, 0.80f, t);
             float cx = getHeadCenterX() - (i + 1) * segmentSpacing;
             float cy = getHeadCenterY();
             Color segColor = (i % 2 == 0)
                 ? new Color(0.48f, 0.16f, 0.26f, 1.0f)
                 : new Color(0.36f, 0.13f, 0.22f, 1.0f);
             boolean hasLimbs = (count >= 8)
-                && (i == frontLimbA || i == frontLimbB || i == frontLimbC
-                    || i == hindLimbA || i == hindLimbB || i == hindLimbC);
+                && ((i >= frontStart && i <= frontEnd) || (i >= hindStart && i <= hindEnd));
 
             DragonSegment seg = new DragonSegment(
                 this,
@@ -216,8 +230,8 @@ public class FakeDragon extends Boss {
 
     private void initHistoryBuffer() {
         history.clear();
-        float totalLen = (segments.size() + 4) * segmentSpacing;
-        int steps = Math.max(64, (int) Math.ceil(totalLen / 0.05f));
+        float totalLen = (segments.size() + 10) * segmentSpacing;
+        int steps = Math.max(128, (int) Math.ceil(totalLen / 0.04f));
         float stepDist = totalLen / steps;
         float hx = getHeadCenterX();
         float hy = getHeadCenterY();
@@ -231,24 +245,28 @@ public class FakeDragon extends Boss {
     }
 
     private void initDefaultStrategies() {
-        // Stage 1: clean 3-pellet shotgun spreads with readable cooldowns
-        this.stage1Pattern = new SpreadShot(1.35f, 10.5f, 1, 3, 36f);
+        // Stage 1: faster cadence & aggressive ~1.4x linear bullet velocity
+        this.stage1Pattern = new SpreadShot(0.85f, 15.0f, 1, 3, 38f);
         this.stage1Behavior = new LinearBullet(mapBounds, 4.0f);
 
         // Stage 2: spaced-out 3-bubble curtains along high-speed dash trails
         this.stage2Pattern = new SpreadShot(0.85f, 6.5f, 1, 3, 44f);
         this.stage2Behavior = new BubbleBullet(1.1f, 2.3f, 8.5f, false, mapBounds);
 
-        // Stage 3: readable, rhythmic bullet-hell formations with clear safe lanes
+        // Stage 3: faster firing cadence & ~1.45x projectile velocity for intense 30s survival
         this.stage3Patterns.clear();
-        this.stage3Patterns.add(new SpiralStream(0.24f, 8.5f, 1, 3, 20f));
-        this.stage3Patterns.add(new RadialBurst(0.95f, 7.5f, 1, 8, 0f, 13f, 0.42f));
-        this.stage3Patterns.add(new SpreadShot(0.60f, 9.5f, 1, 4, 72f, 12f, 0.42f));
+        this.stage3Patterns.add(new SpiralStream(0.15f, 12.2f, 1, 3, 22f));
+        this.stage3Patterns.add(new RadialBurst(0.62f, 11.0f, 1, 8, 0f, 15f, 0.42f));
+        this.stage3Patterns.add(new SpreadShot(0.38f, 13.5f, 1, 4, 74f, 14f, 0.42f));
         this.stage3Behavior = new LinearBullet(mapBounds, 4.0f);
     }
 
     public void setArenaStalactites(List<Stalactite> stalactites) {
         this.arenaStalactites = stalactites;
+    }
+
+    public void setArenaSolids(List<? extends ISolid> solids) {
+        this.arenaSolids = solids;
     }
 
     public void setStage1Strategy(IShootingPattern pattern, IBulletBehavior behavior) {
@@ -274,11 +292,19 @@ public class FakeDragon extends Boss {
      * Main per-frame boss update with player target and BulletManager injection.
      */
     public void updateBoss(float dt, PlayerController player, BulletManager bulletManager) {
-        if (!active || !isAlive()) {
+        if (!active) {
             return;
         }
         this.lastBulletManager = bulletManager;
         this.lastPlayer = player;
+
+        if (dying) {
+            updateDeathSequence(dt);
+            return;
+        }
+        if (!isAlive()) {
+            return;
+        }
         tickCooldowns(dt);
 
         this.targetX = player != null ? player.getPosition().x : (mapBounds.x + mapBounds.width * 0.5f);
@@ -357,7 +383,7 @@ public class FakeDragon extends Boss {
                 if (mapBounds.contains(sx, sy)) {
                     float baseAngle = MathUtils.atan2(targetY - sy, targetX - sx);
                     float spreadRad = 22f * MathUtils.degreesToRadians;
-                    float speed = 9.0f;
+                    float speed = 13.5f;
                     for (int i = -1; i <= 1; i += 2) {
                         float a = baseAngle + i * spreadRad;
                         com.Ruinfall.frontend.objects.bullets.Bullet b = bulletManager.spawnEnemyBullet(
@@ -387,7 +413,7 @@ public class FakeDragon extends Boss {
         float dirX = (hx < mapBounds.x + mapBounds.width * 0.5f) ? 1f : -1f;
         float aimX = hx + dirX * 14.0f;
         float baseAngle = MathUtils.atan2(sweepY - hy, aimX - hx);
-        float speed = 10.5f;
+        float speed = 14.8f;
         for (int i = -1; i <= 1; i++) {
             float a = baseAngle + (i * 12.0f * MathUtils.degreesToRadians);
             com.Ruinfall.frontend.objects.bullets.Bullet b = bulletManager.spawnEnemyBullet(
@@ -414,7 +440,7 @@ public class FakeDragon extends Boss {
             );
         }
 
-        // 2. Trailing segments drop slowing SlimeHazard mucus zones during hyper-dashes
+        // 2. Trailing segments drop gravity-driven SlimeHazard blobs that flatten into wide puddles
         slimeDropTimer += dt;
         if (slimeDropTimer >= slimeDropInterval && !segments.isEmpty()) {
             slimeDropTimer = 0f;
@@ -423,9 +449,27 @@ public class FakeDragon extends Boss {
             float sx = seg.getCenterX();
             float sy = seg.getCenterY();
             if (mapBounds.contains(sx, sy)) {
-                float slimeLifetime = Math.max(3.5f, (mapBounds.width / 18.0f) * 1.85f);
-                slimeHazards.add(new SlimeHazard(sx - 0.65f, sy - 0.35f, 1.3f, 0.7f, 0.45f, slimeLifetime));
+                float slimeLifetime = Math.max(4.5f, (mapBounds.width / 18.0f) * 1.4f);
+                SlimeHazard glob = new SlimeHazard(sx - 0.45f, sy - 0.35f, 0.90f, 0.70f, 0.45f, slimeLifetime);
+                glob.setSolids(arenaSolids);
+                slimeHazards.add(glob);
             }
+        }
+
+        // 3. Periodically spawn & update destructible Stage 2 HomingOrb spheres
+        for (int i = homingOrbs.size() - 1; i >= 0; i--) {
+            HomingOrb orb = homingOrbs.get(i);
+            orb.updateOrb(dt, lastPlayer, bulletManager);
+            if (!orb.isActive()) {
+                homingOrbs.remove(i);
+            }
+        }
+        orbSpawnTimer -= dt;
+        if (orbSpawnTimer <= 0f && homingOrbs.size() < maxActiveOrbs) {
+            orbSpawnTimer = orbSpawnInterval;
+            float ox = MathUtils.clamp(getHeadCenterX() + MathUtils.random(-8f, 8f), mapBounds.x + 6f, mapBounds.x + mapBounds.width - 6f);
+            float oy = MathUtils.clamp(getHeadCenterY() + MathUtils.random(-2f, 3f), mapBounds.y + 5f, mapBounds.y + mapBounds.height - 6f);
+            homingOrbs.add(new HomingOrb(ox, oy, mapBounds));
         }
     }
 
@@ -486,6 +530,21 @@ public class FakeDragon extends Boss {
         float centerX = mapBounds.x + mapBounds.width * 0.5f;
         alignVerticalColumn(centerX, getHeadCenterY());
 
+        // 30-second survival auto-drain clamped at 1 HP (finisher lock)
+        if (hp > 1) {
+            float drainPerSec = Math.max(1.0f, (stage3HpAtEntry - 1.0f) / STAGE_3_SURVIVAL_DURATION);
+            stage3DrainAccumulator += drainPerSec * dt;
+            if (stage3DrainAccumulator >= 1.0f) {
+                int drainPts = (int) stage3DrainAccumulator;
+                stage3DrainAccumulator -= drainPts;
+                hp = Math.max(1, hp - drainPts);
+            }
+        }
+        if (hp <= 1) {
+            hp = 1;
+            waitingForFinisher = true;
+        }
+
         if (!stage3Patterns.isEmpty() && bulletManager != null) {
             stage3CycleTimer += dt;
             if (stage3CycleTimer >= stage3CycleDuration) {
@@ -511,26 +570,75 @@ public class FakeDragon extends Boss {
     }
 
     /**
-     * Breaking support rocks/barrels during Stage 3 accelerates the phase pattern timer.
+     * Breaking support rocks/barrels during Stage 3 accelerates both the pattern timer
+     * and the 30-second survival drain (never dropping below 1 HP finisher lock).
      */
     public void accelerateStage3Phase(float bonusSeconds) {
         if (currentStage == Stage.STAGE_3_BULLET_HELL_CORE && bonusSeconds > 0f) {
             stage3CycleTimer += bonusSeconds;
+            if (hp > 1) {
+                float drainPerSec = Math.max(1.0f, (stage3HpAtEntry - 1.0f) / STAGE_3_SURVIVAL_DURATION);
+                int bonusDrain = Math.max(1, Math.round(bonusSeconds * drainPerSec));
+                hp = Math.max(1, hp - bonusDrain);
+                if (hp == 1) {
+                    waitingForFinisher = true;
+                }
+            }
+        }
+    }
+
+    private void updateDeathSequence(float dt) {
+        deathSequenceTimer += dt;
+        stateTime += dt;
+        hitFlashTimer = Math.max(0.1f, deathDissolveDuration - deathSequenceTimer);
+
+        float progress = MathUtils.clamp(deathSequenceTimer / deathDissolveDuration, 0f, 1f);
+        int targetDissolved = Math.min(segments.size(), (int) (progress * segments.size()));
+
+        // Sequentially dissolve trailing segments from tail to head into glowing white/crystal bursts
+        while (dissolvedSegmentCount < targetDissolved) {
+            int segIdx = segments.size() - 1 - dissolvedSegmentCount;
+            DragonSegment seg = segments.get(segIdx);
+            if (seg.isActive()) {
+                seg.setActive(false);
+                EffectManager.getInstance().onBossSegmentDissolve(seg.getCenterX(), seg.getCenterY());
+            }
+            dissolvedSegmentCount++;
+        }
+
+        if (deathSequenceTimer >= deathDissolveDuration) {
+            dying = false;
+            deathSequenceComplete = true;
+            GameEventBus.getInstance().publish(
+                GameEventBus.GameEvent.BOSS_DEFEATED,
+                new EffectManager.PointPayload(getHeadCenterX(), getHeadCenterY())
+            );
+            super.destroy();
         }
     }
 
     private void alignVerticalColumn(float centerX, float headCenterY) {
         useSegmentedHitboxes = false;
+        // Compact vertical spacing inside the cavern so even 60+ segments stay accessible above the spawn plateau
+        float maxSpan = Math.max(6.0f, mapBounds.height - 5.0f);
+        float effectiveSpacing = Math.min(segmentSpacing, maxSpan / Math.max(1, segments.size()));
+        float clampedHeadY = MathUtils.clamp(
+            headCenterY,
+            mapBounds.y + 2.0f + segments.size() * effectiveSpacing,
+            mapBounds.y + mapBounds.height - 1.5f
+        );
+        setHeadCenter(centerX, clampedHeadY);
+
         for (int i = 0; i < segments.size(); i++) {
             DragonSegment seg = segments.get(i);
-            float sy = headCenterY - (i + 1) * segmentSpacing;
+            float sy = clampedHeadY - (i + 1) * effectiveSpacing;
             seg.setCenter(centerX, sy);
             seg.setRotationDeg(270f);
         }
 
-        float bottomY = headCenterY - segments.size() * segmentSpacing - height * 0.5f;
-        float topEdge = headCenterY + height * 0.5f;
-        float colWidth = Math.max(width, 1.35f);
+        float bottomY = Math.max(mapBounds.y + 1.5f, clampedHeadY - segments.size() * effectiveSpacing - height * 0.5f);
+        float topEdge = clampedHeadY + height * 0.5f;
+        float colWidth = Math.max(width, 1.85f);
         coreColumnHitbox.set(centerX - colWidth * 0.5f, bottomY, colWidth, topEdge - bottomY);
     }
 
@@ -613,7 +721,7 @@ public class FakeDragon extends Boss {
     }
 
     private void trimHistoryBuffer() {
-        float maxDist = (segments.size() + 6) * segmentSpacing;
+        float maxDist = (segments.size() + 10) * segmentSpacing;
         float accumulated = 0f;
         int keepFrom = 0;
         for (int i = history.size() - 1; i > 0; i--) {
@@ -681,6 +789,7 @@ public class FakeDragon extends Boss {
             stage2Movement.reset();
             setMovementPattern(stage2Movement);
             slimeDropTimer = 0f;
+            orbSpawnTimer = 1.2f;
             useSegmentedHitboxes = true;
             GameEventBus.getInstance().publish(
                 GameEventBus.GameEvent.BOSS_STAGE_CHANGED,
@@ -691,6 +800,9 @@ public class FakeDragon extends Boss {
             setMovementPattern(stage3Movement);
             stage3CycleTimer = 0f;
             stage3PatternIndex = 0;
+            stage3HpAtEntry = Math.max(1f, hp);
+            stage3DrainAccumulator = 0f;
+            waitingForFinisher = (hp <= 1);
             useSegmentedHitboxes = false;
             GameEventBus.getInstance().publish(
                 GameEventBus.GameEvent.BOSS_STAGE_CHANGED,
@@ -708,6 +820,11 @@ public class FakeDragon extends Boss {
         }
         slimeHazards.clear();
 
+        for (HomingOrb orb : homingOrbs) {
+            orb.destroy();
+        }
+        homingOrbs.clear();
+
         if (bulletManager != null) {
             bulletManager.clearEnemyBullets();
         }
@@ -718,7 +835,7 @@ public class FakeDragon extends Boss {
 
     /**
      * Unified damage handler with short per-attack-source i-frames, full-body white hit-flash,
-     * and directional hit-spark/hitstop feedback.
+     * Stage 3 1 HP finisher lock (requires MELEE_SWING for the final blow), and death dissolve trigger.
      */
     public boolean takeDamage(
         int damage,
@@ -728,7 +845,7 @@ public class FakeDragon extends Boss {
         float dirX,
         float dirY
     ) {
-        if (!active || !isAlive() || damage <= 0) {
+        if (!active || !isAlive() || dying || damage <= 0) {
             return false;
         }
         DamageSource effectiveSource = source != null ? source : DamageSource.GENERIC;
@@ -743,7 +860,7 @@ public class FakeDragon extends Boss {
             new EffectManager.BossHitPayload(hitX, hitY, dirX, dirY, damage, effectiveSource == DamageSource.MELEE_SWING)
         );
 
-        return applyDamageInternal(damage);
+        return applyDamageInternal(damage, effectiveSource);
     }
 
     @Override
@@ -751,14 +868,55 @@ public class FakeDragon extends Boss {
         return takeDamage(damage, DamageSource.GENERIC, getHeadCenterX(), getHeadCenterY(), 0f, 1f);
     }
 
-    private boolean applyDamageInternal(int damage) {
+    private boolean applyDamageInternal(int damage, DamageSource source) {
+        // Stage 3 1 HP Finisher Lock: only a melee swing can land the lethal blow
+        if (currentStage == Stage.STAGE_3_BULLET_HELL_CORE
+            && source != DamageSource.MELEE_SWING
+            && hp - damage < 1) {
+            int clampedDamage = Math.max(0, hp - 1);
+            if (clampedDamage > 0) {
+                super.takeDamage(clampedDamage);
+            }
+            hp = 1;
+            waitingForFinisher = true;
+            return false;
+        }
+
+        // Lethal blow -> start dramatic white-particle death dissolve sequence
+        if (hp - damage <= 0) {
+            hp = 0;
+            waitingForFinisher = false;
+            beginDeathSequence();
+            return true;
+        }
+
         boolean defeated = super.takeDamage(damage);
-        if (defeated || !isAlive()) {
-            cleanupHazards(lastBulletManager, lastPlayer);
-        } else {
+        if (!defeated && isAlive()) {
             evaluateStageTransition();
+            if (currentStage == Stage.STAGE_3_BULLET_HELL_CORE && hp <= 1) {
+                hp = 1;
+                waitingForFinisher = true;
+            }
         }
         return defeated;
+    }
+
+    private void beginDeathSequence() {
+        dying = true;
+        deathSequenceComplete = false;
+        deathSequenceTimer = 0f;
+        dissolvedSegmentCount = 0;
+        hitFlashTimer = deathDissolveDuration;
+        active = true; // remain active while segments dissolve visually
+
+        cleanupHazards(lastBulletManager, lastPlayer);
+        if (lastPlayer != null) {
+            lastPlayer.triggerInvulnerability(deathDissolveDuration + 1.0f);
+        }
+        GameEventBus.getInstance().publish(
+            GameEventBus.GameEvent.BOSS_DEATH_STARTED,
+            new EffectManager.PointPayload(getHeadCenterX(), getHeadCenterY())
+        );
     }
 
     @Override
@@ -820,8 +978,13 @@ public class FakeDragon extends Boss {
             }
         }
 
+        for (HomingOrb orb : homingOrbs) {
+            orb.render(batch, blockTexture);
+        }
+
+        float effectiveFlash = dying ? 1.0f : hitFlashTimer;
         for (int i = segments.size() - 1; i >= 0; i--) {
-            segments.get(i).render(batch, blockTexture, hitFlashTimer, telegraphPulse);
+            segments.get(i).render(batch, blockTexture, effectiveFlash, telegraphPulse);
         }
 
         // Eocaecilia head with crest & eye accents
@@ -921,6 +1084,26 @@ public class FakeDragon extends Boss {
 
     public List<SlimeHazard> getSlimeHazards() {
         return Collections.unmodifiableList(slimeHazards);
+    }
+
+    public List<HomingOrb> getHomingOrbs() {
+        return Collections.unmodifiableList(homingOrbs);
+    }
+
+    public boolean isWaitingForFinisher() {
+        return waitingForFinisher;
+    }
+
+    public boolean isDying() {
+        return dying;
+    }
+
+    public boolean isDeathSequenceComplete() {
+        return deathSequenceComplete;
+    }
+
+    public int getDissolvedSegmentCount() {
+        return dissolvedSegmentCount;
     }
 
     public boolean isUsingSegmentedHitboxes() {

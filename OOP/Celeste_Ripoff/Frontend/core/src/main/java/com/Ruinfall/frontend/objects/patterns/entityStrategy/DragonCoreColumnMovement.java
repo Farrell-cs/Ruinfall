@@ -24,9 +24,10 @@ public class DragonCoreColumnMovement implements EntityMovementPattern {
         }
         Rectangle bounds = dragon.getMapBounds();
         float centerX = bounds.x + bounds.width * 0.5f;
-        float columnHeight = dragon.getSegments().size() * dragon.getSegmentSpacing();
-        float desiredTopY = bounds.y + bounds.height * 0.54f + columnHeight * 0.5f;
-        float topY = Math.min(bounds.y + bounds.height - 1.0f, Math.max(bounds.y + 2.0f + columnHeight, desiredTopY));
+        float maxSpan = Math.max(6.0f, bounds.height - 5.0f);
+        float effectiveSpacing = Math.min(dragon.getSegmentSpacing(), maxSpan / Math.max(1, dragon.getSegments().size()));
+        float columnHeight = dragon.getSegments().size() * effectiveSpacing;
+        float topY = Math.min(bounds.y + bounds.height - 1.5f, bounds.y + 2.0f + columnHeight);
 
         if (!aligned) {
             float dx = centerX - dragon.getHeadCenterX();

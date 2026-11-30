@@ -401,6 +401,64 @@ public class BoxRoom {
         return false;
     }
 
+    /**
+     * Finds a valid random anchor on a raised floor plateau or elevated platform top
+     * that does not overlap the player, spike pits/hazards, or existing active barrels.
+     */
+    public com.badlogic.gdx.math.Vector2 findValidBarrelSpawn(
+        com.Ruinfall.frontend.PlayerController player,
+        List<SpikeHazard> spikes,
+        List<Rock> existingBreakables
+    ) {
+        float barrelW = 1.4f;
+        float barrelH = 1.6f;
+        List<Rectangle> surfaces = new ArrayList<>();
+        for (SolidBlock plateau : floorPlateaus) {
+            surfaces.add(plateau.getBounds());
+        }
+        for (OneWayPlatform platform : platforms) {
+            surfaces.add(platform.getBounds());
+        }
+
+        Random rng = new Random();
+        Rectangle playerBox = player != null ? player.getCoreHitbox() : null;
+
+        for (int attempt = 0; attempt < 36 && !surfaces.isEmpty(); attempt++) {
+            Rectangle surface = surfaces.get(rng.nextInt(surfaces.size()));
+            if (surface.width < barrelW + 1.6f) continue;
+            float bx = randomRange(rng, surface.x + 0.8f, surface.x + surface.width - barrelW - 0.8f);
+            float by = surface.y + surface.height;
+            Rectangle candidate = new Rectangle(bx - 0.4f, by, barrelW + 0.8f, barrelH);
+
+            if (playerBox != null && candidate.overlaps(playerBox)) continue;
+
+            boolean blocked = false;
+            if (spikes != null) {
+                for (SpikeHazard s : spikes) {
+                    if (s.isActive() && candidate.overlaps(s.getCoreHitbox())) {
+                        blocked = true;
+                        break;
+                    }
+                }
+            }
+            if (blocked) continue;
+
+            if (existingBreakables != null) {
+                for (Rock r : existingBreakables) {
+                    if (r.isActive() && candidate.overlaps(r.getCoreHitbox())) {
+                        blocked = true;
+                        break;
+                    }
+                }
+            }
+            if (!blocked) {
+                return new com.badlogic.gdx.math.Vector2(bx, by);
+            }
+        }
+        // Fallback onto center plateau away from spawn
+        return new com.badlogic.gdx.math.Vector2(-8.0f, 1.5f);
+    }
+
     public long getLayoutSeed() {
         return layoutSeed;
     }

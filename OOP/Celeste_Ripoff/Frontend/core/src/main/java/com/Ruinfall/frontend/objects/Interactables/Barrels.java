@@ -33,9 +33,11 @@ import java.util.List;
 public class Barrels extends Rock {
     private static final float HIT_FLASH_DURATION = 0.14f;
     private static final float HIT_SHAKE_DURATION = 0.10f;
+    public static final float MIN_RESPAWN_DELAY = 8.0f;
+    public static final float MAX_RESPAWN_DELAY = 12.0f;
 
-    private final float initialX;
-    private final float initialY;
+    private float initialX;
+    private float initialY;
     private final int maxHealth = 3;
     private float explosionRadius = 4.5f;
     private int explosionDamage = 30;
@@ -43,6 +45,8 @@ public class Barrels extends Rock {
 
     private float hitFlashTimer = 0f;
     private float hitShakeTimer = 0f;
+    private boolean respawnPending = false;
+    private float respawnTimer = 0f;
 
     // ------------------------------------------------------------------ //
     //  Constructor
@@ -68,7 +72,46 @@ public class Barrels extends Rock {
         this.knockbackVy = 0f;
         this.hitFlashTimer = 0f;
         this.hitShakeTimer = 0f;
+        this.respawnPending = false;
+        this.respawnTimer = 0f;
         this.drops.clear();
+    }
+
+    /**
+     * Ticks the post-destruction respawn timer (8s-12s).
+     * Returns true once the barrel is ready to be placed at a fresh random anchor.
+     */
+    public boolean tickRespawn(float delta) {
+        if (active || !respawnPending) {
+            return false;
+        }
+        respawnTimer -= delta;
+        return respawnTimer <= 0f;
+    }
+
+    /**
+     * Respawns the barrel at a new valid platform or floor anchor with a spawn-in VFX burst.
+     */
+    public void respawnAt(float newX, float newY) {
+        this.initialX = newX;
+        this.initialY = newY;
+        reset();
+        GameEventBus.getInstance().publish(
+            GameEventBus.GameEvent.BARREL_RESPAWNED,
+            new com.Ruinfall.frontend.visuals.EffectManager.PointPayload(newX + width * 0.5f, newY + height * 0.5f)
+        );
+    }
+
+    public boolean isRespawnPending() {
+        return respawnPending;
+    }
+
+    public float getRespawnTimer() {
+        return respawnTimer;
+    }
+
+    public void setRespawnTimer(float seconds) {
+        this.respawnTimer = Math.max(0f, seconds);
     }
 
     @Override
@@ -122,6 +165,9 @@ public class Barrels extends Rock {
                 GameEventBus.GameEvent.BARREL_HIT,
                 new BarrelHitPayload(x + width * 0.5f, y + height * 0.5f, health, maxHealth)
             );
+        } else if (!active && !respawnPending) {
+            respawnPending = true;
+            respawnTimer = MathUtils.random(MIN_RESPAWN_DELAY, MAX_RESPAWN_DELAY);
         }
     }
 

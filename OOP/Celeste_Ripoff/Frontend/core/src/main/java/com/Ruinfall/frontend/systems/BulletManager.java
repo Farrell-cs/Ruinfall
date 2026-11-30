@@ -12,7 +12,7 @@ import java.util.Queue;
  * Object Pool + Manager for bullets.
  */
 public class BulletManager {
-    private static final int DEFAULT_PREWARM_COUNT = 160;
+    private static final int DEFAULT_PREWARM_COUNT = 280;
     private final List<Bullet> activeBullets = new ArrayList<>();
     private final Queue<Bullet> bulletPool = new LinkedList<>();
 
@@ -50,6 +50,13 @@ public class BulletManager {
     public Bullet spawnEnemyBullet(float x, float y, float vx, float vy, int damage, String spriteKey) {
         Bullet bullet = obtainBullet();
         bullet.init(x, y, vx, vy, BulletType.DANMAKU, damage, false);
+        activeBullets.add(bullet);
+        return bullet;
+    }
+
+    public Bullet spawnTrackingBullet(float x, float y, float vx, float vy, int damage) {
+        Bullet bullet = obtainBullet();
+        bullet.init(x, y, vx, vy, BulletType.TRACKING, damage, false);
         activeBullets.add(bullet);
         return bullet;
     }

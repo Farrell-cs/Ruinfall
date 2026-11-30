@@ -77,6 +77,9 @@ public class PlayerController extends GameObject implements Player {
 
     private float bombCooldownDuration = 3.0f;
     private float bombCooldownTimer = 0.0f;
+    private final int maxBombs = 5;
+    private final int startingBombs = 3;
+    private int bombAmmo = startingBombs;
     private float invulnerabilityTimer = 0.0f;
     private boolean grappleMomentumActive = false;
     private int currentAirJumps = 1;
@@ -239,6 +242,7 @@ public class PlayerController extends GameObject implements Player {
         cmd.execute();
         PlayerBomb bomb = cmd.getSpawnedBomb();
         if (bomb != null) {
+            bombAmmo = Math.max(0, bombAmmo - 1);
             bombCooldownTimer = bombCooldownDuration;
             pendingDroppedBombs.add(bomb);
         }
@@ -246,7 +250,25 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public boolean canDropBomb() {
-        return bombCooldownTimer <= 0.0f;
+        return bombAmmo > 0 && bombCooldownTimer <= 0.0f;
+    }
+
+    public int getBombAmmo() {
+        return bombAmmo;
+    }
+
+    public int getMaxBombs() {
+        return maxBombs;
+    }
+
+    public void addBombAmmo(int amount) {
+        if (amount > 0) {
+            bombAmmo = Math.min(maxBombs, bombAmmo + amount);
+        }
+    }
+
+    public void setBombAmmo(int ammo) {
+        this.bombAmmo = Math.max(0, Math.min(maxBombs, ammo));
     }
 
     public float getBombCooldownRemaining() {
@@ -405,7 +427,6 @@ public class PlayerController extends GameObject implements Player {
         coyoteTimer = 0.0f;
         motor.setDucking(false);
         setGrabCooldown(0.12f);
-        refillAirJumps();
 
         boolean isNeutral = input.getMoveX() == 0;
         if (!isNeutral) {
@@ -431,7 +452,6 @@ public class PlayerController extends GameObject implements Player {
         coyoteTimer = 0.0f;
         stamina.drainClimbJump();
         setGrabCooldown(0.10f);
-        refillAirJumps();
 
         Vector2 lift = motor.getClampedLiftBoost();
         float vx = velocity.x + lift.x;
@@ -482,6 +502,7 @@ public class PlayerController extends GameObject implements Player {
         canDash = true;
         movementSpeedMultiplier = 1.0f;
         bombCooldownTimer = 0.0f;
+        bombAmmo = startingBombs;
         invulnerabilityTimer = 0.0f;
         grappleMomentumActive = false;
         pendingDroppedBombs.clear();

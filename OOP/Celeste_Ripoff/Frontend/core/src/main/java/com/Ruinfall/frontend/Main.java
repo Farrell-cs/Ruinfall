@@ -4,6 +4,7 @@ import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.Interactables.*;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
 import com.Ruinfall.frontend.objects.enemies.FakeDragon;
+import com.Ruinfall.frontend.objects.enemies.HomingOrb;
 import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
@@ -26,6 +27,7 @@ import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.Ruinfall.frontend.visuals.CameraFollow;
 import com.Ruinfall.frontend.visuals.EffectManager;
+import com.Ruinfall.frontend.visuals.GameHUD;
 import com.Ruinfall.frontend.visuals.PlayerVisuals;
 import com.Ruinfall.frontend.visuals.ProceduralTextures;
 import com.Ruinfall.frontend.world.BoxRoom;
@@ -45,6 +47,7 @@ public class Main extends ApplicationAdapter {
     private PlayerController player;
     private PlayerVisuals visuals;
     private CameraFollow cameraFollow;
+    private GameHUD gameHUD;
     private BoxRoom boxRoom;
     private final List<GrapplePoint> grapplePoints = new ArrayList<>();
     private BulletManager bulletManager;
@@ -74,6 +77,7 @@ public class Main extends ApplicationAdapter {
 
         populateArenaEntities();
         fakeDragon.setArenaStalactites(stalactites);
+        fakeDragon.setArenaSolids(boxRoom.getBlocks());
 
         // Subscribe to GameEventBus to receive dropped items
         GameEventBus.getInstance().subscribe(GameEventBus.GameEvent.ROCK_SHATTERED, (event, payload) -> {
@@ -94,6 +98,7 @@ public class Main extends ApplicationAdapter {
         visuals = new PlayerVisuals(player);
         cameraFollow = new CameraFollow(camera, player);
         cameraFollow.setWorldBounds(boxRoom.getOuterBounds(), viewport);
+        gameHUD = new GameHUD();
 
         player.setEventListener(new PlayerController.PlayerEventListener() {
             @Override
@@ -147,12 +152,17 @@ public class Main extends ApplicationAdapter {
                 s.update(FIXED_DT);
             }
 
-            // Update breakables (rocks, barrels) & trigger pending barrel AoE detonations
+            // Update breakables (rocks, barrels), trigger pending barrel detonations & random barrel respawns
             for (Rock r : breakables) {
                 if (r.isActive()) {
                     r.update(FIXED_DT);
-                } else if (r instanceof Barrels barrel && !barrel.hasDetonated()) {
-                    barrel.detonate(fakeDragon, bulletManager);
+                } else if (r instanceof Barrels barrel) {
+                    if (!barrel.hasDetonated()) {
+                        barrel.detonate(fakeDragon, bulletManager);
+                    } else if (barrel.tickRespawn(FIXED_DT)) {
+                        Vector2 spawnPos = boxRoom.findValidBarrelSpawn(player, spikeHazards, breakables);
+                        barrel.respawnAt(spawnPos.x, spawnPos.y);
+                    }
                 }
             }
 
@@ -196,6 +206,11 @@ public class Main extends ApplicationAdapter {
 
         visuals.update(dt);
         EffectManager.getInstance().update(dt);
+        if (fakeDragon != null && fakeDragon.isDying()) {
+            cameraFollow.focusOnPoint(fakeDragon.getHeadCenterX(), fakeDragon.getHeadCenterY(), 0.78f);
+        } else if (cameraFollow.isFocusOverrideActive()) {
+            cameraFollow.clearFocus();
+        }
         cameraFollow.update(dt);
 
         ScreenUtils.clear(0.08f, 0.10f, 0.16f, 1.0f);
@@ -277,8 +292,7 @@ public class Main extends ApplicationAdapter {
             viewport.getWorldWidth(),
             viewport.getWorldHeight()
         );
-        renderBossHpBar();
-        renderBombHud();
+        gameHUD.render(batch, blockTexture, camera, viewport, player, fakeDragon);
         batch.end();
     }
 
@@ -348,6 +362,18 @@ public class Main extends ApplicationAdapter {
             if (!item.isActive()) continue;
             if (playerCore.overlaps(item.getCoreHitbox())) {
                 item.onCollision(player);
+            }
+        }
+
+        // Player & Swing vs Stage 2 HomingOrb spheres
+        if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
+            for (HomingOrb orb : fakeDragon.getHomingOrbs()) {
+                if (!orb.isActive()) continue;
+                if (swingRect != null && !player.getSwingState().hasHitThisSwing() && swingRect.overlaps(orb.getCoreHitbox())) {
+                    orb.takeDamage(1);
+                    player.getSwingState().onSwingHit(true);
+                    break;
+                }
             }
         }
 
@@ -618,6 +644,7 @@ public class Main extends ApplicationAdapter {
         populateArenaEntities();
         if (fakeDragon != null) {
             fakeDragon.setArenaStalactites(stalactites);
+            fakeDragon.setArenaSolids(boxRoom.getBlocks());
         }
     }
 

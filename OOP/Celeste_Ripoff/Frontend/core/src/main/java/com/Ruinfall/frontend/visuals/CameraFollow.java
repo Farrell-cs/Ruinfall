@@ -19,6 +19,10 @@ public class CameraFollow {
     private Rectangle worldBounds;
     private Viewport viewport;
 
+    private boolean focusOverrideActive = false;
+    private final Vector2 focusPoint = new Vector2();
+    private float targetZoom = 1.0f;
+
     private final Vector2 shakeOffset = new Vector2();
     private final Vector2 shakeDirection = new Vector2();
     private float shakeTimer;
@@ -47,12 +51,30 @@ public class CameraFollow {
         shakeTimer = shakeDuration;
     }
 
-    public void update(float dt) {
-        Vector2 desired = clampToWorldBounds(computeTargetPosition());
+    public void focusOnPoint(float x, float y, float zoom) {
+        this.focusOverrideActive = true;
+        this.focusPoint.set(x, y);
+        this.targetZoom = MathUtils.clamp(zoom, 0.55f, 1.25f);
+    }
 
-        float expFactor = 1.0f - (float) Math.exp(-smoothSpeed * dt);
+    public void clearFocus() {
+        this.focusOverrideActive = false;
+        this.targetZoom = 1.0f;
+    }
+
+    public boolean isFocusOverrideActive() {
+        return focusOverrideActive;
+    }
+
+    public void update(float dt) {
+        Vector2 rawDesired = focusOverrideActive ? new Vector2(focusPoint) : computeTargetPosition();
+        Vector2 desired = clampToWorldBounds(rawDesired);
+
+        float followRate = focusOverrideActive ? 5.5f : smoothSpeed;
+        float expFactor = 1.0f - (float) Math.exp(-followRate * dt);
         camera.position.x = MathUtils.lerp(camera.position.x, desired.x, expFactor);
         camera.position.y = MathUtils.lerp(camera.position.y, desired.y, expFactor);
+        camera.zoom = MathUtils.lerp(camera.zoom, targetZoom, 1.0f - (float) Math.exp(-4.5f * dt));
 
         Vector2 clamped = clampToWorldBounds(new Vector2(camera.position.x, camera.position.y));
         camera.position.set(clamped.x, clamped.y, 0.0f);

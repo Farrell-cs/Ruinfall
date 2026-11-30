@@ -179,6 +179,32 @@ public class EffectManager {
             }
         });
 
+        bus.subscribe(GameEventBus.GameEvent.BARREL_RESPAWNED, (event, payload) -> {
+            if (payload instanceof PointPayload p) {
+                particles.emitShockwave(p.x, p.y, 0.2f, 2.0f, 0.12f, 0.25f, new Color(0.95f, 0.78f, 0.38f, 0.85f));
+                particles.emitBurst(p.x, p.y, 10, 2f, 6f, 3.5f, -4f, 0.12f, 0.22f, 0.22f, 0.40f, new Color(0.92f, 0.75f, 0.42f, 0.9f));
+            }
+        });
+
+        bus.subscribe(GameEventBus.GameEvent.BOSS_DEATH_STARTED, (event, payload) -> {
+            if (payload instanceof PointPayload p) {
+                particles.emitShockwave(p.x, p.y, 0.5f, 8.0f, 0.30f, 0.45f, Color.WHITE);
+                cameraShake.addTrauma(0.65f);
+                hitstop.trigger(0.07f);
+                triggerFlash(new Color(1f, 1f, 1f, 0.55f), 0.18f);
+            }
+        });
+
+        bus.subscribe(GameEventBus.GameEvent.BOSS_DEFEATED, (event, payload) -> {
+            if (payload instanceof PointPayload p) {
+                particles.emitShockwave(p.x, p.y, 0.8f, 14.0f, 0.38f, 0.60f, new Color(0.85f, 0.96f, 1.0f, 1.0f));
+                particles.emitBurst(p.x, p.y, 40, 3f, 14f, 2.0f, -6f, 0.20f, 0.46f, 0.45f, 0.95f, Color.WHITE);
+                particles.emitBurst(p.x, p.y, 24, 2f, 10f, 2.5f, -8f, 0.18f, 0.38f, 0.50f, 1.0f, new Color(0.70f, 0.95f, 1.0f, 0.95f));
+                cameraShake.addTrauma(0.90f);
+                triggerFlash(new Color(1f, 1f, 1f, 0.65f), 0.22f);
+            }
+        });
+
         bus.subscribe(GameEventBus.GameEvent.PLAYER_BOMB_EXPLODED, (event, payload) -> {
             if (payload instanceof PlayerBomb.BombExplosionPayload p) {
                 particles.emitShockwave(p.x, p.y, 0.35f, p.radius, 0.20f, 0.26f, new Color(1.0f, 0.78f, 0.22f, 0.95f));
@@ -299,6 +325,13 @@ public class EffectManager {
             MathUtils.random(1.8f, 4.2f),
             4f, 14f, 0.11f, 0.15f, 0.22f, sparkColor
         );
+    }
+
+    public void onBossSegmentDissolve(float x, float y) {
+        // Upward burst of glowing white/crystal particles
+        particles.emitDirectional(x, y, 90f, 55f, 8, 3.0f, 9.5f, 1.8f, -5.0f, 0.22f, 0.55f, Color.WHITE);
+        particles.emitDirectional(x, y, 90f, 70f, 5, 2.0f, 7.0f, 2.0f, -6.5f, 0.18f, 0.65f, new Color(0.72f, 0.96f, 1.0f, 0.95f));
+        cameraShake.addTrauma(0.14f);
     }
 
     public void triggerFlash(Color color, float duration) {
