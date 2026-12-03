@@ -1,54 +1,134 @@
 package com.Ruinfall.frontend.visuals;
 
+import com.Ruinfall.frontend.PlayerController;
+import com.Ruinfall.frontend.systems.GameSettings;
+import com.Ruinfall.frontend.world.LushCaveStage;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.viewport.Viewport;
-import com.Ruinfall.frontend.PlayerController;
 
+/**
+ * Unified camera controller supporting both:
+ * - Stage 1: Celeste-style discrete room camera with deadzone, look-ahead hysteresis,
+ *   smooth room-to-room transitions, and trauma-based shake.
+ * - Stage 2: World-bounds clamped arena camera with boss-death focus/zoom override
+ *   and EffectManager global camera shake.
+ */
 public class CameraFollow {
     private final OrthographicCamera camera;
     private final PlayerController target;
+    private final float fallbackViewportWidth;
+    private final float fallbackViewportHeight;
 
-    private final Vector2 baseOffset = new Vector2(0.0f, 2.6f);
-    private float lookAheadX = 2.8f;
-    private float smoothSpeed = 9.0f;
-    private float minY = 0.0f;
+    private final Vector2 baseOffset = new Vector2(0.0f, 2.0f);
+    private float lookAheadX = 1.4f;
+    private float smoothSpeed = 10.0f;
 
+    // Calm deadzone + smoothed look-ahead with direction-flip hysteresis
+    private final Vector2 deadzoneFocus = new Vector2();
+    private float deadzoneHalfX = 1.65f;
+    private float deadzoneHalfY = 1.25f;
+    private float currentLookAheadX = 0.0f;
+    private int stableFacingDir = 1;
+    private float facingFlipTimer = 0.0f;
+    private static final float FACING_HYSTERESIS_TIME = 0.18f;
+    private static final float LOOK_AHEAD_SMOOTH_SPEED = 3.2f;
+
+    // Discrete room locking & smooth transition (Stage 1)
+    private LushCaveStage.Room currentRoom;
+    private final Vector2 transitionStart = new Vector2();
+    private final Vector2 transitionEnd = new Vector2();
+    private float transitionTimer = 0.0f;
+    private float transitionDuration = 0.30f;
+    private boolean transitioning = false;
+
+    // World bounds & focus/zoom override (Stage 2)
     private Rectangle worldBounds;
     private Viewport viewport;
-
     private boolean focusOverrideActive = false;
     private final Vector2 focusPoint = new Vector2();
     private float targetZoom = 1.0f;
 
+    // Directional kick + trauma-based shake
     private final Vector2 shakeOffset = new Vector2();
     private final Vector2 shakeDirection = new Vector2();
     private float shakeTimer;
     private float shakeDuration = 0.14f;
 
+    private float trauma = 0.0f;
+    private float traumaDecay = 1.8f;
+    private float maxShakeOffset = 0.55f;
+    private float shakeTime = 0.0f;
+
+    // Clean position before shake is added (prevents shake drift)
+    private final Vector2 baseCamPos = new Vector2();
+
     public CameraFollow(OrthographicCamera camera, PlayerController target) {
         this.camera = camera;
         this.target = target;
+        this.fallbackViewportWidth = 24.89f;
+        this.fallbackViewportHeight = 14.0f;
         snapToTarget();
     }
 
+    /**
+     * Headless-safe constructor (no native Matrix4/GL calls) for unit testing camera math.
+     */
+    public CameraFollow(float viewportWidth, float viewportHeight, PlayerController target) {
+        this.camera = null;
+        this.target = target;
+        this.fallbackViewportWidth = viewportWidth;
+        this.fallbackViewportHeight = viewportHeight;
+        snapToTarget();
+    }
+
+    public void setInitialRoom(LushCaveStage.Room room) {
+        this.currentRoom = room;
+        this.worldBounds = null;
+        this.focusOverrideActive = false;
+        this.targetZoom = 1.0f;
+        if (camera != null) {
+            camera.zoom = 1.0f;
+        }
+        snapToTarget();
+    }
+
+    public void clearRoom() {
+        this.currentRoom = null;
+        this.transitioning = false;
+    }
+
     public void setWorldBounds(Rectangle bounds, Viewport viewport) {
+        this.currentRoom = null;
+        this.transitioning = false;
         this.worldBounds = bounds != null ? new Rectangle(bounds) : null;
         this.viewport = viewport;
         snapToTarget();
     }
 
-    public void snapToTarget() {
-        Vector2 desired = clampToWorldBounds(computeTargetPosition());
-        camera.position.set(desired.x, desired.y, 0.0f);
-        camera.update();
+    public Rectangle getWorldBounds() {
+        return worldBounds != null ? new Rectangle(worldBounds) : null;
     }
 
-    public void triggerShake(Vector2 dir) {
-        shakeDirection.set(dir).nor();
-        shakeTimer = shakeDuration;
+    public void transitionToRoom(LushCaveStage.Room newRoom) {
+        if (newRoom == null || newRoom == currentRoom) return;
+        this.currentRoom = newRoom;
+        Vector2 playerPos = target.getMotor().getPosition();
+        deadzoneFocus.set(playerPos.x + baseOffset.x, playerPos.y + baseOffset.y);
+        this.transitionStart.set(baseCamPos);
+        this.transitionEnd.set(computeRoomClampedPosition(newRoom));
+        this.transitionTimer = 0.0f;
+        this.transitioning = true;
+    }
+
+    public boolean isTransitioning() {
+        return transitioning;
+    }
+
+    public LushCaveStage.Room getCurrentRoom() {
+        return currentRoom;
     }
 
     public void focusOnPoint(float x, float y, float zoom) {
@@ -66,51 +146,185 @@ public class CameraFollow {
         return focusOverrideActive;
     }
 
+    public void snapToTarget() {
+        transitioning = false;
+        transitionTimer = 0.0f;
+        shakeTimer = 0.0f;
+        trauma = 0.0f;
+        shakeOffset.setZero();
+        currentLookAheadX = 0.0f;
+        facingFlipTimer = 0.0f;
+        stableFacingDir = target.getFacingDirection();
+
+        Vector2 playerPos = target.getMotor().getPosition();
+        deadzoneFocus.set(playerPos.x + baseOffset.x, playerPos.y + baseOffset.y);
+
+        Vector2 desired = (currentRoom != null)
+            ? computeRoomClampedPosition(currentRoom)
+            : clampToWorldBounds(computeTargetPosition());
+        baseCamPos.set(desired);
+        if (camera != null) {
+            camera.position.set(baseCamPos.x, baseCamPos.y, 0.0f);
+            camera.update();
+        }
+    }
+
+    public void triggerShake(Vector2 dir) {
+        float scale = GameSettings.getInstance().getVfxIntensity().getScreenShakeScale();
+        if (scale <= 0f) return;
+        shakeDirection.set(dir).nor();
+        shakeTimer = shakeDuration * Math.min(1.0f, scale + 0.25f);
+        addTrauma(0.28f);
+    }
+
+    public void addTrauma(float amount) {
+        float scale = GameSettings.getInstance().getVfxIntensity().getScreenShakeScale();
+        if (scale <= 0f) return;
+        trauma = MathUtils.clamp(trauma + amount * scale, 0.0f, 1.0f);
+    }
+
     public void update(float dt) {
-        Vector2 rawDesired = focusOverrideActive ? new Vector2(focusPoint) : computeTargetPosition();
-        Vector2 desired = clampToWorldBounds(rawDesired);
+        if (transitioning) {
+            transitionTimer += dt;
+            float t = MathUtils.clamp(transitionTimer / transitionDuration, 0.0f, 1.0f);
+            // Smooth cubic ease-in-out (Celeste room pan feel)
+            float eased = t < 0.5f ? 4f * t * t * t : 1f - (float) Math.pow(-2f * t + 2f, 3) / 2f;
+            baseCamPos.set(
+                MathUtils.lerp(transitionStart.x, transitionEnd.x, eased),
+                MathUtils.lerp(transitionStart.y, transitionEnd.y, eased)
+            );
+            if (t >= 1.0f) {
+                transitioning = false;
+                Vector2 playerPos = target.getMotor().getPosition();
+                deadzoneFocus.set(playerPos.x + baseOffset.x, playerPos.y + baseOffset.y);
+            }
+        } else {
+            updateDeadzoneAndLookAhead(dt);
+            Vector2 desired;
+            if (focusOverrideActive) {
+                desired = clampToWorldBounds(new Vector2(focusPoint));
+            } else if (currentRoom != null) {
+                desired = computeRoomClampedPosition(currentRoom);
+            } else {
+                desired = clampToWorldBounds(computeTargetPosition());
+            }
 
-        float followRate = focusOverrideActive ? 5.5f : smoothSpeed;
-        float expFactor = 1.0f - (float) Math.exp(-followRate * dt);
-        camera.position.x = MathUtils.lerp(camera.position.x, desired.x, expFactor);
-        camera.position.y = MathUtils.lerp(camera.position.y, desired.y, expFactor);
-        camera.zoom = MathUtils.lerp(camera.zoom, targetZoom, 1.0f - (float) Math.exp(-4.5f * dt));
+            float followRate = focusOverrideActive ? 5.5f : smoothSpeed;
+            float expFactor = 1.0f - (float) Math.exp(-followRate * dt);
+            baseCamPos.x = MathUtils.lerp(baseCamPos.x, desired.x, expFactor);
+            baseCamPos.y = MathUtils.lerp(baseCamPos.y, desired.y, expFactor);
 
-        Vector2 clamped = clampToWorldBounds(new Vector2(camera.position.x, camera.position.y));
-        camera.position.set(clamped.x, clamped.y, 0.0f);
+            if (worldBounds != null && currentRoom == null) {
+                Vector2 clamped = clampToWorldBounds(new Vector2(baseCamPos));
+                baseCamPos.set(clamped);
+            }
+        }
+
+        if (camera != null) {
+            camera.zoom = MathUtils.lerp(camera.zoom, targetZoom, 1.0f - (float) Math.exp(-4.5f * dt));
+        }
+
+        shakeOffset.setZero();
+        shakeTime += dt;
 
         if (shakeTimer > 0.0f) {
             shakeTimer -= dt;
             float damper = MathUtils.clamp(shakeTimer / shakeDuration, 0.0f, 1.0f);
             float osc = MathUtils.sin((shakeDuration - shakeTimer) * 75.0f) * 0.18f * damper;
-            shakeOffset.set(shakeDirection).scl(osc);
-        } else {
-            shakeOffset.setZero();
+            shakeOffset.add(shakeDirection.x * osc, shakeDirection.y * osc);
         }
 
-        CameraShake globalShake = EffectManager.getInstance().getCameraShake();
-        camera.position.add(
-            shakeOffset.x + globalShake.getOffsetX(),
-            shakeOffset.y + globalShake.getOffsetY(),
-            0.0f
-        );
-        camera.update();
+        if (trauma > 0.0f) {
+            float intensity = trauma * trauma;
+            float nx = MathUtils.sin(shakeTime * 67.0f) * 0.6f + MathUtils.cos(shakeTime * 113.0f) * 0.4f;
+            float ny = MathUtils.cos(shakeTime * 79.0f) * 0.6f + MathUtils.sin(shakeTime * 97.0f) * 0.4f;
+            shakeOffset.add(nx * maxShakeOffset * intensity, ny * maxShakeOffset * intensity);
+            trauma = Math.max(0.0f, trauma - traumaDecay * dt);
+        }
+
+        float totalShakeX = shakeOffset.x;
+        float totalShakeY = shakeOffset.y;
+        if (!EffectManager.getInstance().isRuntimeBound()) {
+            CameraShake globalShake = EffectManager.getInstance().getCameraShake();
+            totalShakeX += globalShake.getOffsetX();
+            totalShakeY += globalShake.getOffsetY();
+        }
+
+        if (camera != null) {
+            camera.position.set(baseCamPos.x + totalShakeX, baseCamPos.y + totalShakeY, 0.0f);
+            camera.update();
+        }
     }
 
-    private Vector2 computeTargetPosition() {
+    private void updateDeadzoneAndLookAhead(float dt) {
         Vector2 playerPos = target.getMotor().getPosition();
-        float ahead = target.getFacingDirection() * lookAheadX;
-        float tx = playerPos.x + baseOffset.x + ahead;
-        float ty = Math.max(minY, playerPos.y + baseOffset.y);
-        return new Vector2(tx, ty);
+        float focusX = playerPos.x + baseOffset.x;
+        float focusY = playerPos.y + baseOffset.y;
+
+        float dx = focusX - deadzoneFocus.x;
+        if (Math.abs(dx) > deadzoneHalfX) {
+            deadzoneFocus.x += dx - Math.signum(dx) * deadzoneHalfX;
+        }
+
+        float dy = focusY - deadzoneFocus.y;
+        if (Math.abs(dy) > deadzoneHalfY) {
+            deadzoneFocus.y += dy - Math.signum(dy) * deadzoneHalfY;
+        }
+
+        int facing = target.getFacingDirection();
+        if (facing != stableFacingDir) {
+            facingFlipTimer += dt;
+            if (facingFlipTimer >= FACING_HYSTERESIS_TIME) {
+                stableFacingDir = facing;
+                facingFlipTimer = 0.0f;
+            }
+        } else {
+            facingFlipTimer = 0.0f;
+        }
+
+        float targetAhead = stableFacingDir * lookAheadX;
+        float lookFactor = 1.0f - (float) Math.exp(-LOOK_AHEAD_SMOOTH_SPEED * dt);
+        currentLookAheadX = MathUtils.lerp(currentLookAheadX, targetAhead, lookFactor);
+    }
+
+    private Vector2 computeRoomClampedPosition(LushCaveStage.Room room) {
+        if (room.singleScreen) {
+            return new Vector2(
+                (room.minX + room.maxX) * 0.5f,
+                (room.minY + room.maxY) * 0.5f
+            );
+        }
+
+        Vector2 desired = computeTargetPosition();
+        float viewW = (camera != null) ? camera.viewportWidth : fallbackViewportWidth;
+        float viewH = (camera != null) ? camera.viewportHeight : fallbackViewportHeight;
+        float halfW = viewW * 0.5f;
+        float halfH = viewH * 0.5f;
+
+        float roomW = room.maxX - room.minX;
+        float roomH = room.maxY - room.minY;
+
+        float cx = (roomW <= viewW)
+            ? (room.minX + room.maxX) * 0.5f
+            : MathUtils.clamp(desired.x, room.minX + halfW, room.maxX - halfW);
+
+        float cy = (roomH <= viewH)
+            ? (room.minY + room.maxY) * 0.5f
+            : MathUtils.clamp(desired.y, room.minY + halfH, room.maxY - halfH);
+
+        return new Vector2(cx, cy);
     }
 
     private Vector2 clampToWorldBounds(Vector2 pos) {
         if (worldBounds == null) {
             return pos;
         }
-        float viewW = viewport != null ? viewport.getWorldWidth() : camera.viewportWidth;
-        float viewH = viewport != null ? viewport.getWorldHeight() : camera.viewportHeight;
+        float viewW = viewport != null
+            ? viewport.getWorldWidth()
+            : (camera != null ? camera.viewportWidth : fallbackViewportWidth);
+        float viewH = viewport != null
+            ? viewport.getWorldHeight()
+            : (camera != null ? camera.viewportHeight : fallbackViewportHeight);
         if (viewW <= 0f || viewH <= 0f) {
             return pos;
         }
@@ -132,7 +346,25 @@ public class CameraFollow {
         return pos;
     }
 
-    public Rectangle getWorldBounds() {
-        return worldBounds != null ? new Rectangle(worldBounds) : null;
+    public Vector2 getCameraPos() {
+        return camera != null
+            ? new Vector2(camera.position.x, camera.position.y)
+            : new Vector2(baseCamPos.x + shakeOffset.x, baseCamPos.y + shakeOffset.y);
+    }
+
+    private Vector2 computeTargetPosition() {
+        return new Vector2(deadzoneFocus.x + currentLookAheadX, deadzoneFocus.y);
+    }
+
+    public float getCurrentLookAheadX() {
+        return currentLookAheadX;
+    }
+
+    public Vector2 getDeadzoneFocus() {
+        return deadzoneFocus;
+    }
+
+    public Vector2 getBaseCamPos() {
+        return baseCamPos;
     }
 }

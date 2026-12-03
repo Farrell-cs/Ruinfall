@@ -4,6 +4,7 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import com.Ruinfall.frontend.core.MovementMath;
+import com.Ruinfall.frontend.systems.GameSettings;
 
 public class PlayerInputHandler {
     private final Vector2 rawMove = new Vector2();
@@ -31,8 +32,17 @@ public class PlayerInputHandler {
     }
 
     public void update() {
-        boolean left = Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(Input.Keys.A);
-        boolean right = Gdx.input.isKeyPressed(Input.Keys.RIGHT) || Gdx.input.isKeyPressed(Input.Keys.D);
+        GameSettings settings = GameSettings.getInstance();
+        int leftKey = settings.getKeybind(GameSettings.Action.MOVE_LEFT);
+        int rightKey = settings.getKeybind(GameSettings.Action.MOVE_RIGHT);
+        int jumpKey = settings.getKeybind(GameSettings.Action.JUMP);
+        int dashKey = settings.getKeybind(GameSettings.Action.DASH);
+        int swingKey = settings.getKeybind(GameSettings.Action.SWING);
+        int grappleKey = settings.getKeybind(GameSettings.Action.GRAPPLE);
+        int bombKey = settings.getKeybind(GameSettings.Action.DROP_BOMB);
+
+        boolean left = Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(leftKey);
+        boolean right = Gdx.input.isKeyPressed(Input.Keys.RIGHT) || Gdx.input.isKeyPressed(rightKey);
         boolean down = Gdx.input.isKeyPressed(Input.Keys.DOWN) || Gdx.input.isKeyPressed(Input.Keys.S);
         boolean up = Gdx.input.isKeyPressed(Input.Keys.UP) || Gdx.input.isKeyPressed(Input.Keys.W);
 
@@ -41,11 +51,11 @@ public class PlayerInputHandler {
         rawMove.set(moveX, moveY);
 
         boolean jumpPressed = Gdx.input.isKeyJustPressed(Input.Keys.W) ||
-                              Gdx.input.isKeyJustPressed(Input.Keys.SPACE) ||
+                              Gdx.input.isKeyJustPressed(jumpKey) ||
                               Gdx.input.isKeyJustPressed(Input.Keys.K);
 
         jumpHeld = Gdx.input.isKeyPressed(Input.Keys.C) ||
-                   Gdx.input.isKeyPressed(Input.Keys.SPACE) ||
+                   Gdx.input.isKeyPressed(jumpKey) ||
                    Gdx.input.isKeyPressed(Input.Keys.K);
 
         if (jumpPressed) {
@@ -53,7 +63,7 @@ public class PlayerInputHandler {
         }
 
         boolean normalDash = Gdx.input.isKeyJustPressed(Input.Keys.X) ||
-                            Gdx.input.isKeyJustPressed(Input.Keys.SHIFT_LEFT) ||
+                            Gdx.input.isKeyJustPressed(dashKey) ||
                             Gdx.input.isKeyJustPressed(Input.Keys.J);
 
         boolean crouchDash = Gdx.input.isKeyJustPressed(Input.Keys.V) ||
@@ -66,22 +76,25 @@ public class PlayerInputHandler {
 
         grabActive = Gdx.input.isKeyPressed(Input.Keys.Z) ||
                      Gdx.input.isKeyPressed(Input.Keys.L) ||
-                     Gdx.input.isKeyPressed(Input.Keys.E);
+                     Gdx.input.isKeyPressed(grappleKey);
 
-        grapplePressed = Gdx.input.isKeyJustPressed(Input.Keys.E) ||
-                         Gdx.input.isKeyJustPressed(Input.Keys.C) ||
-                         Gdx.input.isKeyJustPressed(Input.Keys.F);
+        grapplePressed = Gdx.input.isKeyJustPressed(grappleKey) ||
+                         Gdx.input.isKeyJustPressed(Input.Keys.C);
 
-        swingPressed = Gdx.input.isKeyJustPressed(Input.Keys.F) ||
-                       Gdx.input.isKeyJustPressed(Input.Keys.P) ||
+        swingPressed = Gdx.input.isKeyJustPressed(swingKey) ||
                        Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
 
         bombPressed = Gdx.input.isKeyJustPressed(Input.Keys.B) ||
-                      Gdx.input.isKeyJustPressed(Input.Keys.Q) ||
+                      Gdx.input.isKeyJustPressed(bombKey) ||
                       Gdx.input.isButtonJustPressed(Input.Buttons.RIGHT);
 
         respawnPressedThisFrame = Gdx.input.isKeyJustPressed(Input.Keys.R);
         toggleDashesPressedThisFrame = Gdx.input.isKeyJustPressed(Input.Keys.T);
+    }
+
+    public boolean isPauseJustPressed() {
+        int pauseKey = GameSettings.getInstance().getKeybind(GameSettings.Action.PAUSE);
+        return Gdx.input.isKeyJustPressed(pauseKey) || Gdx.input.isKeyJustPressed(Input.Keys.P);
     }
 
     public void tickBuffers(float dt) {

@@ -15,12 +15,14 @@ public class GhostTrailEmitter {
         final Color color = new Color();
         float remainingLife;
         float totalLife;
+        boolean outlined;
 
-        void init(Rectangle bounds, Color color, float life) {
+        void init(Rectangle bounds, Color color, float life, boolean outlined) {
             this.bounds.set(bounds);
             this.color.set(color);
             this.remainingLife = life;
             this.totalLife = life;
+            this.outlined = outlined;
         }
     }
 
@@ -31,6 +33,10 @@ public class GhostTrailEmitter {
     private final float ghostLifetime = 0.22f;
 
     public void update(boolean shouldEmit, Rectangle playerBounds, Color color, float dt) {
+        update(shouldEmit, playerBounds, color, false, dt);
+    }
+
+    public void update(boolean shouldEmit, Rectangle playerBounds, Color color, boolean outlined, float dt) {
         for (int i = ghosts.size() - 1; i >= 0; i--) {
             Ghost g = ghosts.get(i);
             g.remainingLife -= dt;
@@ -49,7 +55,7 @@ public class GhostTrailEmitter {
         if (spawnTimer <= 0.0f) {
             spawnTimer = spawnInterval;
             Ghost g = ghostPool.isEmpty() ? new Ghost() : ghostPool.poll();
-            g.init(playerBounds, color, ghostLifetime);
+            g.init(playerBounds, color, ghostLifetime, outlined);
             ghosts.add(g);
         }
     }
@@ -57,7 +63,20 @@ public class GhostTrailEmitter {
     public void render(SpriteBatch batch, Texture texture) {
         Color prev = batch.getColor();
         for (Ghost g : ghosts) {
-            float alpha = (g.remainingLife / g.totalLife) * g.color.a;
+            float lifeRatio = g.remainingLife / g.totalLife;
+            float alpha = lifeRatio * g.color.a;
+            if (g.outlined) {
+                // Bright outer outline rim to communicate dash invulnerability
+                float pad = 0.06f;
+                batch.setColor(0.88f, 0.98f, 1.0f, Math.min(0.95f, lifeRatio * 0.85f));
+                batch.draw(
+                    texture,
+                    g.bounds.x - pad,
+                    g.bounds.y - pad,
+                    g.bounds.width + pad * 2f,
+                    g.bounds.height + pad * 2f
+                );
+            }
             batch.setColor(g.color.r, g.color.g, g.color.b, alpha);
             batch.draw(texture, g.bounds.x, g.bounds.y, g.bounds.width, g.bounds.height);
         }

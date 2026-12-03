@@ -1,0 +1,154 @@
+package com.Ruinfall.frontend.objects.Interactables;
+
+import com.Ruinfall.frontend.objects.items.ItemType;
+import com.Ruinfall.frontend.objects.patterns.BreakBehavior;
+import com.Ruinfall.frontend.states.SwingState;
+import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.visuals.EffectManager;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.math.MathUtils;
+
+/**
+ * Stage 3 destructible crystal support pillar that powers the FakeDragon barrier field.
+ * Extends {@link Rock} (own HP, swing/bomb/barrel interaction) but never drops items, never slides
+ * from knockback, and emits dedicated hit-flash / shatter VFX events.
+ */
+public class ShieldPillar extends Rock {
+    public static final int DEFAULT_HP = 3;
+    public static final float DEFAULT_WIDTH = 1.3f;
+    public static final float DEFAULT_HEIGHT = 3.0f;
+
+    private float hitFlashTimer = 0f;
+
+    public ShieldPillar(float x, float baseY) {
+        super(x, baseY, DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_HP, ItemType.LIFE, new Color(0.40f, 0.74f, 0.96f, 1f));
+        // Pillars publish their own VFX events instead of the generic Rock break events.
+        setBreakBehavior(new BreakBehavior() {
+            @Override
+            public void onHit(Rock rock, int damage) {
+            }
+
+            @Override
+            public void onDestroy(Rock rock) {
+            }
+        });
+    }
+
+    @Override
+    public void update(float delta) {
+        super.update(delta);
+        if (hitFlashTimer > 0f) {
+            hitFlashTimer = Math.max(0f, hitFlashTimer - delta);
+        }
+    }
+
+    @Override
+    public void onSwingHit(SwingState.SwingDirection direction, int facingDir) {
+        if (!active) return;
+        takeHit(1);
+    }
+
+    @Override
+    public void takeHit(int damage) {
+        if (!active || damage <= 0) return;
+        health = Math.max(0, health - damage);
+        hitFlashTimer = 0.14f;
+
+        EffectManager.PointPayload hitPoint = new EffectManager.PointPayload(getCenterX(), getCenterY());
+        if (health <= 0) {
+            GameEventBus.getInstance().publish(GameEventBus.GameEvent.SHIELD_PILLAR_SHATTERED, hitPoint);
+            destroy();
+        } else {
+            GameEventBus.getInstance().publish(GameEventBus.GameEvent.SHIELD_PILLAR_HIT, hitPoint);
+        }
+    }
+
+    @Override
+    protected void spawnDrops() {
+        drops.clear();
+    }
+
+    @Override
+    public void reset() {
+        super.reset();
+        hitFlashTimer = 0f;
+    }
+
+    public float getCenterX() {
+        return x + width * 0.5f;
+    }
+
+    public float getCenterY() {
+        return y + height * 0.5f;
+    }
+
+    public float getHitFlashTimer() {
+        return hitFlashTimer;
+    }
+
+    public float getHealthRatio() {
+        return initialHealth > 0 ? health / (float) initialHealth : 0f;
+    }
+
+    public void render(SpriteBatch batch, Texture blockTexture) {
+        if (!active || batch == null || blockTexture == null) return;
+        Color prev = batch.getColor();
+        float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 3.4f + x);
+        float ratio = getHealthRatio();
+        boolean flashing = hitFlashTimer > 0f;
+
+        // Soft energy halo (stronger when healthy)
+        float haloW = width * (2.1f + 0.2f * pulse);
+        float haloH = height * (1.25f + 0.06f * pulse);
+        batch.setColor(0.42f, 0.88f, 1.0f, (0.10f + 0.08f * pulse) * (0.5f + 0.5f * ratio));
+        batch.draw(blockTexture, getCenterX() - haloW * 0.5f, getCenterY() - haloH * 0.5f, haloW, haloH);
+
+        // Dark stone base slab
+        batch.setColor(0.14f, 0.20f, 0.30f, 1f);
+        batch.draw(blockTexture, x - 0.18f, y, width + 0.36f, 0.42f);
+
+        // Crystal shaft
+        if (flashing) {
+            batch.setColor(Color.WHITE);
+        } else {
+            batch.setColor(
+                MathUtils.lerp(0.30f, color.r, ratio),
+                MathUtils.lerp(0.36f, color.g, ratio),
+                MathUtils.lerp(0.48f, color.b, ratio),
+                1f
+            );
+        }
+        batch.draw(blockTexture, x, y + 0.42f, width, height - 1.0f);
+
+        // Faceted highlight strip
+        batch.setColor(0.86f, 0.97f, 1.0f, flashing ? 0.9f : 0.45f);
+        batch.draw(blockTexture, x + width * 0.18f, y + 0.55f, width * 0.2f, height - 1.25f);
+
+        // Crystal tip (rotated diamond)
+        batch.setColor(flashing ? Color.WHITE : new Color(0.62f, 0.94f, 1.0f, 1f));
+        float tip = width * 0.95f;
+        batch.draw(
+            blockTexture,
+            getCenterX() - tip * 0.5f, y + height - tip * 0.62f,
+            tip * 0.5f, tip * 0.5f,
+            tip, tip,
+            1f, 1f,
+            45f,
+            0, 0,
+            blockTexture.getWidth(), blockTexture.getHeight(),
+            false, false
+        );
+
+        // Crack lines as damage accumulates
+        if (ratio < 0.99f) {
+            batch.setColor(0.05f, 0.08f, 0.14f, 0.9f);
+            batch.draw(blockTexture, x + width * 0.55f, y + height * 0.35f, 0.07f, height * 0.28f);
+            if (ratio < 0.67f) {
+                batch.draw(blockTexture, x + width * 0.22f, y + height * 0.52f, width * 0.5f, 0.06f);
+            }
+        }
+        batch.setColor(prev);
+    }
+}

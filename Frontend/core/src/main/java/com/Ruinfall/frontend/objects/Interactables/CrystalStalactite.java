@@ -45,6 +45,7 @@ public class CrystalStalactite extends Stalactite {
 
         Item drop = ItemFactory.createItem(x, y, ItemType.SHIELD);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.CRYSTAL_SHATTERED, drop);
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.STALACTITE_LANDED, this);
         destroy();
     }
 
@@ -56,6 +57,7 @@ public class CrystalStalactite extends Stalactite {
         ItemType dropType = Math.random() < 0.5 ? ItemType.SHIELD : ItemType.MANTIS_CLAW;
         Item drop = ItemFactory.createItem(x, y, dropType);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.CRYSTAL_SHATTERED, drop);
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.STALACTITE_LANDED, this);
         destroy();
     }
 

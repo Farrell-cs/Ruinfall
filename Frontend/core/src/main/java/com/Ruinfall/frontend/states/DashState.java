@@ -34,6 +34,7 @@ public class DashState extends PlayerState {
         dashTimer = stats.dashTime;
         dashBurstLaunched = false;
         appliedMidDashUltra = false;
+        player.setDashInvulnerable(true);
 
         preDashVelocity.set(player.getVelocity());
         lockedDirection.set(player.getInput().getEightWayDashDirection(player.getFacingDirection()));
@@ -54,6 +55,7 @@ public class DashState extends PlayerState {
 
     @Override
     public void exit() {
+        player.setDashInvulnerable(false);
         player.getMotor().setAllowDashFloorPop(false);
     }
 

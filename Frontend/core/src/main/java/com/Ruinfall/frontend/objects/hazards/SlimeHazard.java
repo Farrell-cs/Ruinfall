@@ -123,7 +123,7 @@ public class SlimeHazard extends GameObject {
     }
 
     public void applyTo(PlayerController player) {
-        if (player == null) {
+        if (player == null || player.isDashInvulnerable()) {
             return;
         }
         player.setMovementSpeedMultiplier(speedMultiplier);

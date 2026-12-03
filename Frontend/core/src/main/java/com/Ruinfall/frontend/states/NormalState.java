@@ -207,10 +207,6 @@ public class NormalState extends PlayerState {
                 player.getVelocity().y = Math.max(player.getVelocity().y, player.getVarJumpSpeed());
                 return;
             }
-            // Variable jump height: releasing jump early cuts upward velocity for crisp micro-hops
-            if (player.getVelocity().y > 0.0f) {
-                player.getVelocity().y *= 0.52f;
-            }
             player.cancelVarJump();
         }
 

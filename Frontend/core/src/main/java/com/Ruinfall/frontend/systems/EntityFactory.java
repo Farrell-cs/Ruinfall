@@ -3,6 +3,9 @@ package com.Ruinfall.frontend.systems;
 import com.Ruinfall.frontend.objects.enemies.Enemy;
 import com.Ruinfall.frontend.objects.enemies.Fairy;
 import com.Ruinfall.frontend.objects.enemies.FakeDragon;
+import com.Ruinfall.frontend.objects.enemies.WaveMantis;
+import com.Ruinfall.frontend.objects.items.Item;
+import com.Ruinfall.frontend.objects.items.ItemType;
 import com.badlogic.gdx.math.Rectangle;
 
 /**
@@ -37,7 +40,15 @@ public final class EntityFactory {
         return new FakeDragon(x, y, name, hp, arenaBounds, segmentCount, segmentSpacing);
     }
 
+    public static WaveMantis createWaveMantis(float x, float y) {
+        return new WaveMantis(x, y);
+    }
+
     public static Enemy createFairy(String name, int hp) {
         return new Fairy(name, hp);
+    }
+
+    public static Item createItem(float x, float y, ItemType type) {
+        return ItemFactory.createItem(x, y, type);
     }
 }

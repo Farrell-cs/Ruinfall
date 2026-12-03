@@ -13,8 +13,8 @@ import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.states.SwingState;
 import com.Ruinfall.frontend.systems.BulletManager;
+import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
-import com.Ruinfall.frontend.systems.ItemFactory;
 
 import java.util.List;
 
@@ -47,19 +47,33 @@ public class Barrels extends Rock {
     private float hitShakeTimer = 0f;
     private boolean respawnPending = false;
     private float respawnTimer = 0f;
+    private boolean bossStage = false;
 
     // ------------------------------------------------------------------ //
     //  Constructor
     // ------------------------------------------------------------------ //
 
     public Barrels(float x, float y) {
+        this(x, y, false);
+    }
+
+    public Barrels(float x, float y, boolean bossStage) {
         super(x, y, 1.4f, 1.6f, 3,
               ItemType.BOMB,
               new Color(0.52f, 0.31f, 0.13f, 1f));  // warm wood brown
         this.initialX = x;
         this.initialY = y;
+        this.bossStage = bossStage;
         this.knockbackVx = 0f;
         this.knockbackVy = 0f;
+    }
+
+    public void setBossStage(boolean bossStage) {
+        this.bossStage = bossStage;
+    }
+
+    public boolean isBossStage() {
+        return bossStage;
     }
 
     public void reset() {
@@ -343,18 +357,32 @@ public class Barrels extends Rock {
     //  Drops — 2 items
     // ------------------------------------------------------------------ //
 
+    /**
+     * Rolls the secondary barrel pickup drop. In the FakeDragon boss stage, LIFE (60%) and
+     * SHIELD (35%) probabilities are boosted so players can sustain multi-phase bullet patterns.
+     */
+    public static ItemType rollSecondaryDrop(boolean bossStage, double roll) {
+        if (bossStage) {
+            if (roll < 0.60) return ItemType.LIFE;
+            if (roll < 0.95) return ItemType.SHIELD;
+            return ItemType.BOMB;
+        }
+        if (roll < 0.45) return ItemType.LIFE;
+        if (roll < 0.70) return ItemType.SHIELD;
+        return ItemType.POINT;
+    }
+
     @Override
     protected void spawnDrops() {
         drops.clear();
 
-        // Spawn drops cleanly in place at the barrel's anchor coordinates
+        // Spawn drops cleanly in place at the barrel's anchor coordinates using EntityFactory
         float dropY = initialY + 0.25f;
-        Item bomb = ItemFactory.createItem(initialX + width * 0.12f, dropY, ItemType.BOMB);
+        Item bomb = EntityFactory.createItem(initialX + width * 0.12f, dropY, ItemType.BOMB);
         drops.add(bomb);
 
-        // Second drop: random between LIFE and POINT
-        ItemType second = (Math.random() < 0.5) ? ItemType.LIFE : ItemType.POINT;
-        Item secondItem = ItemFactory.createItem(initialX + width * 0.55f, dropY, second);
+        ItemType second = rollSecondaryDrop(bossStage, Math.random());
+        Item secondItem = EntityFactory.createItem(initialX + width * 0.55f, dropY, second);
         drops.add(secondItem);
 
         // Notify: barrel exploded (visual effect hook)

@@ -48,7 +48,11 @@ public class GameEventBus {
         SWING_EXECUTED,
         PLAYER_DASH_START,
         PLAYER_DASH_END,
+        PLAYER_SHIELD_BROKEN,
         GRAPPLE_LATCHED,
+        BOSS_SHOCKWAVE,
+        BOSS_PARRIED,
+        BOSS_DAZED,
         BOSS_TUNNEL_BREACH,
         BOSS_STAGE_CHANGED,
         BOSS_STAGE2_TELEGRAPH,
@@ -57,6 +61,13 @@ public class GameEventBus {
         BOSS_DEFEATED,
         BULLET_SPAWNED,
         BUBBLE_POPPED,
+        HOMING_ORB_POPPED,
+        BOSS_SHIELD_DEFLECT,
+        BOSS_SHIELD_SHATTERED,
+        SHIELD_PILLAR_HIT,
+        SHIELD_PILLAR_SHATTERED,
+        BOSS_BLINK_TELEGRAPH,
+        BOSS_BLINK,
         BULLET_HIT
     }
 

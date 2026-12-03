@@ -88,6 +88,19 @@ public class BulletManager {
     }
 
     /**
+     * Immediately removes all active pooled TRACKING bullets without triggering timeout/death bursts.
+     */
+    public void clearTrackingBullets() {
+        for (int i = activeBullets.size() - 1; i >= 0; i--) {
+            Bullet b = activeBullets.get(i);
+            if (b.getBulletType() == BulletType.TRACKING) {
+                activeBullets.remove(i);
+                recycleBullet(b);
+            }
+        }
+    }
+
+    /**
      * Immediately removes all active enemy bullets without triggering timeout/death bursts.
      */
     public void clearEnemyBullets() {

@@ -44,6 +44,7 @@ public class RockStalactite extends Stalactite {
 
         Item drop = ItemFactory.createItem(x, y, ItemType.LIFE);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.ROCK_SHATTERED, drop);
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.STALACTITE_LANDED, this);
         destroy();
     }
 
@@ -54,6 +55,7 @@ public class RockStalactite extends Stalactite {
 
         Item drop = ItemFactory.createItem(x, y, ItemType.BOMB);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.ROCK_SHATTERED, drop);
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.STALACTITE_LANDED, this);
         destroy();
     }
 

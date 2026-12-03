@@ -4,6 +4,7 @@ import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.core.ISolid;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.Interactables.RegeneratingStalactite;
+import com.Ruinfall.frontend.objects.Interactables.ShieldPillar;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.Player;
 import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
@@ -24,6 +25,7 @@ import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.Ruinfall.frontend.world.BoxRoom;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
@@ -34,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Fake Dragon (Eocaecilia) — 3-stage elongated, legged boss inheriting from {@link Boss}.
@@ -44,7 +47,18 @@ public class FakeDragon extends Boss {
     public enum Stage {
         STAGE_1_BURROW_RUSH,
         STAGE_2_SIDE_SWEEPS,
-        STAGE_3_BULLET_HELL_CORE
+        STAGE_3_BULLET_HELL_CORE;
+
+        /** 1-based stage number (1, 2 or 3). */
+        public int number() {
+            return ordinal() + 1;
+        }
+
+        public static Stage fromNumber(int stageNumber) {
+            Stage[] all = values();
+            int idx = Math.max(1, Math.min(all.length, stageNumber)) - 1;
+            return all[idx];
+        }
     }
 
     public enum DamageSource {
@@ -77,6 +91,19 @@ public class FakeDragon extends Boss {
     public static final int DEFAULT_SEGMENT_COUNT = 60;
     public static final float DEFAULT_SEGMENT_SPACING = 0.62f;
     public static final float STAGE_3_SURVIVAL_DURATION = 30.0f;
+
+    // HomingOrb turrets act as occasional pressure rather than constant spam
+    public static final int STAGE_2_MAX_ORBS = 1;
+    public static final float STAGE_2_ORB_SPAWN_INTERVAL = 11.0f;
+    public static final float STAGE_2_FIRST_ORB_DELAY = 6.0f;
+    public static final int STAGE_3_MAX_ORBS = 2;
+    public static final float STAGE_3_ORB_SPAWN_INTERVAL = 9.0f;
+    public static final float STAGE_3_FIRST_ORB_DELAY = 4.0f;
+
+    // Stage thresholds (fraction of max HP) shared by stage evaluation and checkpoint HP
+    private static final float STAGE_2_HP_RATIO = 0.66f;
+    private static final float STAGE_3_HP_RATIO = 0.33f;
+    private static final float PILLAR_BREAK_ACCEL_SECONDS = 2.0f;
 
     private final Rectangle mapBounds;
     private final List<DragonSegment> segments = new ArrayList<>();
@@ -111,22 +138,33 @@ public class FakeDragon extends Boss {
     private float slimeDropInterval = 0.48f;
     private float slimeDropTimer = 0f;
     private int nextSlimeSegmentIndex = 0;
-    private float orbSpawnTimer = 1.5f;
-    private final float orbSpawnInterval = 4.2f;
-    private final int maxActiveOrbs = 3;
+    private float orbSpawnTimer = STAGE_2_FIRST_ORB_DELAY;
+    private final float orbSpawnInterval = STAGE_2_ORB_SPAWN_INTERVAL;
+    private final int maxActiveOrbs = STAGE_2_MAX_ORBS;
     private float stage1TrailBurstTimer = 0f;
     private final float stage1TrailBurstInterval = 1.55f;
     private float tierSweepTimer = 0f;
     private final float tierSweepInterval = 2.15f;
     private int tierSweepIndex = 0;
 
-    // Stage 3 core column, 30s survival drain & 1 HP finisher lock
+    // Stage 3 core column, 30s survival drain, sparse orb pressure & 1 HP finisher lock
     private float stage3CycleDuration = 3.0f;
     private float stage3CycleTimer = 0f;
     private int stage3PatternIndex = 0;
     private float stage3HpAtEntry = 100f;
     private float stage3DrainAccumulator = 0f;
+    private float stage3OrbSpawnTimer = STAGE_3_FIRST_ORB_DELAY;
+    private final float stage3OrbSpawnInterval = STAGE_3_ORB_SPAWN_INTERVAL;
+    private final int stage3MaxActiveOrbs = STAGE_3_MAX_ORBS;
+    private int stage3OrbWaveCounter = 0;
     private boolean waitingForFinisher = false;
+
+    // Stage 3 destructible shield pillars & barrier field
+    private final List<ShieldPillar> shieldPillars = new ArrayList<>();
+    private Supplier<List<ShieldPillar>> shieldPillarSupplier;
+    private int lastActivePillarCount = 0;
+    private float shieldDeflectCooldown = 0f;
+    private float shieldFlashTimer = 0f;
 
     // Boss death dissolve sequence state
     private boolean dying = false;
@@ -348,6 +386,12 @@ public class FakeDragon extends Boss {
         if (hitFlashTimer > 0f) {
             hitFlashTimer = Math.max(0f, hitFlashTimer - dt);
         }
+        if (shieldDeflectCooldown > 0f) {
+            shieldDeflectCooldown = Math.max(0f, shieldDeflectCooldown - dt);
+        }
+        if (shieldFlashTimer > 0f) {
+            shieldFlashTimer = Math.max(0f, shieldFlashTimer - dt);
+        }
         for (DamageSource src : DamageSource.values()) {
             float rem = sourceCooldowns.getOrDefault(src, 0f);
             if (rem > 0f) {
@@ -527,8 +571,11 @@ public class FakeDragon extends Boss {
     }
 
     private void updateStage3Combat(float dt, BulletManager bulletManager) {
-        float centerX = mapBounds.x + mapBounds.width * 0.5f;
+        float centerX = stage3Movement.getColumnCenterX(mapBounds.x + mapBounds.width * 0.5f);
         alignVerticalColumn(centerX, getHeadCenterY());
+
+        // Pillar destruction accelerates the survival timer; last pillar shatters the barrier field
+        pollShieldPillars();
 
         // 30-second survival auto-drain clamped at 1 HP (finisher lock)
         if (hp > 1) {
@@ -541,8 +588,24 @@ public class FakeDragon extends Boss {
             }
         }
         if (hp <= 1) {
-            hp = 1;
-            waitingForFinisher = true;
+            enterStage3FinisherLock(bulletManager);
+        }
+
+        // Stage 3 Orb Escalation: periodically spawn flanking pairs/clusters while above 1 HP
+        if (!waitingForFinisher) {
+            for (int i = homingOrbs.size() - 1; i >= 0; i--) {
+                HomingOrb orb = homingOrbs.get(i);
+                orb.updateOrb(dt, lastPlayer, bulletManager);
+                if (!orb.isActive()) {
+                    homingOrbs.remove(i);
+                }
+            }
+
+            stage3OrbSpawnTimer -= dt;
+            if (stage3OrbSpawnTimer <= 0f) {
+                stage3OrbSpawnTimer = stage3OrbSpawnInterval;
+                spawnStage3OrbCluster();
+            }
         }
 
         if (!stage3Patterns.isEmpty() && bulletManager != null) {
@@ -569,6 +632,222 @@ public class FakeDragon extends Boss {
         }
     }
 
+    private void spawnStage3OrbCluster() {
+        int availableSlots = stage3MaxActiveOrbs - homingOrbs.size();
+        if (availableSlots <= 0) {
+            return;
+        }
+        // Occasional pressure: alternate between a single orb and a flanking pair (never above the cap)
+        int clusterSize = Math.min(availableSlots, (stage3OrbWaveCounter % 2 == 0) ? 1 : 2);
+        stage3OrbWaveCounter++;
+
+        float centerX = mapBounds.x + mapBounds.width * 0.5f;
+        float halfW = mapBounds.width * 0.5f;
+        float edgePadX = Math.min(5.0f, halfW * 0.22f);
+        float minOffset = Math.min(6.5f, halfW * 0.30f);
+        float maxOffset = Math.max(minOffset + 0.5f, Math.min(20.0f, halfW - edgePadX));
+
+        float minOrbY = mapBounds.y + Math.min(4.5f, mapBounds.height * 0.25f);
+        float maxOrbY = Math.max(minOrbY + 1.0f, mapBounds.y + Math.min(16.5f, mapBounds.height - 2.5f));
+        float baseClusterY = MathUtils.clamp(
+            targetY + MathUtils.random(-1.5f, 3.0f),
+            minOrbY,
+            maxOrbY
+        );
+
+        for (int i = 0; i < clusterSize; i++) {
+            float side = (clusterSize == 1)
+                ? (MathUtils.randomBoolean() ? 1f : -1f)
+                : (i == 0 ? -1f : 1f);
+            float offset = MathUtils.random(minOffset, maxOffset);
+            float oy = MathUtils.clamp(baseClusterY + MathUtils.random(-1.2f, 1.2f), minOrbY, maxOrbY);
+            float ox = MathUtils.clamp(
+                centerX + side * offset,
+                mapBounds.x + edgePadX,
+                mapBounds.x + mapBounds.width - edgePadX
+            );
+            HomingOrb orb = new HomingOrb(ox, oy, mapBounds);
+            orb.setFireTimer(0.85f + i * 0.35f);
+            homingOrbs.add(orb);
+        }
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Stage 3 shield pillars & barrier field
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Supplies the breakable pillar set (positioned by the arena builder) spawned at the start of Stage 3.
+     * When no supplier is set, evenly spaced floor pillars are generated inside the map bounds.
+     */
+    public void setShieldPillarSupplier(Supplier<List<ShieldPillar>> supplier) {
+        this.shieldPillarSupplier = supplier;
+    }
+
+    private void spawnShieldPillars() {
+        shieldPillars.clear();
+        List<ShieldPillar> created = shieldPillarSupplier != null ? shieldPillarSupplier.get() : null;
+        if (created == null || created.isEmpty()) {
+            created = buildDefaultShieldPillars();
+        }
+        shieldPillars.addAll(created);
+        lastActivePillarCount = getActiveShieldPillarCount();
+    }
+
+    private List<ShieldPillar> buildDefaultShieldPillars() {
+        List<ShieldPillar> list = new ArrayList<>();
+        float[] fractions = {0.12f, 0.34f, 0.66f, 0.88f};
+        float baseY = mapBounds.y + 1.6f;
+        for (float f : fractions) {
+            float px = mapBounds.x + mapBounds.width * f - ShieldPillar.DEFAULT_WIDTH * 0.5f;
+            list.add(new ShieldPillar(px, baseY));
+        }
+        return list;
+    }
+
+    /**
+     * Re-places the surviving pillars after the arena layout changes (keeps remaining pillar count).
+     */
+    public void rebuildShieldPillars() {
+        int keep = getActiveShieldPillarCount();
+        if (shieldPillars.isEmpty() || keep <= 0) {
+            return;
+        }
+        List<ShieldPillar> created = shieldPillarSupplier != null ? shieldPillarSupplier.get() : null;
+        if (created == null || created.isEmpty()) {
+            created = buildDefaultShieldPillars();
+        }
+        for (ShieldPillar old : shieldPillars) {
+            old.destroy();
+        }
+        shieldPillars.clear();
+        for (int i = 0; i < Math.min(keep, created.size()); i++) {
+            shieldPillars.add(created.get(i));
+        }
+        lastActivePillarCount = shieldPillars.size();
+    }
+
+    private void pollShieldPillars() {
+        int active = getActiveShieldPillarCount();
+        if (active < lastActivePillarCount) {
+            int broken = lastActivePillarCount - active;
+            lastActivePillarCount = active;
+            boolean barrierShattered = active == 0 && !shieldPillars.isEmpty();
+            if (barrierShattered) {
+                GameEventBus.getInstance().publish(
+                    GameEventBus.GameEvent.BOSS_SHIELD_SHATTERED,
+                    new EffectManager.PointPayload(
+                        coreColumnHitbox.x + coreColumnHitbox.width * 0.5f,
+                        coreColumnHitbox.y + coreColumnHitbox.height * 0.5f
+                    )
+                );
+            }
+            accelerateStage3Phase(PILLAR_BREAK_ACCEL_SECONDS * broken);
+        } else {
+            lastActivePillarCount = active;
+        }
+    }
+
+    public int getActiveShieldPillarCount() {
+        int count = 0;
+        for (ShieldPillar p : shieldPillars) {
+            if (p.isActive()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public List<ShieldPillar> getShieldPillars() {
+        return Collections.unmodifiableList(shieldPillars);
+    }
+
+    /**
+     * True while Stage 3 is running and at least one support pillar remains intact.
+     * The barrier field blocks all incoming player damage and the 1 HP melee finisher.
+     */
+    public boolean isShieldActive() {
+        return currentStage == Stage.STAGE_3_BULLET_HELL_CORE && !dying && getActiveShieldPillarCount() > 0;
+    }
+
+    public boolean isInvulnerable() {
+        return isShieldActive();
+    }
+
+    private void deflectShieldHit(float hitX, float hitY) {
+        shieldFlashTimer = 0.18f;
+        if (shieldDeflectCooldown <= 0f) {
+            shieldDeflectCooldown = 0.10f;
+            GameEventBus.getInstance().publish(
+                GameEventBus.GameEvent.BOSS_SHIELD_DEFLECT,
+                new EffectManager.PointPayload(hitX, hitY)
+            );
+        }
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Stage 3 blink rush callbacks (driven by DragonCoreColumnMovement)
+    // ------------------------------------------------------------------ //
+
+    public void onStage3BlinkTelegraph(float destX, float destY) {
+        GameEventBus.getInstance().publish(
+            GameEventBus.GameEvent.BOSS_BLINK_TELEGRAPH,
+            new EffectManager.PointPayload(destX, destY)
+        );
+    }
+
+    public void onStage3BlinkArrive(float fromX, float toX, float destY) {
+        float minX = mapBounds.x + 2.5f;
+        float maxX = Math.max(minX, mapBounds.x + mapBounds.width - 2.5f);
+        float safeX = MathUtils.clamp(toX, minX, maxX);
+        stage3Movement.setColumnCenterX(safeX);
+        alignVerticalColumn(safeX, mapBounds.y + mapBounds.height - 2.0f);
+
+        float fromY = coreColumnHitbox.y + coreColumnHitbox.height * 0.5f;
+        GameEventBus.getInstance().publish(
+            GameEventBus.GameEvent.BOSS_BLINK,
+            new EffectManager.BlinkPayload(fromX, fromY, false)
+        );
+        GameEventBus.getInstance().publish(
+            GameEventBus.GameEvent.BOSS_BLINK,
+            new EffectManager.BlinkPayload(safeX, destY, true)
+        );
+
+        BulletManager bm = lastBulletManager;
+        if (bm == null) {
+            return;
+        }
+        // Radial burst from the rift point + aimed 3-way volley toward the player
+        int ringCount = 12;
+        float ringOffset = MathUtils.random(0f, MathUtils.PI2);
+        float ringSpeed = 10.5f;
+        for (int i = 0; i < ringCount; i++) {
+            float a = ringOffset + (i * MathUtils.PI2 / ringCount);
+            com.Ruinfall.frontend.objects.bullets.Bullet b = bm.spawnEnemyBullet(
+                safeX, destY, MathUtils.cos(a) * ringSpeed, MathUtils.sin(a) * ringSpeed, 1
+            );
+            b.setBehavior(stage3Behavior != null ? stage3Behavior.copy() : new LinearBullet(mapBounds, 4.0f));
+        }
+        float aim = MathUtils.atan2(targetY - destY, targetX - safeX);
+        for (int i = -1; i <= 1; i++) {
+            float a = aim + i * 14f * MathUtils.degreesToRadians;
+            com.Ruinfall.frontend.objects.bullets.Bullet b = bm.spawnEnemyBullet(
+                safeX, destY, MathUtils.cos(a) * 13.5f, MathUtils.sin(a) * 13.5f, 1
+            );
+            b.setBehavior(stage3Behavior != null ? stage3Behavior.copy() : new LinearBullet(mapBounds, 4.0f));
+        }
+    }
+
+    public DragonCoreColumnMovement getStage3Movement() {
+        return stage3Movement;
+    }
+
+    private void enterStage3FinisherLock(BulletManager bulletManager) {
+        hp = 1;
+        waitingForFinisher = true;
+        cleanupOrbsAndTrackingBullets(bulletManager);
+    }
+
     /**
      * Breaking support rocks/barrels during Stage 3 accelerates both the pattern timer
      * and the 30-second survival drain (never dropping below 1 HP finisher lock).
@@ -580,8 +859,8 @@ public class FakeDragon extends Boss {
                 float drainPerSec = Math.max(1.0f, (stage3HpAtEntry - 1.0f) / STAGE_3_SURVIVAL_DURATION);
                 int bonusDrain = Math.max(1, Math.round(bonusSeconds * drainPerSec));
                 hp = Math.max(1, hp - bonusDrain);
-                if (hp == 1) {
-                    waitingForFinisher = true;
+                if (hp <= 1) {
+                    enterStage3FinisherLock(lastBulletManager);
                 }
             }
         }
@@ -758,15 +1037,7 @@ public class FakeDragon extends Boss {
     }
 
     public Stage evaluateStageTransition() {
-        float ratio = maxHP > 0 ? (hp / (float) maxHP) : 0f;
-        Stage targetStage;
-        if (ratio > 0.66f) {
-            targetStage = Stage.STAGE_1_BURROW_RUSH;
-        } else if (ratio > 0.33f) {
-            targetStage = Stage.STAGE_2_SIDE_SWEEPS;
-        } else {
-            targetStage = Stage.STAGE_3_BULLET_HELL_CORE;
-        }
+        Stage targetStage = stageForHp(hp);
 
         if (targetStage != currentStage) {
             onStageTransition(currentStage, targetStage);
@@ -775,42 +1046,148 @@ public class FakeDragon extends Boss {
         return currentStage;
     }
 
-    private void onStageTransition(Stage from, Stage to) {
-        cleanupHazards(lastBulletManager, lastPlayer);
-        telegraphing = false;
+    private Stage stageForHp(int hpValue) {
+        float ratio = maxHP > 0 ? (hpValue / (float) maxHP) : 0f;
+        if (ratio > STAGE_2_HP_RATIO) {
+            return Stage.STAGE_1_BURROW_RUSH;
+        } else if (ratio > STAGE_3_HP_RATIO) {
+            return Stage.STAGE_2_SIDE_SWEEPS;
+        }
+        return Stage.STAGE_3_BULLET_HELL_CORE;
+    }
 
+    /**
+     * Highest HP value that still maps to the given stage, i.e. the HP at the start of that stage.
+     */
+    public int checkpointHpForStage(Stage stage) {
+        if (stage == null || stage == Stage.STAGE_1_BURROW_RUSH) {
+            return maxHP;
+        }
+        float ratio = stage == Stage.STAGE_2_SIDE_SWEEPS ? STAGE_2_HP_RATIO : STAGE_3_HP_RATIO;
+        int candidate = Math.min(maxHP, (int) Math.floor(maxHP * ratio) + 1);
+        while (candidate > 1 && stageForHp(candidate) != stage) {
+            candidate--;
+        }
+        return Math.max(1, candidate);
+    }
+
+    /**
+     * Restarts the fight directly at the start of the given stage (1, 2 or 3) with that stage's starting
+     * HP threshold, movement pattern, fresh hazards and (Stage 3) fresh shield pillars.
+     * Used by the boss-arena checkpoint system so a retry never regresses to Stage 1.
+     */
+    public void startAtStage(int stageNumber) {
+        Stage target = Stage.fromNumber(stageNumber);
+
+        cleanupHazards(lastBulletManager, lastPlayer);
+        for (ShieldPillar pillar : shieldPillars) {
+            pillar.destroy();
+        }
+        shieldPillars.clear();
+        lastActivePillarCount = 0;
+
+        dying = false;
+        deathSequenceComplete = false;
+        deathSequenceTimer = 0f;
+        dissolvedSegmentCount = 0;
+        waitingForFinisher = false;
+        hitFlashTimer = 0f;
+        shieldFlashTimer = 0f;
+        shieldDeflectCooldown = 0f;
+        telegraphing = false;
+        slimeDropTimer = 0f;
+        stage1TrailBurstTimer = 0f;
+        tierSweepTimer = 0f;
+        for (DamageSource src : DamageSource.values()) {
+            sourceCooldowns.put(src, 0f);
+        }
+        for (DragonSegment seg : segments) {
+            seg.setActive(true);
+        }
+        this.active = true;
+
+        this.hp = checkpointHpForStage(target);
+        resetStagePatterns();
+        currentStage = target;
+        beginStage(target, false);
+    }
+
+    private void resetStagePatterns() {
         if (stage1Pattern != null) stage1Pattern.reset();
         if (stage2Pattern != null) stage2Pattern.reset();
         for (IShootingPattern p : stage3Patterns) {
             p.reset();
         }
+    }
 
+    private void onStageTransition(Stage from, Stage to) {
+        cleanupHazards(lastBulletManager, lastPlayer);
+        telegraphing = false;
+        resetStagePatterns();
+        beginStage(to, true);
+    }
+
+    private void beginStage(Stage to, boolean announce) {
         if (to == Stage.STAGE_2_SIDE_SWEEPS) {
             stage2Movement.reset();
             setMovementPattern(stage2Movement);
             slimeDropTimer = 0f;
-            orbSpawnTimer = 1.2f;
+            orbSpawnTimer = STAGE_2_FIRST_ORB_DELAY - 1.0f;
             useSegmentedHitboxes = true;
-            GameEventBus.getInstance().publish(
-                GameEventBus.GameEvent.BOSS_STAGE_CHANGED,
-                new EffectManager.StageChangePayload(getHeadCenterX(), getHeadCenterY(), 2)
-            );
+            if (announce) {
+                GameEventBus.getInstance().publish(
+                    GameEventBus.GameEvent.BOSS_STAGE_CHANGED,
+                    new EffectManager.StageChangePayload(getHeadCenterX(), getHeadCenterY(), 2)
+                );
+            }
         } else if (to == Stage.STAGE_3_BULLET_HELL_CORE) {
             stage3Movement.reset();
             setMovementPattern(stage3Movement);
             stage3CycleTimer = 0f;
             stage3PatternIndex = 0;
+            stage3OrbSpawnTimer = STAGE_3_FIRST_ORB_DELAY;
+            stage3OrbWaveCounter = 0;
             stage3HpAtEntry = Math.max(1f, hp);
             stage3DrainAccumulator = 0f;
-            waitingForFinisher = (hp <= 1);
+            waitingForFinisher = false;
             useSegmentedHitboxes = false;
-            GameEventBus.getInstance().publish(
-                GameEventBus.GameEvent.BOSS_STAGE_CHANGED,
-                new EffectManager.StageChangePayload(getHeadCenterX(), getHeadCenterY(), 3)
-            );
+            for (DragonSegment seg : segments) {
+                seg.setActive(true);
+            }
+            float centerX = mapBounds.x + mapBounds.width * 0.5f;
+            float topAirY = mapBounds.y + mapBounds.height - 2.0f;
+            stage3Movement.snapAlignedAt(centerX);
+            alignVerticalColumn(centerX, topAirY);
+            spawnShieldPillars();
+            if (hp <= 1) {
+                enterStage3FinisherLock(lastBulletManager);
+            }
+            if (announce) {
+                GameEventBus.getInstance().publish(
+                    GameEventBus.GameEvent.BOSS_STAGE_CHANGED,
+                    new EffectManager.StageChangePayload(getHeadCenterX(), getHeadCenterY(), 3)
+                );
+            }
         } else {
             stage1Movement.rerollSurge();
             setMovementPattern(stage1Movement);
+            useSegmentedHitboxes = true;
+        }
+    }
+
+    public void cleanupOrbsAndTrackingBullets(BulletManager bulletManager) {
+        for (HomingOrb orb : homingOrbs) {
+            if (orb.isActive()) {
+                orb.despawnWithPop(false);
+            } else {
+                orb.destroy();
+            }
+        }
+        homingOrbs.clear();
+
+        BulletManager bm = bulletManager != null ? bulletManager : lastBulletManager;
+        if (bm != null) {
+            bm.clearTrackingBullets();
         }
     }
 
@@ -820,13 +1197,11 @@ public class FakeDragon extends Boss {
         }
         slimeHazards.clear();
 
-        for (HomingOrb orb : homingOrbs) {
-            orb.destroy();
-        }
-        homingOrbs.clear();
+        cleanupOrbsAndTrackingBullets(bulletManager);
 
-        if (bulletManager != null) {
-            bulletManager.clearEnemyBullets();
+        BulletManager bm = bulletManager != null ? bulletManager : lastBulletManager;
+        if (bm != null) {
+            bm.clearEnemyBullets();
         }
         if (player != null) {
             SlimeHazard.clearFrom(player);
@@ -846,6 +1221,12 @@ public class FakeDragon extends Boss {
         float dirY
     ) {
         if (!active || !isAlive() || dying || damage <= 0) {
+            return false;
+        }
+        // Stage 3 barrier field: every incoming hit (swing, bomb, stalactite, bullet) is deflected
+        // and the 1 HP melee finisher is blocked until all support pillars are destroyed.
+        if (isShieldActive()) {
+            deflectShieldHit(hitX, hitY);
             return false;
         }
         DamageSource effectiveSource = source != null ? source : DamageSource.GENERIC;
@@ -877,8 +1258,7 @@ public class FakeDragon extends Boss {
             if (clampedDamage > 0) {
                 super.takeDamage(clampedDamage);
             }
-            hp = 1;
-            waitingForFinisher = true;
+            enterStage3FinisherLock(lastBulletManager);
             return false;
         }
 
@@ -894,8 +1274,7 @@ public class FakeDragon extends Boss {
         if (!defeated && isAlive()) {
             evaluateStageTransition();
             if (currentStage == Stage.STAGE_3_BULLET_HELL_CORE && hp <= 1) {
-                hp = 1;
-                waitingForFinisher = true;
+                enterStage3FinisherLock(lastBulletManager);
             }
         }
         return defeated;
@@ -923,6 +1302,9 @@ public class FakeDragon extends Boss {
     public void destroy() {
         super.destroy();
         cleanupHazards(lastBulletManager, lastPlayer);
+        for (ShieldPillar pillar : shieldPillars) {
+            pillar.destroy();
+        }
         for (DragonSegment seg : segments) {
             seg.destroy();
         }
@@ -958,8 +1340,24 @@ public class FakeDragon extends Boss {
         return boxes;
     }
 
+    @Override
+    public void onCollision(Collidable other) {
+        if (!active || dying || !isAlive()) {
+            return;
+        }
+        if (other instanceof Player player) {
+            if (player instanceof PlayerController pc && pc.isInvulnerable()) {
+                return;
+            }
+            player.takeDamage(1);
+        }
+    }
+
     public void onSegmentCollision(DragonSegment segment, Player player) {
-        if (player != null && active) {
+        if (player != null && active && !dying && isAlive()) {
+            if (player instanceof PlayerController pc && pc.isInvulnerable()) {
+                return;
+            }
             player.takeDamage(1);
         }
     }
@@ -980,6 +1378,10 @@ public class FakeDragon extends Boss {
 
         for (HomingOrb orb : homingOrbs) {
             orb.render(batch, blockTexture);
+        }
+
+        if (currentStage == Stage.STAGE_3_BULLET_HELL_CORE && stage3Movement.isTelegraphing()) {
+            renderBlinkRift(batch, blockTexture);
         }
 
         float effectiveFlash = dying ? 1.0f : hitFlashTimer;
@@ -1016,7 +1418,171 @@ public class FakeDragon extends Boss {
         float eyeY = getHeadCenterY() + sin * (height * 0.24f);
         batch.setColor(hitFlashTimer > 0f ? Color.WHITE : (telegraphing ? Color.YELLOW : new Color(1.0f, 0.88f, 0.35f, 1f)));
         batch.draw(blockTexture, eyeX - 0.14f, eyeY - 0.14f, 0.28f, 0.28f);
+
+        if (isShieldActive()) {
+            renderShieldField(batch, blockTexture);
+        }
         batch.setColor(prev);
+    }
+
+    /**
+     * Computes tight world-space bounds over the active head and active body segments.
+     * Returns {@code null} if no visible body exists or if dimensions collapse below 0.25u.
+     */
+    public Rectangle computeVisibleBodyBounds() {
+        if (!active || width < 0.25f || height < 0.25f) {
+            return null;
+        }
+        float minX = x;
+        float minY = y;
+        float maxX = x + width;
+        float maxY = y + height;
+        for (DragonSegment seg : segments) {
+            if (!seg.isActive()) continue;
+            minX = Math.min(minX, seg.getX());
+            minY = Math.min(minY, seg.getY());
+            maxX = Math.max(maxX, seg.getX() + seg.getWidth());
+            maxY = Math.max(maxY, seg.getY() + seg.getHeight());
+        }
+        float bw = maxX - minX;
+        float bh = maxY - minY;
+        if (bw < 0.25f || bh < 0.25f) {
+            return null;
+        }
+        return new Rectangle(minX, minY, bw, bh);
+    }
+
+    /**
+     * Translucent glowing barrier anchored strictly to FakeDragon's active visible body bounds;
+     * weakens as pillars fall and flares when a hit is deflected. Skipped if body bounds are
+     * missing, collapsed, or outside arena bounds so the shield can never render squished flat.
+     */
+    private void renderShieldField(SpriteBatch batch, Texture tex) {
+        Rectangle body = computeVisibleBodyBounds();
+        if (body == null || body.width < 0.25f || body.height < 0.25f || !body.overlaps(mapBounds)) {
+            return;
+        }
+
+        int total = Math.max(1, shieldPillars.size());
+        int activePillars = getActiveShieldPillarCount();
+        float strength = activePillars / (float) total;
+        float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 5.0f);
+        float flash = shieldFlashTimer > 0f ? (shieldFlashTimer / 0.18f) : 0f;
+
+        float pad = 0.55f + 0.12f * pulse;
+        float fx = body.x - pad;
+        float fy = body.y - pad;
+        float fw = body.width + pad * 2f;
+        float fh = body.height + pad * 2f;
+        float baseAlpha = (0.12f + 0.10f * pulse) * (0.40f + 0.60f * strength) + 0.30f * flash;
+
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+
+        // Energy tethers (pillar -> barrier center)
+        float cx = body.x + body.width * 0.5f;
+        for (ShieldPillar p : shieldPillars) {
+            if (!p.isActive()) continue;
+            float px = p.getCenterX();
+            float py = p.getY() + p.getHeight();
+            float ty = MathUtils.clamp(py + 1.0f, body.y, body.y + body.height);
+            batch.setColor(0.55f, 0.90f, 1.0f, 0.16f + 0.14f * pulse + 0.25f * flash);
+            drawBeam(batch, tex, px, py, cx, ty, 0.07f);
+        }
+
+        // Field body + bright edge rails
+        batch.setColor(0.45f, 0.82f, 1.0f, baseAlpha);
+        batch.draw(tex, fx, fy, fw, fh);
+        batch.setColor(0.78f, 0.95f, 1.0f, Math.min(0.9f, baseAlpha * 2.4f));
+        batch.draw(tex, fx, fy, 0.10f, fh);
+        batch.draw(tex, fx + fw - 0.10f, fy, 0.10f, fh);
+
+        // Scrolling energy bands
+        int bands = 7;
+        float bandSpacing = fh / bands;
+        float scroll = (stateTime * 3.5f) % bandSpacing;
+        batch.setColor(0.70f, 0.94f, 1.0f, (0.10f + 0.14f * strength) + 0.2f * flash);
+        for (int i = 0; i < bands; i++) {
+            float by = fy + i * bandSpacing + scroll;
+            if (by < fy + fh - 0.1f) {
+                batch.draw(tex, fx, by, fw, 0.08f);
+            }
+        }
+
+        // Flicker cracks when only a few pillars remain
+        if (strength < 0.67f) {
+            batch.setColor(1.0f, 1.0f, 1.0f, 0.25f + 0.25f * pulse);
+            float crackY = fy + ((stateTime * 7.0f) % 1f) * fh;
+            batch.draw(tex, fx, crackY, fw, 0.05f);
+        }
+
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    /**
+     * Spatial-rift telegraph: vertical rift beam where the column will land plus contracting
+     * brackets and a pulsing core near the player's coordinates.
+     */
+    private void renderBlinkRift(SpriteBatch batch, Texture tex) {
+        float progress = stage3Movement.getTelegraphProgress();
+        float rx = stage3Movement.getDestX();
+        float ry = stage3Movement.getDestY();
+        float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 30f);
+
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+
+        // Landing beam across the arena height
+        float beamW = coreColumnHitbox.width * (0.55f + 0.45f * progress);
+        batch.setColor(0.90f, 0.35f, 1.0f, 0.08f + 0.20f * progress);
+        batch.draw(tex, rx - beamW * 0.5f, mapBounds.y, beamW, mapBounds.height);
+
+        // Contracting corner brackets
+        float radius = MathUtils.lerp(2.4f, 0.95f, progress);
+        float bracket = 0.55f;
+        batch.setColor(1.0f, 0.62f + 0.3f * pulse, 1.0f, 0.55f + 0.4f * progress);
+        batch.draw(tex, rx - radius, ry + radius - 0.10f, bracket, 0.10f);
+        batch.draw(tex, rx - radius, ry + radius - bracket, 0.10f, bracket);
+        batch.draw(tex, rx + radius - bracket, ry + radius - 0.10f, bracket, 0.10f);
+        batch.draw(tex, rx + radius - 0.10f, ry + radius - bracket, 0.10f, bracket);
+        batch.draw(tex, rx - radius, ry - radius, bracket, 0.10f);
+        batch.draw(tex, rx - radius, ry - radius, 0.10f, bracket);
+        batch.draw(tex, rx + radius - bracket, ry - radius, bracket, 0.10f);
+        batch.draw(tex, rx + radius - 0.10f, ry - radius, 0.10f, bracket);
+
+        // Rift core (rotated diamond)
+        float core = 0.45f + 0.45f * progress;
+        batch.setColor(1.0f, 0.88f, 1.0f, 0.65f + 0.30f * pulse);
+        batch.draw(
+            tex,
+            rx - core * 0.5f, ry - core * 0.5f,
+            core * 0.5f, core * 0.5f,
+            core, core,
+            1f, 1f,
+            45f + stateTime * 240f,
+            0, 0,
+            tex.getWidth(), tex.getHeight(),
+            false, false
+        );
+
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    private static void drawBeam(SpriteBatch batch, Texture tex, float x1, float y1, float x2, float y2, float thickness) {
+        float dx = x2 - x1;
+        float dy = y2 - y1;
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len < 0.01f) return;
+        float angle = MathUtils.atan2(dy, dx) * MathUtils.radiansToDegrees;
+        batch.draw(
+            tex,
+            x1, y1 - thickness * 0.5f,
+            0f, thickness * 0.5f,
+            len, thickness,
+            1f, 1f,
+            angle,
+            0, 0,
+            tex.getWidth(), tex.getHeight(),
+            false, false
+        );
     }
 
     @Override

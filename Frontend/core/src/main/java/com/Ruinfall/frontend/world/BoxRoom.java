@@ -4,6 +4,7 @@ import com.Ruinfall.frontend.objects.Interactables.Barrels;
 import com.Ruinfall.frontend.objects.Interactables.CrystalStalactite;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
+import com.Ruinfall.frontend.objects.Interactables.ShieldPillar;
 import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.badlogic.gdx.graphics.Color;
@@ -281,35 +282,66 @@ public class BoxRoom {
     }
 
     /**
-     * Clean, well-spaced high GrapplePoint network across pit crossings, mid-upper air lanes,
-     * and upper cavern ridges with generous latch radii for the expanded cavern.
+     * Trimmed, deliberate GrapplePoint layout (4 essential anchors total):
+     * - 2 pit-crossing anchors centered over the wide sunken spike pits
+     * - 2 widely separated upper-tier flank anchors
+     * Eliminates overlapping mid-lane and ceiling chains so traversal relies on platforming,
+     * wall-jumps, air-dashes, and boss pogos rather than endless grapple chaining.
      */
     public List<GrapplePoint> createGrappleNetwork() {
         List<GrapplePoint> anchors = new ArrayList<>();
         float nodeSize = 0.65f;
         float half = nodeSize * 0.5f;
 
-        // 1. Pit-crossing anchors centered above the 2 sunken spike pits (generous 9.4u latch radius)
+        // 1. Essential pit-crossing anchors centered above the 2 wide sunken spike pits
         for (Rectangle pit : spikePitRects) {
             float px = pit.x + pit.width * 0.5f;
             float py = findOpenAirY(px, 6.2f, nodeSize, 4.8f, 7.6f);
-            anchors.add(new GrapplePoint(px - half, py - half, nodeSize, nodeSize, 9.4f));
+            anchors.add(new GrapplePoint(px - half, py - half, nodeSize, nodeSize, 9.2f));
         }
 
-        // 2. Mid-upper air lane anchors for chaining upward & across
-        float[] midXs = {-26.0f, 0.0f, 26.0f};
-        for (float mx : midXs) {
-            float my = findOpenAirY(mx, 10.8f, nodeSize, 9.2f, 12.2f);
-            anchors.add(new GrapplePoint(mx - half, my - half, nodeSize, nodeSize, 9.8f));
-        }
-
-        // 3. Upper cavern ceiling ridge anchors
-        float[] highXs = {-32.0f, -16.0f, 0.0f, 16.0f, 32.0f};
-        for (float hx : highXs) {
-            anchors.add(new GrapplePoint(hx - half, 19.5f - half, nodeSize, nodeSize, 10.5f));
+        // 2. Essential upper-tier flank anchors (widely separated; no central ceiling chain)
+        float[] upperFlankXs = {-26.0f, 26.0f};
+        for (float hx : upperFlankXs) {
+            float hy = findOpenAirY(hx, 17.2f, nodeSize, 16.0f, 18.5f);
+            anchors.add(new GrapplePoint(hx - half, hy - half, nodeSize, nodeSize, 9.4f));
         }
 
         return anchors;
+    }
+
+    /**
+     * Places 4 breakable crystal shield pillars for Stage 3: one on each outer floor plateau
+     * and two on elevated platforms (one mid-tier, one upper-tier on opposite sides) so breaking
+     * them forces the player across the whole arena while the dragon blinks around.
+     */
+    public List<ShieldPillar> createShieldPillars() {
+        List<ShieldPillar> pillars = new ArrayList<>();
+        float pw = ShieldPillar.DEFAULT_WIDTH;
+
+        // 2 outer floor pillars (clear of the center spawn plateau, pits, and flanking climb pillars)
+        if (!floorPlateaus.isEmpty()) {
+            Rectangle left = floorPlateaus.get(0).getBounds();
+            pillars.add(new ShieldPillar(left.x + 5.0f, left.y + left.height));
+            Rectangle right = floorPlateaus.get(floorPlateaus.size() - 1).getBounds();
+            pillars.add(new ShieldPillar(right.x + right.width - 5.0f - pw, right.y + right.height));
+        }
+
+        // 2 elevated pillars on opposite-side outer platforms of the mid and upper tiers
+        if (platforms.size() >= 6) {
+            boolean flip = (layoutSeed & 1L) == 0L;
+            Rectangle mid = platforms.get(flip ? 0 : 2).getBounds();
+            Rectangle upper = platforms.get(flip ? 5 : 3).getBounds();
+            pillars.add(new ShieldPillar(
+                flip ? mid.x + 0.5f : mid.x + mid.width - 0.5f - pw,
+                mid.y + mid.height
+            ));
+            pillars.add(new ShieldPillar(
+                flip ? upper.x + upper.width - 0.5f - pw : upper.x + 0.5f,
+                upper.y + upper.height
+            ));
+        }
+        return pillars;
     }
 
     /**
@@ -326,14 +358,14 @@ public class BoxRoom {
             Rectangle pb = plateau.getBounds();
             if (pb.x <= 0f && pb.x + pb.width >= 0f) continue;
             float bx = randomRange(rng, pb.x + 3.0f, pb.x + pb.width - barrelW - 3.0f);
-            barrels.add(new Barrels(bx, pb.y + pb.height));
+            barrels.add(new Barrels(bx, pb.y + pb.height, true));
         }
 
         // 1 barrel on a mid-tier platform
         if (!platforms.isEmpty()) {
             Rectangle pb = platforms.get(0).getBounds();
             float bx = pb.x + pb.width * 0.5f - barrelW * 0.5f;
-            barrels.add(new Barrels(bx, pb.y + pb.height));
+            barrels.add(new Barrels(bx, pb.y + pb.height, true));
         }
 
         return barrels;

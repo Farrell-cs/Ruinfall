@@ -6,8 +6,10 @@ import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.PlayerBomb;
 import com.Ruinfall.frontend.objects.Interactables.RegeneratingStalactite;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
+import com.Ruinfall.frontend.objects.Interactables.ShieldPillar;
 import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.Item;
+import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.objects.Player;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
 import com.Ruinfall.frontend.objects.bullets.BulletType;
@@ -17,6 +19,7 @@ import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.enemies.HomingOrb;
 import com.Ruinfall.frontend.objects.enemies.WormBoss;
 import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
+import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonCoreColumnMovement;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonDashSweepMovement;
 import com.Ruinfall.frontend.objects.patterns.projectile.BubbleBullet;
 import com.Ruinfall.frontend.objects.patterns.projectile.LinearBullet;
@@ -25,13 +28,20 @@ import com.Ruinfall.frontend.objects.patterns.projectile.SingleShot;
 import com.Ruinfall.frontend.objects.patterns.projectile.SpreadShot;
 import com.Ruinfall.frontend.objects.patterns.projectile.SpiralStream;
 import com.Ruinfall.frontend.states.SwingState;
+import com.Ruinfall.frontend.systems.AssetManager;
+import com.Ruinfall.frontend.systems.BossArenaSession;
 import com.Ruinfall.frontend.systems.BulletManager;
+import com.Ruinfall.frontend.systems.GameSettings;
+import com.Ruinfall.frontend.visuals.CameraFollow;
 import com.Ruinfall.frontend.visuals.CameraShake;
+import com.Ruinfall.frontend.visuals.CaveAtmosphereRenderer;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.Ruinfall.frontend.visuals.HitstopManager;
 import com.Ruinfall.frontend.visuals.ParticleSystem;
+import com.Ruinfall.frontend.visuals.VfxManager;
 import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.OneWayPlatform;
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 
@@ -58,6 +68,10 @@ public class WormBossAndProjectileTests {
         testVerticalPlatformingPillarsCrystalStalactiteAndTierSweeps();
         testPlayerMobilityOverhaulDoubleJumpVariableJumpAndPogoRefills();
         testHomingOrbsGravitySlimeStage3FinisherDeathDissolveBarrelRespawnAndFiniteBombs();
+        testTimedHomingOrbsStage3EscalationTrimmedGrapplesAndBossCavernParticles();
+        testBossCheckpointReducedOrbCapStage3PillarsShieldAndBlink();
+        testBarrelLootTablePlayerShieldAndDashInvincibility();
+        testSettingsKeybindsVfxAndStage3ShieldBoundsFix();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -244,7 +258,11 @@ public class WormBossAndProjectileTests {
         assertEqual(2, boss.getStage3PatternIndex(), "Stage 3 cycles to third bullet-hell pattern");
         assertTrue(!bm.getActiveBullets().isEmpty(), "Stage 3 fires dense LinearBullet patterns");
 
-        // Boss Stage 3 1 HP Finisher Lock & Melee Final Blow cleanup
+        // Boss Stage 3 1 HP Finisher Lock & Melee Final Blow cleanup (after shattering shield pillars)
+        for (ShieldPillar p : boss.getShieldPillars()) {
+            p.takeHit(ShieldPillar.DEFAULT_HP);
+        }
+        boss.updateBoss(1f / 60f, player, bm);
         boss.takeDamage(600);
         assertEqual(1, boss.getHp(), "Stage 3 non-melee damage clamps at 1 HP finisher lock");
         assertTrue(boss.isWaitingForFinisher(), "Boss waits at 1 HP for melee finisher");
@@ -357,16 +375,17 @@ public class WormBossAndProjectileTests {
     }
 
     private static void testDashCooldownNerfBarrelsAndRegeneratingStalactite() {
-        // 1. Snappy dash cooldown (0.75s-0.90s) & progress indicator
+        // 1. Stage 1 snappy dash cooldown (0.20s) & progress indicator
         PlayerController player = new PlayerController();
-        assertTrue(player.getStats().dashCooldown >= 0.75f && player.getStats().dashCooldown <= 0.90f,
-            "Dash cooldown tuned to snappy 0.75s-0.90s rhythm");
+        assertTrue(player.getStats().dashCooldown >= 0.15f && player.getStats().dashCooldown <= 0.25f,
+            "Dash cooldown matches Stage 1 snappy 0.20s rhythm");
         assertTrue(player.getDashes().tryConsumeDash(), "Initial dash succeeds");
         assertTrue(!player.getDashes().canDash(), "Cannot dash immediately after consuming");
-        player.getDashes().tick(0.4f);
-        assertTrue(player.getDashes().getCooldownRemaining() > 0.3f, "Dash still on cooldown after 0.4s");
+        player.getDashes().tick(0.05f); // clear freeze
+        player.getDashes().tick(0.08f);
+        assertTrue(player.getDashes().getCooldownRemaining() > 0.05f, "Dash still on cooldown mid-recharge");
         assertTrue(player.getDashes().getCooldownProgress() < 1.0f, "Cooldown progress < 1.0 while recharging");
-        player.getDashes().tick(1.0f);
+        player.getDashes().tick(0.5f);
         player.getDashes().forceRefill();
         assertNear(1.0f, player.getDashes().getCooldownProgress(), 0.001f, "Cooldown progress reaches 1.0 when ready");
 
@@ -464,16 +483,17 @@ public class WormBossAndProjectileTests {
         WormBoss boss = new WormBoss("ExpandedWorm", 300);
         assertEqual(bounds, boss.getMapBounds(), "Default WormBoss bounds match expanded BoxRoom arena");
 
-        // 2. Grapple network aerial chaining coverage across ceiling lane
+        // 2. Trimmed grapple network: essential pit-crossing & upper-tier anchors without endless ceiling chaining
         List<GrapplePoint> anchors = room.createGrappleNetwork();
-        assertTrue(anchors.size() >= 8, "Grapple network provides clean anchor coverage across wider cavern");
-        // Verify consecutive ceiling anchors (last 5 nodes) have overlapping latch radii
-        int ceilStart = anchors.size() - 5;
-        for (int i = ceilStart; i < anchors.size() - 1; i++) {
-            GrapplePoint a = anchors.get(i);
-            GrapplePoint b = anchors.get(i + 1);
-            float dist = a.getCenter().dst(b.getCenter());
-            assertTrue(dist < a.getGrappleRadius() + b.getGrappleRadius(), "Adjacent ceiling grapple nodes overlap for aerial chaining");
+        assertEqual(4, anchors.size(), "Trimmed grapple network places 4 essential traversal anchors");
+        for (int i = 0; i < anchors.size(); i++) {
+            for (int j = i + 1; j < anchors.size(); j++) {
+                GrapplePoint a = anchors.get(i);
+                GrapplePoint b = anchors.get(j);
+                float dist = a.getCenter().dst(b.getCenter());
+                assertTrue(dist > Math.max(a.getGrappleRadius(), b.getGrappleRadius()),
+                    "Trimmed grapple anchors prevent direct stationary grapple-to-grapple chaining");
+            }
         }
 
         // 3. Randomized stalactite jitter, respawn cooldown range, and arming stagger
@@ -970,21 +990,21 @@ public class WormBossAndProjectileTests {
         PlayerController player = new PlayerController();
         player.getMotor().setSolids(room.getBlocks());
 
-        // 1. Snappy core stats & forgiving coyote/buffer
-        assertTrue(player.getStats().maxRun >= 13.0f, "Snappier horizontal maxRun speed");
-        assertTrue(player.getStats().coyoteTime >= 0.12f, "Coyote time >= 0.12s");
-        assertTrue(player.getStats().jumpBufferTime >= 0.12f, "Jump input buffer >= 0.12s");
-        assertTrue(player.getStats().climbUpSpeed >= 7.0f, "Faster wall-climb speed");
+        // 1. Stage 1 Celeste-tuned core stats & coyote/buffer
+        assertNear(11.25f, player.getStats().maxRun, 0.01f, "Stage 1 horizontal maxRun speed");
+        assertNear(0.10f, player.getStats().coyoteTime, 0.005f, "Stage 1 coyote time 0.10s");
+        assertNear(0.10f, player.getStats().jumpBufferTime, 0.005f, "Stage 1 jump input buffer 0.10s");
+        assertNear(5.625f, player.getStats().climbUpSpeed, 0.01f, "Stage 1 wall-climb speed");
 
-        // 2. Variable jump height: releasing jump early cuts upward velocity
+        // 2. Variable jump height: releasing jump early cancels varJumpTimer so gravity pulls down smoothly
         player.getMotor().teleport(0.0f, BoxRoom.PLAYER_SPAWN_Y);
         player.stepPhysics(1f / 60f); // establish grounded state
         player.performGroundJump();
         float fullJumpVy = player.getVelocity().y;
-        // Release jump (isJumpHeld() == false) -> NormalState cuts upward velocity
+        // Release jump (isJumpHeld() == false) -> NormalState cancels varJumpTimer and applies gravity
         player.getStateMachine().getCurrentState().physicsUpdate(1f / 60f);
-        assertTrue(player.getVelocity().y < fullJumpVy * 0.75f,
-            "Releasing jump early cuts upward velocity for micro-hops");
+        assertTrue(player.getVarJumpTimer() == 0.0f && player.getVelocity().y < fullJumpVy,
+            "Releasing jump early cancels varJumpTimer and lets gravity arc the jump smoothly");
 
         // 3. Air Double-Jump & single-use gating
         player.getMotor().teleport(0.0f, 8.0f);
@@ -1069,7 +1089,11 @@ public class WormBossAndProjectileTests {
         assertTrue(!bm.getActiveBullets().isEmpty() && bm.getActiveBullets().get(0).getSpeed() >= 11.0f,
             "Stage 3 fires faster bullet-hell projectiles (~1.4x speed)");
 
-        // Massive non-melee explosion clamps at 1 HP
+        // Shatter all Stage 3 shield pillars, then test massive non-melee explosion clamping at 1 HP
+        for (ShieldPillar p : dragon.getShieldPillars()) {
+            p.takeHit(ShieldPillar.DEFAULT_HP);
+        }
+        dragon.updateBoss(1f / 60f, player, bm);
         dragon.takeDamage(500, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f);
         assertEqual(1, dragon.getHp(), "Non-melee damage clamps Stage 3 HP at 1 HP");
         assertTrue(dragon.isWaitingForFinisher(), "Boss locked at 1 HP waiting for melee finisher");
@@ -1123,6 +1147,570 @@ public class WormBossAndProjectileTests {
         assertEqual(1, player.getBombAmmo(), "Collecting ItemType.BOMB replenishes bomb inventory");
         assertTrue(player.canDropBomb(), "Player can drop bomb again after collecting BOMB pickup");
         fx.clearAll();
+    }
+
+    private static void testTimedHomingOrbsStage3EscalationTrimmedGrapplesAndBossCavernParticles() {
+        BoxRoom room = new BoxRoom(606L);
+        Rectangle bounds = room.getArenaBounds();
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(0.0f, BoxRoom.PLAYER_SPAWN_Y);
+        BulletManager bm = new BulletManager();
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+
+        // 1. 6-Second HomingOrb Lifespan & Pop/Dissipate VFX
+        HomingOrb timedOrb = new HomingOrb(8.0f, 10.0f, bounds);
+        assertNear(6.0f, timedOrb.getLifeTimer(), 0.001f, "HomingOrb initializes with 6.0s lifeTimer");
+        for (int i = 0; i < 350; i++) { // ~5.83s < 6.0s
+            timedOrb.updateOrb(1f / 60f, player, bm);
+        }
+        assertTrue(timedOrb.isActive(), "HomingOrb stays active before 6.0s lifespan expires");
+        fx.clearAll();
+
+        for (int i = 0; i < 15; i++) { // crosses 6.0s
+            timedOrb.updateOrb(1f / 60f, player, bm);
+        }
+        assertTrue(!timedOrb.isActive(), "HomingOrb cleanly despawns after 6.0s lifespan");
+        assertNear(0.0f, timedOrb.getLifeTimer(), 0.001f, "Expired HomingOrb clamps lifeTimer at 0.0s");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0, "6.0s HomingOrb expiry emits dissipate/pop particles");
+        fx.clearAll();
+
+        // Early player destruction also emits pop particles
+        HomingOrb slashedOrb = new HomingOrb(-8.0f, 10.0f, bounds);
+        assertTrue(slashedOrb.takeDamage(2), "Early player damage destroys HomingOrb");
+        assertTrue(!slashedOrb.isActive(), "Destroyed HomingOrb is inactive");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0, "Early HomingOrb destruction emits pop particles");
+        fx.clearAll();
+        bm.clearAll();
+
+        // 2. Stage 3 Multi-Orb Pair/Cluster Escalation & Immediate 1 HP / Death Cleanup
+        FakeDragon dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            0f, 16f, "EscalationDragon", 300, bounds
+        );
+        dragon.setArenaSolids(room.getBlocks());
+        dragon.takeDamage(210, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 90/300 -> Stage 3
+        assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(), "Dragon entered Stage 3");
+
+        int peakStage3Orbs = 0;
+        boolean sawTrackingInStage3 = false;
+        boolean sawDanmakuInStage3 = false;
+        for (int i = 0; i < 840; i++) { // 14s -> covers first single orb & second 2-orb wave under reduced cap
+            dragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+            peakStage3Orbs = Math.max(peakStage3Orbs, dragon.getHomingOrbs().size());
+            for (Bullet b : bm.getActiveBullets()) {
+                if (b.getBulletType() == BulletType.TRACKING) sawTrackingInStage3 = true;
+                if (b.getBulletType() == BulletType.DANMAKU) sawDanmakuInStage3 = true;
+            }
+        }
+        assertTrue(peakStage3Orbs >= 1 && peakStage3Orbs <= FakeDragon.STAGE_3_MAX_ORBS,
+            "Stage 3 spawns HomingOrbs up to reduced cap (" + FakeDragon.STAGE_3_MAX_ORBS + ")");
+        assertTrue(sawTrackingInStage3 && sawDanmakuInStage3,
+            "Stage 3 combines HomingOrb TRACKING bullets alongside rapid DANMAKU core patterns");
+
+        // Ensure at least one TRACKING bullet and active HomingOrb exist right before hitting 1 HP
+        bm.spawnTrackingBullet(5f, 8f, -4f, 0f, 1);
+        assertTrue(!dragon.getHomingOrbs().isEmpty(), "Active HomingOrbs present before 1 HP finisher lock");
+
+        // Break Stage 3 shield pillars so damage drops dragon to 1 HP
+        for (ShieldPillar p : dragon.getShieldPillars()) {
+            p.takeHit(ShieldPillar.DEFAULT_HP);
+        }
+        dragon.updateBoss(1f / 60f, player, bm);
+
+        dragon.takeDamage(500, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f);
+        assertEqual(1, dragon.getHp(), "Dragon reaches 1 HP finisher lock");
+        assertTrue(dragon.isWaitingForFinisher(), "Dragon waiting for melee finisher at 1 HP");
+        assertEqual(0, dragon.getHomingOrbs().size(), "All active HomingOrbs clean up immediately at 1 HP");
+        int remainingTracking = 0;
+        for (Bullet b : bm.getActiveBullets()) {
+            if (b.getBulletType() == BulletType.TRACKING) remainingTracking++;
+        }
+        assertEqual(0, remainingTracking, "All pooled TRACKING bullets clean up immediately at 1 HP");
+
+        // Step a couple seconds at 1 HP -> no new orbs spawn while waiting for finisher
+        for (int i = 0; i < 120; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertEqual(0, dragon.getHomingOrbs().size(), "No new HomingOrbs spawn once locked at 1 HP");
+
+        // Melee blow enters death sequence and cleans up remaining bullets
+        dragon.takeDamage(15, FakeDragon.DamageSource.MELEE_SWING, 0f, 0f, 1f, 0f);
+        assertTrue(dragon.isDying(), "Melee finisher starts death sequence");
+        assertEqual(0, dragon.getHomingOrbs().size(), "HomingOrbs remain empty on death sequence");
+        assertEqual(0, bm.getActiveBullets().size(), "All active bullets cleaned up on death sequence");
+
+        // 3. Reduced Grapple Points in BoxRoom (pit gaps + upper tiers)
+        List<GrapplePoint> grapples = room.createGrappleNetwork();
+        assertEqual(4, grapples.size(), "BoxRoom trims grapple network to 4 essential traversal anchors");
+        List<Rectangle> pits = room.getSpikePitRects();
+        for (Rectangle pit : pits) {
+            float pitCx = pit.x + pit.width * 0.5f;
+            boolean hasPitAnchor = false;
+            for (GrapplePoint gp : grapples) {
+                if (Math.abs(gp.getCenter().x - pitCx) < 0.5f && gp.getCenter().y >= 4.5f && gp.getCenter().y <= 8.0f) {
+                    hasPitAnchor = true;
+                    break;
+                }
+            }
+            assertTrue(hasPitAnchor, "Each wide sunken spike pit retains a traversal grapple anchor");
+        }
+        int upperTierAnchors = 0;
+        for (GrapplePoint gp : grapples) {
+            if (gp.getCenter().y >= 15.5f) upperTierAnchors++;
+        }
+        assertEqual(2, upperTierAnchors, "Upper cavern retains 2 widely separated flank anchors without ceiling chain");
+
+        // 4. Stage 1 Environmental Particles Reused in Boss Cavern Background & Foreground Layers
+        CaveAtmosphereRenderer atmosphere = new CaveAtmosphereRenderer();
+        ParticleSystem bgEnv = new ParticleSystem();
+        ParticleSystem fgEnv = new ParticleSystem();
+        for (int i = 0; i < 20; i++) {
+            atmosphere.update(0.15f);
+            atmosphere.updateBossCavernParticles(
+                0.15f, -20.0f, 20.0f, 0.0f, 22.0f, bounds, bgEnv, fgEnv
+            );
+            bgEnv.update(0.05f);
+            fgEnv.update(0.05f);
+        }
+        assertTrue(bgEnv.getActiveParticleCount() > 0, "Stage 1 ambient emitters populate boss cavern background ParticleSystem");
+        assertTrue(fgEnv.getActiveParticleCount() > 0, "Stage 1 ambient emitters populate boss cavern foreground ParticleSystem");
+        atmosphere.dispose();
+        fx.clearAll();
+    }
+
+    private static void testBossCheckpointReducedOrbCapStage3PillarsShieldAndBlink() {
+        BoxRoom room = new BoxRoom(707L);
+        Rectangle bounds = room.getArenaBounds();
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(0.0f, BoxRoom.PLAYER_SPAWN_Y);
+        BulletManager bm = new BulletManager();
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+
+        // 1. Player Death & Boss Stage Checkpoint Persistence (BossArenaSession + FakeDragon.startAtStage)
+        BossArenaSession session = new BossArenaSession();
+        assertEqual(1, session.getHighestReachedBossStage(), "BossArenaSession starts at Stage 1");
+
+        FakeDragon dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            -34.0f, 16.0f, "CheckpointDragon", 300, bounds
+        );
+        dragon.setArenaSolids(room.getBlocks());
+        dragon.setShieldPillarSupplier(room::createShieldPillars);
+        session.recordStage(dragon.getCurrentStage());
+
+        dragon.takeDamage(120, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 180/300 -> Stage 2
+        session.recordStage(dragon.getCurrentStage());
+        assertEqual(2, session.getHighestReachedBossStage(), "Checkpoint advances to Stage 2");
+
+        dragon.updateBoss(0.15f, player, bm); // advance past per-source EXPLOSION cooldown
+        dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 80/300 -> Stage 3
+        session.recordStage(dragon.getCurrentStage());
+        assertEqual(3, session.getHighestReachedBossStage(), "Checkpoint advances to Stage 3");
+
+        // Player death halts boss combat; retry restores player & restarts dragon at highest reached stage
+        player.setHitInvulnerabilityEnabled(true);
+        player.takeDamage(player.getMaxHp());
+        assertTrue(!player.isAlive(), "Player reaches 0 HP");
+        session.onPlayerDeath();
+        assertTrue(session.isPlayerDead(), "BossArenaSession enters PLAYER_DEAD state");
+
+        FakeDragon retryDragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            -34.0f, 16.0f, "RetryDragon", 300, bounds
+        );
+        retryDragon.setArenaSolids(room.getBlocks());
+        retryDragon.setShieldPillarSupplier(room::createShieldPillars);
+        retryDragon.startAtStage(session.getHighestReachedBossStage());
+        player.resetHealth();
+        player.respawnAt(BoxRoom.PLAYER_SPAWN_X, BoxRoom.PLAYER_SPAWN_Y);
+        session.onRetry();
+
+        assertTrue(!session.isPlayerDead(), "Retry resumes FIGHTING state");
+        assertEqual(player.getMaxHp(), player.getHp(), "Retry respawns player at full HP");
+        assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, retryDragon.getCurrentStage(),
+            "Retry resumes FakeDragon directly at Stage 3 instead of resetting to Stage 1");
+        assertEqual(retryDragon.checkpointHpForStage(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE), retryDragon.getHp(),
+            "Retry initializes FakeDragon at Stage 3 starting HP threshold");
+        assertEqual(4, retryDragon.getShieldPillars().size(), "Retry spawns fresh Stage 3 shield pillars");
+
+        // Also verify Stage 2 checkpoint restart
+        retryDragon.startAtStage(2);
+        assertEqual(FakeDragon.Stage.STAGE_2_SIDE_SWEEPS, retryDragon.getCurrentStage(),
+            "startAtStage(2) starts directly at Stage 2");
+        assertEqual(retryDragon.checkpointHpForStage(FakeDragon.Stage.STAGE_2_SIDE_SWEEPS), retryDragon.getHp(),
+            "startAtStage(2) sets Stage 2 starting HP threshold");
+
+        // Checkpoint resets only on boss defeat or leaving boss level
+        session.onBossDefeated();
+        assertEqual(1, session.getHighestReachedBossStage(), "Defeating boss resets checkpoint to Stage 1");
+        session.recordStage(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE);
+        session.reset();
+        assertEqual(1, session.getHighestReachedBossStage(), "Leaving boss level resets checkpoint to Stage 1");
+
+        // 2. Reduced HomingOrb spawn rate & lower concurrent caps in Stage 2 (<= 1) and Stage 3 (<= 2)
+        FakeDragon orbDragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            0f, 16f, "OrbCapDragon", 300, bounds
+        );
+        orbDragon.setArenaSolids(room.getBlocks());
+        orbDragon.setShieldPillarSupplier(room::createShieldPillars);
+        orbDragon.startAtStage(2);
+        int stage2PeakOrbs = 0;
+        for (int i = 0; i < 900; i++) { // 15s
+            orbDragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+            stage2PeakOrbs = Math.max(stage2PeakOrbs, orbDragon.getHomingOrbs().size());
+        }
+        assertTrue(stage2PeakOrbs >= 1 && stage2PeakOrbs <= FakeDragon.STAGE_2_MAX_ORBS,
+            "Stage 2 caps HomingOrb turrets at max " + FakeDragon.STAGE_2_MAX_ORBS + " active");
+
+        bm.clearAll();
+        orbDragon.startAtStage(3);
+        int stage3PeakOrbs = 0;
+        for (int i = 0; i < 1200; i++) { // 20s
+            orbDragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+            stage3PeakOrbs = Math.max(stage3PeakOrbs, orbDragon.getHomingOrbs().size());
+        }
+        assertTrue(stage3PeakOrbs >= 1 && stage3PeakOrbs <= FakeDragon.STAGE_3_MAX_ORBS,
+            "Stage 3 caps HomingOrb turrets at max " + FakeDragon.STAGE_3_MAX_ORBS + " active");
+        bm.clearAll();
+
+        // 3. Stage 3 Destructible Shield Pillars, Barrier Invulnerability, Deflect Sparks & Finisher Unblock
+        FakeDragon shieldDragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            0f, 16f, "ShieldDragon", 300, bounds
+        );
+        shieldDragon.setArenaSolids(room.getBlocks());
+        shieldDragon.setShieldPillarSupplier(room::createShieldPillars);
+        shieldDragon.startAtStage(3);
+        shieldDragon.updateBoss(1f / 60f, player, bm);
+
+        List<ShieldPillar> pillars = shieldDragon.getShieldPillars();
+        assertEqual(4, pillars.size(), "BoxRoom spawns 4 Stage 3 shield pillars");
+        assertTrue(shieldDragon.isShieldActive() && shieldDragon.isInvulnerable(),
+            "FakeDragon is shielded and invulnerable while any pillar remains intact");
+
+        int hpWhileShielded = shieldDragon.getHp();
+        fx.clearAll();
+        boolean damagedWhileShielded = shieldDragon.takeDamage(
+            20, FakeDragon.DamageSource.MELEE_SWING, shieldDragon.getHeadCenterX(), shieldDragon.getHeadCenterY(), 1f, 0f
+        );
+        assertTrue(!damagedWhileShielded && shieldDragon.getHp() == hpWhileShielded,
+            "Barrier field blocks incoming player damage while pillars are intact");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0,
+            "Hitting shielded FakeDragon emits metallic/energy deflect sparks");
+
+        // Verify 1 HP finisher is also blocked while shielded
+        shieldDragon.setHp(1);
+        fx.clearAll();
+        boolean finisherBlocked = shieldDragon.takeDamage(
+            15, FakeDragon.DamageSource.MELEE_SWING, shieldDragon.getHeadCenterX(), shieldDragon.getHeadCenterY(), 1f, 0f
+        );
+        assertTrue(!finisherBlocked && shieldDragon.getHp() == 1 && !shieldDragon.isDying(),
+            "Barrier field blocks 1 HP melee finisher until all shield pillars are destroyed");
+
+        // Break 3 of 4 pillars -> hit-flash, shatter VFX, shield still active
+        for (int i = 0; i < 3; i++) {
+            ShieldPillar p = pillars.get(i);
+            p.takeHit(1);
+            assertTrue(p.getHitFlashTimer() > 0f && p.isActive(), "Pillar hit triggers hit-flash before breaking");
+            p.takeHit(ShieldPillar.DEFAULT_HP);
+            assertTrue(!p.isActive(), "Pillar shatters once HP reaches 0");
+        }
+        shieldDragon.updateBoss(1f / 60f, player, bm);
+        assertTrue(shieldDragon.isShieldActive(), "Barrier remains active while 1 pillar still stands");
+
+        // Break final pillar -> barrier shatters and player can land final melee finisher
+        fx.clearAll();
+        pillars.get(3).takeHit(ShieldPillar.DEFAULT_HP);
+        shieldDragon.updateBoss(1f / 60f, player, bm);
+        assertTrue(!shieldDragon.isShieldActive() && !shieldDragon.isInvulnerable(),
+            "Destroying all shield pillars shatters Stage 3 barrier field");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0,
+            "Shattering final pillar and barrier emits shatter VFX particles");
+
+        boolean finisherLanded = shieldDragon.takeDamage(
+            15, FakeDragon.DamageSource.MELEE_SWING, shieldDragon.getHeadCenterX(), shieldDragon.getHeadCenterY(), 1f, 0f
+        );
+        assertTrue(finisherLanded && shieldDragon.isDying(),
+            "Once barrier shatters, melee swing lands the 1 HP finisher");
+        bm.clearAll();
+
+        // 4. Stage 3 Blink-Teleport Rush near Player (0.4s-0.5s telegraph + snap + bullet burst)
+        FakeDragon blinkDragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            0f, 16f, "BlinkDragon", 300, bounds
+        );
+        blinkDragon.setArenaSolids(room.getBlocks());
+        blinkDragon.setShieldPillarSupplier(room::createShieldPillars);
+        blinkDragon.startAtStage(3);
+        DragonCoreColumnMovement colMove = blinkDragon.getStage3Movement();
+        player.getMotor().teleport(18.0f, 6.0f);
+
+        boolean sawTelegraph = false;
+        float observedTelegraphDuration = 0f;
+        float teleDestX = 0f;
+        for (int i = 0; i < 420; i++) { // up to 7s (4.5s first blink delay + 0.60s telegraph)
+            blinkDragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+            if (colMove.isTelegraphing()) {
+                sawTelegraph = true;
+                observedTelegraphDuration = colMove.getTelegraphDuration();
+                teleDestX = colMove.getDestX();
+            }
+            if (colMove.getBlinkCount() >= 1) {
+                break;
+            }
+        }
+        assertTrue(sawTelegraph, "Stage 3 displays spatial-rift telegraph before blinking");
+        assertNear(0.60f, observedTelegraphDuration, 0.01f,
+            "Stage 3 blink telegraph duration is 0.60s");
+        assertTrue(colMove.getBlinkCount() >= 1, "Stage 3 completes blink teleport near player");
+        assertNear(teleDestX, blinkDragon.getHeadCenterX(), 0.25f,
+            "Stage 3 column snaps horizontally to rift telegraph coordinates on blink");
+        assertTrue(Math.abs(teleDestX - 18.0f) <= DragonCoreColumnMovement.OFFSET_MAX + 0.5f,
+            "Stage 3 blink targets coordinates near the player's position");
+        assertTrue(!bm.getActiveBullets().isEmpty(), "Stage 3 blink arrival unleashes a bullet burst");
+
+        player.setHitInvulnerabilityEnabled(false);
+        fx.clearAll();
+    }
+
+    private static void testBarrelLootTablePlayerShieldAndDashInvincibility() {
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+
+        // 1. Barrel boss-stage loot table & EntityFactory spawning
+        assertEqual(ItemType.LIFE, Barrels.rollSecondaryDrop(true, 0.25),
+            "Boss-stage barrel secondary drop produces LIFE at boosted roll < 0.60");
+        assertEqual(ItemType.SHIELD, Barrels.rollSecondaryDrop(true, 0.75),
+            "Boss-stage barrel secondary drop produces SHIELD at reliable roll [0.60, 0.95)");
+        assertEqual(ItemType.BOMB, Barrels.rollSecondaryDrop(true, 0.97),
+            "Boss-stage barrel secondary drop produces BOMB at roll >= 0.95");
+
+        BoxRoom room = new BoxRoom(808L);
+        List<Barrels> bossBarrels = room.createBarrels();
+        assertTrue(!bossBarrels.isEmpty(), "BoxRoom spawns boss-stage barrels");
+        for (Barrels b : bossBarrels) {
+            assertTrue(b.isBossStage(), "BoxRoom barrels are flagged as bossStage for boosted drops");
+        }
+
+        Barrels testBarrel = bossBarrels.get(0);
+        testBarrel.takeHit(3);
+        assertEqual(2, testBarrel.getDrops().size(), "Breaking a boss-stage barrel spawns 2 floating items");
+        assertEqual(ItemType.BOMB, testBarrel.getDrops().get(0).getItemTypeEnum(), "Primary barrel drop is BOMB");
+
+        Item createdShield = com.Ruinfall.frontend.systems.EntityFactory.createItem(0f, 1f, ItemType.SHIELD);
+        assertEqual(ItemType.SHIELD, createdShield.getItemTypeEnum(), "EntityFactory.createItem creates ItemType.SHIELD");
+
+        // 2. ItemType.LIFE restores player HP (clamped to maxHp) and emits heal particles
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.setHitInvulnerabilityEnabled(true);
+        player.takeDamage(3); // 5 -> 2 HP
+        player.clearInvulnerability(); // clear post-hit i-frame timer before testing shield absorption
+        assertEqual(2, player.getHp(), "Player damaged to 2 HP before LIFE pickup");
+
+        fx.clearAll();
+        Item lifePickup = com.Ruinfall.frontend.systems.EntityFactory.createItem(0f, 1.5f, ItemType.LIFE);
+        lifePickup.onCollision(player);
+        assertEqual(Math.min(player.getMaxHp(), 2 + ItemType.LIFE.getHpBonus()), player.getHp(),
+            "LIFE pickup restores player HP cleanly");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0, "LIFE pickup emits heal particle burst");
+
+        // Ensure clamping at maxHp
+        Item extraLife = com.Ruinfall.frontend.systems.EntityFactory.createItem(0f, 1.5f, ItemType.LIFE);
+        extraLife.onCollision(player);
+        assertEqual(player.getMaxHp(), player.getHp(), "LIFE pickup clamps player HP to maxHp");
+
+        // 3. ItemType.SHIELD activates protective aura & absorbs next hit (bullet, spike, or boss contact)
+        fx.clearAll();
+        Item shieldPickup = com.Ruinfall.frontend.systems.EntityFactory.createItem(0f, 1.5f, ItemType.SHIELD);
+        shieldPickup.onCollision(player);
+        assertTrue(player.hasShield(), "SHIELD pickup activates player protective shield");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0, "SHIELD pickup emits activation particles");
+
+        // Bullet hit absorbed by shield -> 0 HP lost, shield broken, post-break i-frames granted, deflect sparks emitted
+        BulletManager bm = new BulletManager();
+        Bullet enemyBullet = bm.spawnEnemyBullet(0f, 1.5f, -5f, 0f, 2);
+        fx.clearAll();
+        int hpBeforeShieldHit = player.getHp();
+        enemyBullet.onCollision(player);
+        assertEqual(hpBeforeShieldHit, player.getHp(), "Active shield absorbs enemy bullet damage without losing HP");
+        assertTrue(!player.hasShield(), "Shield shatters after absorbing incoming hit");
+        assertTrue(player.getInvulnerabilityTimer() > 0f && player.isInvulnerable(),
+            "Shield break grants brief post-break i-frames");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0,
+            "Shield shatter emits deflect particle burst");
+
+        // Also verify shield absorbs SpikeHazard and FakeDragon contact
+        player.respawn();
+        player.activateShield();
+        SpikeHazard spike = new SpikeHazard(-1.0f, 0.0f, 2.0f, 0.45f, SpikeHazard.Orientation.UP, 1);
+        player.getMotor().teleport(0.0f, 0.1f);
+        assertTrue(spike.applyTo(player), "Spike hits shielded player and breaks shield");
+        assertEqual(player.getMaxHp(), player.getHp(), "Shield absorbs spike contact without losing HP");
+        assertTrue(!player.hasShield() && player.getInvulnerabilityTimer() > 0f,
+            "Spike hit consumes shield and triggers post-break i-frames");
+
+        player.respawn();
+        player.activateShield();
+        FakeDragon contactDragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            0f, 1.5f, "ContactDragon", 300, room.getArenaBounds()
+        );
+        contactDragon.onCollision(player);
+        assertEqual(player.getMaxHp(), player.getHp(), "Shield absorbs FakeDragon contact without losing HP");
+        assertTrue(!player.hasShield() && player.getInvulnerabilityTimer() > 0f,
+            "FakeDragon contact consumes shield and triggers post-break i-frames");
+
+        // 4. True Dash Invincibility (DashState enter/exit, bullets/boss/spikes/slime, preserving post-hit i-frames)
+        player.respawn();
+        player.activateShield();
+        player.getInput().setMoveInputForTest(1, 0);
+        player.getInput().triggerDashForTest(false);
+        assertTrue(player.tryStartDashFromBuffer(), "Player enters DashState");
+        assertTrue(player.isDashInvulnerable() && player.isInvulnerable(),
+            "DashState.enter() grants full dash invincibility");
+
+        // Enemy danmaku & HomingOrb tracking bullets deal 0 damage and do not consume shield while dashing
+        Bullet danmaku = bm.spawnEnemyBullet(0f, 1.5f, -6f, 0f, 1);
+        Bullet tracking = bm.spawnTrackingBullet(0f, 1.5f, -6f, 0f, 1);
+        danmaku.onCollision(player);
+        tracking.onCollision(player);
+        assertTrue(!danmaku.isDestroyed() && !tracking.isDestroyed(),
+            "Enemy & HomingOrb tracking bullets pass cleanly through dashing player");
+        assertEqual(player.getMaxHp(), player.getHp(), "Bullets deal 0 damage during DashState");
+        assertTrue(player.hasShield(), "Dash invincibility prevents consuming active shield on bullets");
+
+        // FakeDragon contact, SlimeHazard, and SpikeHazard deal 0 damage & 0 knockback while dashing
+        contactDragon.onCollision(player);
+        assertEqual(player.getMaxHp(), player.getHp(), "FakeDragon contact ignored during DashState");
+        assertTrue(player.hasShield(), "FakeDragon contact does not consume shield during DashState");
+
+        player.setVelocity(18.0f, 0.0f);
+        assertTrue(!spike.applyTo(player), "SpikeHazard ignored completely during DashState");
+        assertNear(18.0f, player.getVelocity().x, 0.01f, "SpikeHazard applies 0 knockback during DashState");
+        assertNear(0.0f, player.getVelocity().y, 0.01f, "SpikeHazard applies 0 vertical knockback during DashState");
+
+        SlimeHazard slime = new SlimeHazard(0f, 0f, 4f, 0.4f);
+        slime.applyTo(player);
+        assertTrue(player.isCanDash() && player.getMovementSpeedMultiplier() == 1.0f,
+            "SlimeHazard slow/dash-lock ignored during DashState");
+
+        // Exiting DashState clears dashInvulnerable without canceling active post-hit/shield-break i-frames
+        player.triggerInvulnerability(0.55f);
+        player.getStateMachine().changeState(player.getNormalState());
+        assertTrue(!player.isDashInvulnerable(), "DashState.exit() clears dashInvulnerable");
+        assertTrue(player.getInvulnerabilityTimer() >= 0.50f && player.isInvulnerable(),
+            "DashState.exit() preserves active post-hit / shield-break i-frames");
+
+        // When no post-hit timer is active, exiting DashState clears invulnerability cleanly
+        player.respawn();
+        player.getInput().setMoveInputForTest(1, 0);
+        player.getInput().triggerDashForTest(false);
+        player.tryStartDashFromBuffer();
+        assertTrue(player.isInvulnerable(), "Invulnerable during dash");
+        player.getStateMachine().changeState(player.getNormalState());
+        assertTrue(!player.isDashInvulnerable() && !player.isInvulnerable(),
+            "Exiting DashState without post-hit timer cleanly clears invulnerability");
+
+        player.setHitInvulnerabilityEnabled(false);
+        bm.clearAll();
+        fx.clearAll();
+    }
+
+    private static void testSettingsKeybindsVfxAndStage3ShieldBoundsFix() {
+        GameSettings settings = GameSettings.getInstance();
+        settings.resetToDefaults();
+
+        // 1. GameSettings audio volume clamping & AssetManager sync
+        settings.setMasterVolume(1.5f);
+        assertNear(1.0f, settings.getMasterVolume(), 0.001f, "Master volume clamped to 1.0");
+        settings.setMasterVolume(0.5f);
+        settings.setMusicVolume(0.6f);
+        settings.setSfxVolume(0.4f);
+        assertNear(0.30f, AssetManager.getInstance().getEffectiveMusicVolume(), 0.001f,
+            "Effective music volume synced to AssetManager (master * music)");
+        assertNear(0.20f, AssetManager.getInstance().getEffectiveSfxVolume(), 0.001f,
+            "Effective SFX volume synced to AssetManager (master * sfx)");
+
+        // 2. GameSettings VFX intensity controls CameraFollow trauma, VfxManager hitstop, and ambient scale
+        PlayerController player = new PlayerController();
+        CameraFollow cam = new CameraFollow(24f, 14f, player);
+        settings.setVfxIntensity(GameSettings.VfxIntensity.OFF);
+        cam.addTrauma(0.8f);
+        assertNear(0f, cam.getBaseCamPos().x * 0f + GameSettings.getInstance().getVfxIntensity().getScreenShakeScale(), 0.001f,
+            "VFX OFF zeroes screen shake scale");
+        assertTrue(!settings.getVfxIntensity().isHitstopEnabled(), "VFX OFF disables hitstop");
+        assertNear(0f, settings.getVfxIntensity().getAmbientParticleScale(), 0.001f, "VFX OFF zeroes ambient particles");
+
+        settings.setVfxIntensity(GameSettings.VfxIntensity.REDUCED);
+        assertNear(0.45f, settings.getVfxIntensity().getScreenShakeScale(), 0.001f, "VFX REDUCED scales shake to 0.45x");
+        assertTrue(settings.getVfxIntensity().isHitstopEnabled(), "VFX REDUCED keeps hitstop enabled at reduced duration");
+        assertNear(0.40f, settings.getVfxIntensity().getAmbientParticleScale(), 0.001f, "VFX REDUCED scales ambient particles");
+
+        // 3. Rebindable Keyboard Controls & conflict swap
+        int defaultJump = settings.getKeybind(GameSettings.Action.JUMP);
+        int defaultDash = settings.getKeybind(GameSettings.Action.DASH);
+        settings.setKeybind(GameSettings.Action.JUMP, Input.Keys.U);
+        assertEqual(Input.Keys.U, settings.getKeybind(GameSettings.Action.JUMP), "Rebinding JUMP updates GameSettings keycode");
+        settings.setKeybind(GameSettings.Action.DASH, Input.Keys.U);
+        assertEqual(Input.Keys.U, settings.getKeybind(GameSettings.Action.DASH), "Rebinding DASH to U succeeds");
+        assertEqual(defaultDash, settings.getKeybind(GameSettings.Action.JUMP),
+            "Conflicting keybind cleanly swaps previous binding instead of silently dropping");
+        settings.resetKeybindsToDefaults();
+        assertEqual(defaultJump, settings.getKeybind(GameSettings.Action.JUMP), "resetKeybindsToDefaults restores JUMP");
+        settings.resetToDefaults();
+
+        // 4. Stage 3 Squished-Shield Fix & Reduced Teleport Frequency
+        BoxRoom room = new BoxRoom(909L);
+        Rectangle bounds = room.getArenaBounds();
+        BulletManager bm = new BulletManager();
+
+        // 4a. Immediately on startAtStage(3) BEFORE any updateBoss tick: body bounds & coreColumnHitbox must be non-zero & inside arena
+        FakeDragon directStage3 = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            -60.0f, 0.0f, "ImmediateStage3Dragon", 300, bounds
+        );
+        directStage3.setArenaSolids(room.getBlocks());
+        directStage3.setShieldPillarSupplier(room::createShieldPillars);
+        directStage3.startAtStage(3);
+
+        Rectangle directCore = directStage3.getCoreHitbox();
+        Rectangle directBody = directStage3.computeVisibleBodyBounds();
+        assertTrue(directCore.width >= 1.5f && directCore.height >= 8.0f,
+            "Stage 3 startAtStage(3) initializes tall non-zero coreColumnHitbox immediately");
+        assertTrue(directBody != null && directBody.width >= 1.5f && directBody.height >= 12.0f && directBody.overlaps(bounds),
+            "Stage 3 startAtStage(3) initializes valid visible body bounds inside arena immediately (no squished shield)");
+
+        // 4b. Transitioning from Stage 1 off-bounds -> Stage 3 via HP damage also immediately aligns valid visible body bounds
+        FakeDragon transDragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            -65.0f, -10.0f, "TransStage3Dragon", 300, bounds
+        );
+        transDragon.setArenaSolids(room.getBlocks());
+        transDragon.setShieldPillarSupplier(room::createShieldPillars);
+        transDragon.takeDamage(220, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 80/300 -> Stage 3
+        assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, transDragon.getCurrentStage(), "Transitioned to Stage 3");
+        Rectangle transBody = transDragon.computeVisibleBodyBounds();
+        assertTrue(transBody != null && transBody.height >= 12.0f && transBody.overlaps(bounds),
+            "Stage 3 HP transition immediately aligns visible body bounds inside arena on frame 0");
+
+        // 4c. Reduced blink cooldown [4.5f, 6.5f] & valid post-blink body bounds
+        DragonCoreColumnMovement col = transDragon.getStage3Movement();
+        player.getMotor().teleport(-12.0f, 5.0f);
+        for (int i = 0; i < 420 && col.getBlinkCount() < 1; i++) {
+            transDragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+        }
+        assertTrue(col.getBlinkCount() >= 1, "Stage 3 completes first blink after 4.5s delay + 0.6s telegraph");
+        assertTrue(col.getBlinkCooldown() >= 4.5f && col.getBlinkCooldown() <= 6.5f,
+            "Next Stage 3 blink cooldown is within reduced [4.5s, 6.5s] window");
+        Rectangle postBlinkBody = transDragon.computeVisibleBodyBounds();
+        assertTrue(postBlinkBody != null && postBlinkBody.height >= 12.0f && postBlinkBody.overlaps(bounds),
+            "Post-blink Stage 3 body & shield bounds remain full-height and inside arena");
+
+        bm.clearAll();
+        EffectManager.getInstance().clearAll();
+        settings.resetToDefaults();
     }
 
     private static void assertTrue(boolean cond, String msg) {

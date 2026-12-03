@@ -14,16 +14,20 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 
 /**
- * Destructible floating Stage 2 homing-spawner sphere (EntityShooter subclass).
- * Periodically emits pooled BulletType.TRACKING projectiles toward the player until destroyed.
+ * Destructible floating Stage 2 & Stage 3 homing-spawner sphere (EntityShooter subclass).
+ * Periodically emits pooled BulletType.TRACKING projectiles toward the player and
+ * automatically dissipates with a pop particle burst once its 6.0s lifespan expires.
  */
 public class HomingOrb extends EntityShooter {
+    public static final float DEFAULT_LIFESPAN = 6.0f;
+
     private final float anchorY;
     private final Rectangle arenaBounds;
     private int hp = 2;
     private final int maxHp = 2;
+    private float lifeTimer = DEFAULT_LIFESPAN;
     private float fireTimer = 1.0f;
-    private final float fireInterval = 2.15f;
+    private final float fireInterval = 1.95f;
     private float hitFlashTimer = 0f;
 
     public HomingOrb(float x, float y, Rectangle arenaBounds) {
@@ -35,6 +39,13 @@ public class HomingOrb extends EntityShooter {
     public void updateOrb(float delta, PlayerController player, BulletManager bulletManager) {
         if (!active) return;
         super.update(delta);
+
+        lifeTimer -= delta;
+        if (lifeTimer <= 0f) {
+            lifeTimer = 0f;
+            despawnWithPop(false);
+            return;
+        }
 
         // Gentle floating bob
         this.y = anchorY + MathUtils.sin(stateTime * 2.6f) * 0.35f;
@@ -80,33 +91,64 @@ public class HomingOrb extends EntityShooter {
                 GameEventBus.GameEvent.BOSS_HIT,
                 new EffectManager.BossHitPayload(x + width * 0.5f, y + height * 0.5f, 0f, 1f, damage, true)
             );
-            destroy();
+            despawnWithPop(true);
             return true;
         }
         return false;
     }
 
+    /**
+     * Cleanly despawns this orb with a brief dissipate/pop particle effect.
+     */
+    public void despawnWithPop(boolean destroyedByPlayer) {
+        if (!active) return;
+        float cx = x + width * 0.5f;
+        float cy = y + height * 0.5f;
+        EffectManager.getInstance();
+        GameEventBus.getInstance().publish(
+            GameEventBus.GameEvent.HOMING_ORB_POPPED,
+            new EffectManager.OrbPopPayload(cx, cy, destroyedByPlayer)
+        );
+        destroy();
+    }
+
     public void render(SpriteBatch batch, Texture blockTexture) {
         if (!active || batch == null || blockTexture == null) return;
         Color prev = batch.getColor();
-        float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 6.0f);
+        float pulseSpeed = lifeTimer < 1.2f ? 14.0f : 6.0f;
+        float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * pulseSpeed);
+        float fadeScale = lifeTimer < 0.35f ? MathUtils.clamp(lifeTimer / 0.35f, 0.25f, 1.0f) : 1.0f;
         float cx = x + width * 0.5f;
         float cy = y + height * 0.5f;
+        float drawW = width * fadeScale;
+        float drawH = height * fadeScale;
 
         // Outer aura
-        float aura = width * (1.35f + 0.14f * pulse);
-        batch.setColor(0.90f, 0.30f, 1.0f, 0.25f);
+        float aura = drawW * (1.35f + 0.14f * pulse);
+        batch.setColor(0.90f, 0.30f, 1.0f, 0.25f * fadeScale);
         batch.draw(blockTexture, cx - aura * 0.5f, cy - aura * 0.5f, aura, aura);
 
         // Sphere shell
         batch.setColor(hitFlashTimer > 0f ? Color.WHITE : color);
-        batch.draw(blockTexture, x, y, width, height);
+        batch.draw(blockTexture, cx - drawW * 0.5f, cy - drawH * 0.5f, drawW, drawH);
 
         // Glowing inner core
-        float core = width * 0.45f;
+        float core = drawW * 0.45f;
         batch.setColor(hitFlashTimer > 0f ? Color.WHITE : new Color(1.0f, 0.86f, 1.0f, 0.95f));
         batch.draw(blockTexture, cx - core * 0.5f, cy - core * 0.5f, core, core);
         batch.setColor(prev);
+    }
+
+    public float getLifeTimer() {
+        return lifeTimer;
+    }
+
+    public void setLifeTimer(float lifeTimer) {
+        this.lifeTimer = Math.max(0f, lifeTimer);
+    }
+
+    public void setFireTimer(float fireTimer) {
+        this.fireTimer = Math.max(0.05f, fireTimer);
     }
 
     public int getHp() {

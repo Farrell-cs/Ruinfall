@@ -1,24 +1,33 @@
 package com.Ruinfall.frontend.systems;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.audio.Music;
+import com.badlogic.gdx.audio.Sound;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.utils.Array;
 
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * Singleton pattern for managing audio, textures, and sprite-sheet animations.
+ * Authoritative stage-1 asset pipeline using Frontend/assets/sprites/player_idle.png
+ * with headless-safe guards and procedural fallback support.
+ */
 public class AssetManager {
     private static AssetManager instance;
 
-    private final Map<String, Texture> textures = new HashMap<>();
-    private final Map<String, TextureRegion> textureRegions = new HashMap<>();
-    private final Map<String, Animation<TextureRegion>> animations = new HashMap<>();
+    private final Map<String, Object> soundMap = new HashMap<>();
+    private final Map<String, Animation<TextureRegion>> playerAnimations = new HashMap<>();
+    private Texture playerSheet;
+    private boolean spritesLoaded = false;
+    private float effectiveSfxVolume = 1.0f;
+    private float effectiveMusicVolume = 0.8f;
 
-    private boolean initialized = false;
-
-    private AssetManager() {
-    }
+    private AssetManager() {}
 
     public static AssetManager getInstance() {
         if (instance == null) {
@@ -27,123 +36,113 @@ public class AssetManager {
         return instance;
     }
 
-    public void init() {
-        if (initialized) return;
+    /**
+     * Loads the 656x16 (41 frames of 16x16) player pixel-art sprite sheet from
+     * Frontend/assets/sprites/player_idle.png with crisp Nearest filtering.
+     */
+    public void loadPlayerSprites() {
+        if (spritesLoaded || Gdx.files == null) return;
+        spritesLoaded = true;
 
-        // ====================================================
-        // 1. Player Animations (9 State sesuai folder aset Celeste-style)
-        // ====================================================
-        loadAnimation("player_idle", "player/iddle main character/idle.png", 4, 1, 0.12f, Animation.PlayMode.LOOP);
-        loadAnimation("player_walk", "player/walkmain chara/walk.png", 6, 1, 0.08f, Animation.PlayMode.LOOP);
-        loadAnimation("player_dash", "player/dash/dash.png", 4, 1, 0.05f, Animation.PlayMode.NORMAL);
-        loadAnimation("player_climb", "player/climb/climb.png", 4, 1, 0.10f, Animation.PlayMode.LOOP);
-        loadAnimation("player_dangling", "player/dangling/dangling.png", 4, 1, 0.14f, Animation.PlayMode.LOOP);
-        loadAnimation("player_edge", "player/edge/edge.png", 4, 1, 0.10f, Animation.PlayMode.NORMAL);
-        loadAnimation("player_roll", "player/roll/roll.png", 4, 1, 0.07f, Animation.PlayMode.NORMAL);
-        loadAnimation("player_bigfall", "player/bigfall/bigfall.png", 3, 1, 0.09f, Animation.PlayMode.LOOP);
-        loadAnimation("player_dead", "player/dead/dead.png", 5, 1, 0.10f, Animation.PlayMode.NORMAL);
-
-        // Fallback single texture dari root assets
-        loadTextureRegion("player_fallback", "oop idle 1.png");
-
-        // ====================================================
-        // 2. Environment, Platform & Hazards
-        // ====================================================
-        loadTextureRegion("tile_ground", "tiles/ground.png");
-        loadTextureRegion("tile_platform", "tiles/platform.png");
-        loadTextureRegion("hazard_spike", "tiles/spike.png");
-        loadTextureRegion("dash_crystal", "sprites/dash_crystal.png");
-        loadTextureRegion("bg_cave", "backgrounds/cave_bg.png");
-
-        initialized = true;
-    }
-
-    // ====================================================
-    // Helper Loaders (Aman dari crash jika file belum ada)
-    // ====================================================
-    public void loadTextureRegion(String key, String filePath) {
-        if (Gdx.files != null && Gdx.files.internal(filePath).exists()) {
-            Texture texture = new Texture(Gdx.files.internal(filePath));
-            textures.put(key, texture);
-            textureRegions.put(key, new TextureRegion(texture));
-        } else {
-            System.out.println("[AssetManager] Warning: Texture tidak ditemukan -> " + filePath);
+        FileHandle file = Gdx.files.internal("sprites/player_idle.png");
+        if (!file.exists()) {
+            System.out.println("[AssetManager] sprites/player_idle.png not found; using procedural fallback.");
+            return;
         }
+
+        playerSheet = new Texture(file);
+        playerSheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+
+        int frameSize = playerSheet.getHeight();
+        int totalFrames = playerSheet.getWidth() / frameSize;
+        TextureRegion[][] split = TextureRegion.split(playerSheet, frameSize, frameSize);
+        if (split.length == 0 || split[0].length == 0) return;
+
+        TextureRegion[] frames = split[0];
+        playerAnimations.put("climb", buildAnim(frames, 0, Math.min(5, totalFrames - 1), 0.10f, Animation.PlayMode.LOOP));
+        playerAnimations.put("idle",  buildAnim(frames, 6, Math.min(11, totalFrames - 1), 0.14f, Animation.PlayMode.LOOP));
+        playerAnimations.put("swing", buildAnim(frames, 16, Math.min(20, totalFrames - 1), 0.045f, Animation.PlayMode.NORMAL));
+        playerAnimations.put("run",   buildAnim(frames, 21, Math.min(28, totalFrames - 1), 0.075f, Animation.PlayMode.LOOP));
+        playerAnimations.put("jump",  buildAnim(frames, 29, Math.min(32, totalFrames - 1), 0.09f, Animation.PlayMode.NORMAL));
+        playerAnimations.put("fall",  buildAnim(frames, 33, Math.min(36, totalFrames - 1), 0.09f, Animation.PlayMode.LOOP));
+        playerAnimations.put("dash",  buildAnim(frames, 37, Math.min(40, totalFrames - 1), 0.05f, Animation.PlayMode.LOOP));
     }
 
-    // Opsi A: Muat animasi dari 1 file Spritesheet (grid kolom x baris)
-    public void loadAnimation(String key, String sheetPath, int frameCols, int frameRows, float frameDuration, Animation.PlayMode playMode) {
-        if (Gdx.files != null && Gdx.files.internal(sheetPath).exists()) {
-            Texture sheet = new Texture(Gdx.files.internal(sheetPath));
-            textures.put(key + "_sheet", sheet);
+    private Animation<TextureRegion> buildAnim(TextureRegion[] all, int start, int end, float frameDuration, Animation.PlayMode mode) {
+        Array<TextureRegion> slice = new Array<>();
+        int safeStart = Math.max(0, Math.min(start, all.length - 1));
+        int safeEnd = Math.max(safeStart, Math.min(end, all.length - 1));
+        for (int i = safeStart; i <= safeEnd; i++) {
+            slice.add(all[i]);
+        }
+        Animation<TextureRegion> anim = new Animation<>(frameDuration, slice);
+        anim.setPlayMode(mode);
+        return anim;
+    }
 
-            int tileWidth = sheet.getWidth() / frameCols;
-            int tileHeight = sheet.getHeight() / frameRows;
-            TextureRegion[][] tmp = TextureRegion.split(sheet, tileWidth, tileHeight);
+    public Animation<TextureRegion> getPlayerAnimation(String key) {
+        if (!spritesLoaded) {
+            loadPlayerSprites();
+        }
+        return playerAnimations.get(key);
+    }
 
-            TextureRegion[] frames = new TextureRegion[frameCols * frameRows];
-            int index = 0;
-            for (int i = 0; i < frameRows; i++) {
-                for (int j = 0; j < frameCols; j++) {
-                    frames[index++] = tmp[i][j];
-                }
+    public boolean hasPlayerSprites() {
+        if (!spritesLoaded) {
+            loadPlayerSprites();
+        }
+        return !playerAnimations.isEmpty();
+    }
+
+    public void syncAudioVolumes() {
+        GameSettings settings = GameSettings.getInstance();
+        this.effectiveSfxVolume = settings.getEffectiveSfxVolume();
+        this.effectiveMusicVolume = settings.getEffectiveMusicVolume();
+        for (Object obj : soundMap.values()) {
+            if (obj instanceof Music music) {
+                music.setVolume(effectiveMusicVolume);
             }
-
-            Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
-            anim.setPlayMode(playMode);
-            animations.put(key, anim);
-        } else {
-            System.out.println("[AssetManager] Warning: SpriteSheet tidak ditemukan -> " + sheetPath);
         }
     }
 
-    // Opsi B: Muat animasi dari beberapa file PNG terpisah (misal: dash1.png, dash2.png, dst.)
-    public void loadAnimationFromFrames(String key, float frameDuration, Animation.PlayMode playMode, String... framePaths) {
-        if (Gdx.files == null || framePaths == null || framePaths.length == 0) return;
-
-        TextureRegion[] frames = new TextureRegion[framePaths.length];
-        for (int i = 0; i < framePaths.length; i++) {
-            if (!Gdx.files.internal(framePaths[i]).exists()) {
-                System.out.println("[AssetManager] Warning: Frame tidak ditemukan -> " + framePaths[i]);
-                return;
-            }
-            Texture tex = new Texture(Gdx.files.internal(framePaths[i]));
-            textures.put(key + "_frame_" + i, tex);
-            frames[i] = new TextureRegion(tex);
-        }
-
-        Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
-        anim.setPlayMode(playMode);
-        animations.put(key, anim);
+    public float getEffectiveSfxVolume() {
+        syncAudioVolumes();
+        return effectiveSfxVolume;
     }
 
-    // ====================================================
-    // Getters
-    // ====================================================
-    public TextureRegion getTextureRegion(String key) {
-        return textureRegions.get(key);
-    }
-
-    public Animation<TextureRegion> getAnimation(String key) {
-        return animations.get(key);
+    public float getEffectiveMusicVolume() {
+        syncAudioVolumes();
+        return effectiveMusicVolume;
     }
 
     public void playSound(String soundKey) {
-        // Log sound playback or trigger LibGDX Sound when loaded
-        System.out.println("[AssetManager] Playing sound: " + soundKey);
+        float vol = getEffectiveSfxVolume();
+        Object entry = soundMap.get(soundKey);
+        if (entry instanceof Sound sound) {
+            if (vol > 0.001f) {
+                sound.play(vol);
+            }
+            return;
+        }
+        if (vol > 0.001f) {
+            System.out.println("[AssetManager] Playing sound: " + soundKey + " (vol=" + String.format("%.2f", vol) + ")");
+        }
     }
 
-    // ====================================================
-    // Resource Cleanup
-    // ====================================================
     public void dispose() {
-        for (Texture texture : textures.values()) {
-            if (texture != null) texture.dispose();
+        if (playerSheet != null) {
+            playerSheet.dispose();
+            playerSheet = null;
         }
-        textures.clear();
-        textureRegions.clear();
-        animations.clear();
-
-        initialized = false;
+        for (Object obj : soundMap.values()) {
+            if (obj instanceof Sound s) {
+                s.dispose();
+            } else if (obj instanceof Music m) {
+                m.dispose();
+            }
+        }
+        playerAnimations.clear();
+        soundMap.clear();
+        spritesLoaded = false;
     }
 }

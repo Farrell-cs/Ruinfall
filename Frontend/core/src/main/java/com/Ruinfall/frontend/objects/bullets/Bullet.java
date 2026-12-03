@@ -2,6 +2,7 @@ package com.Ruinfall.frontend.objects.bullets;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.Player;
@@ -119,6 +120,10 @@ public class Bullet extends GameObject {
 
     public int getDamage() {
         return damage;
+    }
+
+    public BulletType getBulletType() {
+        return bulletType;
     }
 
     public boolean getIsPlayerBullet() {
@@ -242,6 +247,9 @@ public class Bullet extends GameObject {
             emitHitVfx();
             destroy();
         } else if (!isPlayerBullet && other instanceof Player player) {
+            if (player instanceof PlayerController pc && pc.isDashInvulnerable()) {
+                return;
+            }
             player.takeDamage(damage);
             emitHitVfx();
             destroy();
