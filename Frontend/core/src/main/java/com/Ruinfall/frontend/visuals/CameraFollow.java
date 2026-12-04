@@ -108,6 +108,17 @@ public class CameraFollow {
         snapToTarget();
     }
 
+    /**
+     * Updates world bounds / viewport dynamically (e.g., on wall breach or window resize)
+     * without clearing active trauma shake or resetting camera smoothing.
+     */
+    public void updateWorldBounds(Rectangle bounds, Viewport viewport) {
+        this.currentRoom = null;
+        this.transitioning = false;
+        this.worldBounds = bounds != null ? new Rectangle(bounds) : null;
+        this.viewport = viewport;
+    }
+
     public Rectangle getWorldBounds() {
         return worldBounds != null ? new Rectangle(worldBounds) : null;
     }

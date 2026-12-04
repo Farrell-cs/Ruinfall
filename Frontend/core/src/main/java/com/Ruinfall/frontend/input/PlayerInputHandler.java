@@ -16,11 +16,12 @@ public class PlayerInputHandler {
     private boolean grapplePressed;
     private boolean swingPressed;
     private boolean bombPressed;
-    private boolean respawnPressedThisFrame;
+    private boolean ultimatePressed;
     private boolean toggleDashesPressedThisFrame;
 
     private float jumpBufferTimer;
     private float dashBufferTimer;
+    private float ultimateBufferTimer;
     private boolean crouchDashBuffered;
 
     private float jumpBufferDuration = 0.10f;
@@ -40,6 +41,7 @@ public class PlayerInputHandler {
         int swingKey = settings.getKeybind(GameSettings.Action.SWING);
         int grappleKey = settings.getKeybind(GameSettings.Action.GRAPPLE);
         int bombKey = settings.getKeybind(GameSettings.Action.DROP_BOMB);
+        int ultimateKey = settings.getKeybind(GameSettings.Action.ULTIMATE);
 
         boolean left = Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(leftKey);
         boolean right = Gdx.input.isKeyPressed(Input.Keys.RIGHT) || Gdx.input.isKeyPressed(rightKey);
@@ -88,7 +90,10 @@ public class PlayerInputHandler {
                       Gdx.input.isKeyJustPressed(bombKey) ||
                       Gdx.input.isButtonJustPressed(Input.Buttons.RIGHT);
 
-        respawnPressedThisFrame = Gdx.input.isKeyJustPressed(Input.Keys.R);
+        ultimatePressed = Gdx.input.isKeyJustPressed(ultimateKey);
+        if (ultimatePressed) {
+            ultimateBufferTimer = 0.12f;
+        }
         toggleDashesPressedThisFrame = Gdx.input.isKeyJustPressed(Input.Keys.T);
     }
 
@@ -107,6 +112,9 @@ public class PlayerInputHandler {
             if (dashBufferTimer <= 0.0f) {
                 crouchDashBuffered = false;
             }
+        }
+        if (ultimateBufferTimer > 0.0f) {
+            ultimateBufferTimer = Math.max(0.0f, ultimateBufferTimer - dt);
         }
     }
 
@@ -175,8 +183,17 @@ public class PlayerInputHandler {
         return bombPressed;
     }
 
-    public boolean isRespawnPressedThisFrame() {
-        return respawnPressedThisFrame;
+    public boolean isUltimatePressed() {
+        return ultimatePressed || ultimateBufferTimer > 0.0f;
+    }
+
+    public boolean consumeUltimatePressed() {
+        if (!isUltimatePressed()) {
+            return false;
+        }
+        ultimatePressed = false;
+        ultimateBufferTimer = 0.0f;
+        return true;
     }
 
     public boolean isToggleDashesPressedThisFrame() {
@@ -203,5 +220,10 @@ public class PlayerInputHandler {
 
     public void triggerBombForTest(boolean pressed) {
         this.bombPressed = pressed;
+    }
+
+    public void triggerUltimateForTest(boolean pressed) {
+        this.ultimatePressed = pressed;
+        this.ultimateBufferTimer = pressed ? 0.12f : 0.0f;
     }
 }

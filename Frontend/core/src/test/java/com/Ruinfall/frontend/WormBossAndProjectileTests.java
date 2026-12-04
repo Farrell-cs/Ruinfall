@@ -7,6 +7,7 @@ import com.Ruinfall.frontend.objects.Interactables.PlayerBomb;
 import com.Ruinfall.frontend.objects.Interactables.RegeneratingStalactite;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.ShieldPillar;
+import com.Ruinfall.frontend.objects.hazards.LavaHazard;
 import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
@@ -21,6 +22,7 @@ import com.Ruinfall.frontend.objects.enemies.WormBoss;
 import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonCoreColumnMovement;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonDashSweepMovement;
+import com.Ruinfall.frontend.objects.patterns.bulletStrategy.TrackingBulletMovement;
 import com.Ruinfall.frontend.objects.patterns.projectile.BubbleBullet;
 import com.Ruinfall.frontend.objects.patterns.projectile.LinearBullet;
 import com.Ruinfall.frontend.objects.patterns.projectile.RadialBurst;
@@ -31,6 +33,7 @@ import com.Ruinfall.frontend.states.SwingState;
 import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.BossArenaSession;
 import com.Ruinfall.frontend.systems.BulletManager;
+import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.systems.GameSettings;
 import com.Ruinfall.frontend.visuals.CameraFollow;
 import com.Ruinfall.frontend.visuals.CameraShake;
@@ -41,6 +44,7 @@ import com.Ruinfall.frontend.visuals.ParticleSystem;
 import com.Ruinfall.frontend.visuals.VfxManager;
 import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.OneWayPlatform;
+import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -72,6 +76,8 @@ public class WormBossAndProjectileTests {
         testBossCheckpointReducedOrbCapStage3PillarsShieldAndBlink();
         testBarrelLootTablePlayerShieldAndDashInvincibility();
         testSettingsKeybindsVfxAndStage3ShieldBoundsFix();
+        testPauseRestartStage2TeleportDartsAndShockwaveUltimate();
+        testResolutionControlsLightningBlitzWallBreachVolcanicLavaAndCrystals();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -1710,6 +1716,412 @@ public class WormBossAndProjectileTests {
 
         bm.clearAll();
         EffectManager.getInstance().clearAll();
+        settings.resetToDefaults();
+    }
+
+    private static void testPauseRestartStage2TeleportDartsAndShockwaveUltimate() {
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+        GameSettings settings = GameSettings.getInstance();
+        settings.resetToDefaults();
+        settings.setHasShockwaveUltimate(false);
+
+        // 1. BossArenaSession: death retry preserves Stage 2/3 checkpoint, while reset() clears back to Stage 1
+        BossArenaSession session = new BossArenaSession();
+        session.recordStage(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE);
+        assertEqual(3, session.getHighestReachedBossStage(), "Session records Stage 3 checkpoint");
+        session.onPlayerDeath();
+        assertEqual(3, session.getHighestReachedBossStage(), "Death retry retains Stage 3 checkpoint");
+        session.onRetry();
+        assertEqual(3, session.getHighestReachedBossStage(), "After retry resumes, Stage 3 checkpoint stays active");
+        session.reset();
+        assertEqual(1, session.getHighestReachedBossStage(),
+            "Full Pause Menu Restart (session.reset()) clears checkpoint back to Stage 1");
+
+        // 2. Stage 2 Spontaneous Diagonal Teleport-Darts
+        BoxRoom room = new BoxRoom(101L);
+        Rectangle bounds = room.getArenaBounds();
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(6.0f, 5.0f);
+
+        BulletManager bm = new BulletManager();
+        FakeDragon s2Dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            0f, 12f, "DartDragon", 300, bounds
+        );
+        s2Dragon.setArenaSolids(room.getBlocks());
+        s2Dragon.startAtStage(2);
+        DragonDashSweepMovement s2Move = s2Dragon.getStage2Movement();
+
+        boolean sawTelegraph = false;
+        boolean sawDiagonalDart = false;
+        float recordedTelegraphDur = 0f;
+        float peakDartSpeed = 0f;
+        for (int i = 0; i < 420; i++) {
+            // Move player slightly so subsequent spontaneous anchors sweep varied vectors
+            if (i == 180) {
+                player.getMotor().teleport(-10.0f, 11.0f);
+            }
+            s2Dragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+            if (s2Move.getPhase() == DragonDashSweepMovement.Phase.TELEGRAPH && !s2Move.isBlitzActive()) {
+                sawTelegraph = true;
+                recordedTelegraphDur = s2Move.getTelegraphDuration();
+            }
+            if (s2Move.getPhase() == DragonDashSweepMovement.Phase.HYPER_DASH) {
+                peakDartSpeed = Math.max(peakDartSpeed, s2Move.getCurrentDashSpeed());
+                if (Math.abs(s2Move.getDartDirX()) > 0.1f && Math.abs(s2Move.getDartDirY()) > 0.05f) {
+                    sawDiagonalDart = true;
+                }
+            }
+        }
+        assertTrue(sawTelegraph, "Stage 2 triggers spontaneous spatial-rift aim telegraph");
+        assertTrue(recordedTelegraphDur >= DragonDashSweepMovement.MIN_TELEGRAPH_DURATION - 0.001f
+            && recordedTelegraphDur <= DragonDashSweepMovement.MAX_TELEGRAPH_DURATION + 0.001f,
+            "Stage 2 telegraph duration lies strictly in [0.35s, 0.45s]");
+        assertTrue(s2Move.getTeleportDartCount() >= 2,
+            "Stage 2 performs multiple spontaneous teleport-darts within ~7s at random 1.4s-2.8s intervals");
+        assertTrue(peakDartSpeed > 28.0f, "Stage 2 diagonal teleport-dart launches at high speed");
+        assertTrue(sawDiagonalDart, "Stage 2 teleport-dart executes diagonal/aimed vector toward player");
+        assertTrue(!s2Dragon.getSlimeHazards().isEmpty() || !bm.getActiveBullets().isEmpty(),
+            "Stage 2 darts leave trailing slime hazards and projectiles");
+        assertTrue(s2Move.getWaitTimer() <= DragonDashSweepMovement.MAX_TELEPORT_INTERVAL + 0.05f,
+            "Stage 2 next wait timer respects 1.4s-2.8s upper bound");
+
+        // 3. Post-Tutorial Unlockable Ultimate Progression, Cooldown & Keybind Conflict Check
+        assertTrue(!settings.hasShockwaveUltimate(), "hasShockwaveUltimate defaults to false on fresh save");
+        assertTrue(settings.getKeybind(GameSettings.Action.ULTIMATE) != settings.getKeybind(GameSettings.Action.DROP_BOMB)
+            && settings.getKeybind(GameSettings.Action.ULTIMATE) != settings.getKeybind(GameSettings.Action.SWING),
+            "ULTIMATE default keybind does not conflict with DROP_BOMB or SWING");
+
+        assertTrue(!player.tryTriggerShockwaveUltimate(settings.hasShockwaveUltimate()),
+            "Shockwave Ultimate cannot trigger before being unlocked");
+        assertTrue(settings.unlockShockwaveUltimate(), "First unlockShockwaveUltimate() transitions false -> true");
+        assertTrue(!settings.unlockShockwaveUltimate(), "Second unlockShockwaveUltimate() reports already unlocked");
+
+        final int[] ultEvents = {0};
+        GameEventBus.GameEventListener ultListener = (ev, payload) -> {
+            if (ev == GameEventBus.GameEvent.PLAYER_SHOCKWAVE_ULTIMATE) {
+                ultEvents[0]++;
+            }
+        };
+        GameEventBus.getInstance().subscribe(GameEventBus.GameEvent.PLAYER_SHOCKWAVE_ULTIMATE, ultListener);
+
+        // Input buffer test + 18s cooldown gating
+        player.getInput().triggerUltimateForTest(true);
+        assertTrue(player.getInput().consumeUltimatePressed(), "Ultimate input buffer consumes press once cleanly");
+        assertTrue(!player.getInput().consumeUltimatePressed(), "Consumed ultimate press does not double-fire");
+        assertTrue(player.tryTriggerShockwaveUltimate(settings.hasShockwaveUltimate()),
+            "Unlocked Shockwave Ultimate triggers cleanly when ready");
+        assertTrue(player.getUltimateCooldownRemaining() >= 17.9f,
+            "Shockwave Ultimate enters 18s cooldown immediately after use");
+        assertTrue(!player.tryTriggerShockwaveUltimate(true),
+            "Shockwave Ultimate rejects activation while on cooldown");
+
+        // Tick down 18s physics steps to recharge
+        player.getMotor().setSolids(room.getBlocks());
+        for (int i = 0; i < 60 * 18 + 10; i++) {
+            player.stepPhysics(1f / 60f);
+        }
+        assertTrue(player.canUseShockwaveUltimate(true),
+            "Shockwave Ultimate becomes ready again after 18s cooldown");
+
+        // 4. Bullet Conversion: Flips Ownership, Clears Tracking/Bubble, Redirects & Damages Targets, Recycles Pool
+        bm.clearAll();
+        int initialPooled = bm.getPooledCount();
+
+        player.getMotor().teleport(-5.0f, 3.0f);
+        float px = player.getPosition().x;
+        float py = player.getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
+
+        // Inside radius: normal enemy bullet, BubbleBullet, and TRACKING bullet
+        Bullet enemyLin = bm.spawnEnemyBullet(px + 2.0f, py + 1.0f, -6.0f, 0f, 1);
+        enemyLin.setBehavior(new LinearBullet(bounds, 2.0f));
+        Bullet enemyBubble = bm.spawnEnemyBullet(px - 2.5f, py + 0.5f, 5.0f, 0f, 1);
+        enemyBubble.setBehavior(new BubbleBullet(1.1f, 2.0f, 8.0f, false, bounds));
+        Bullet enemyTrack = bm.spawnTrackingBullet(px + 1.0f, py + 3.0f, 0f, -5.0f, 1);
+        enemyTrack.setMovementPattern(new TrackingBulletMovement(player, 5.0f, 2.6f, 4.2f, bounds));
+        // Outside radius: must remain enemy-owned!
+        Bullet enemyFar = bm.spawnEnemyBullet(px + 24.0f, py + 1.0f, -6.0f, 0f, 1);
+        enemyFar.setBehavior(new LinearBullet(bounds, 2.0f));
+
+        float dragonTargetX = 12.0f;
+        float dragonTargetY = 8.0f;
+        int converted = bm.applyShockwaveConversion(
+            px, py, PlayerController.SHOCKWAVE_ULTIMATE_RADIUS,
+            dragonTargetX, dragonTargetY, true, bounds
+        );
+        GameEventBus.getInstance().publish(
+            GameEventBus.GameEvent.PLAYER_SHOCKWAVE_ULTIMATE,
+            new EffectManager.ShockwaveUltimatePayload(px, py, PlayerController.SHOCKWAVE_ULTIMATE_RADIUS, converted)
+        );
+
+        assertEqual(3, converted, "Shockwave converts all 3 in-radius enemy bullets cleanly");
+        assertEqual(1, ultEvents[0], "Shockwave Ultimate publishes VFX event");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0 && fx.getParticles().getActiveRingCount() > 0,
+            "Shockwave emits expanding circular shockwave ring + particles");
+
+        assertTrue(enemyLin.getIsPlayerBullet() && enemyLin.isConvertedByUltimate(), "Linear enemy bullet flipped to player-owned");
+        assertTrue(enemyBubble.getIsPlayerBullet() && !(enemyBubble.getBehavior() instanceof BubbleBullet),
+            "Converted BubbleBullet clears split enemy behavior");
+        assertTrue(enemyTrack.getIsPlayerBullet() && enemyTrack.getMovementPattern() == null,
+            "Converted Tracking bullet clears player-seeking TrackingBulletMovement");
+        assertTrue(enemyLin.getSpeed() >= 20.0f, "Converted bullets gain boosted velocity");
+        assertTrue(enemyLin.getVx() > 0f, "Converted bullet velocity redirects toward target (+X)");
+        assertTrue(!enemyFar.getIsPlayerBullet(), "Out-of-radius enemy bullet remains enemy-owned");
+
+        // Converted bullets damage FakeDragon (when unshielded), HomingOrb, and Barrels, and recycle back to pool
+        int preHp = s2Dragon.getHp();
+        s2Dragon.takeDamage(enemyLin.getDamage(), FakeDragon.DamageSource.PROJECTILE,
+            enemyLin.getX(), enemyLin.getY(), enemyLin.getVx(), enemyLin.getVy());
+        assertTrue(s2Dragon.getHp() < preHp, "Converted player bullet damages FakeDragon when unshielded");
+
+        // Respects Stage 3 shield barrier when intact
+        s2Dragon.startAtStage(3);
+        assertTrue(s2Dragon.isShieldActive(), "Stage 3 starts shielded with intact pillars");
+        int shieldedHp = s2Dragon.getHp();
+        s2Dragon.takeDamage(enemyBubble.getDamage(), FakeDragon.DamageSource.PROJECTILE,
+            s2Dragon.getHeadCenterX(), s2Dragon.getHeadCenterY(), 1f, 0f);
+        assertEqual(shieldedHp, s2Dragon.getHp(), "Converted player bullet respects Stage 3 shield barrier");
+
+        // Damages HomingOrb & Barrels and recycles cleanly
+        HomingOrb orb = new HomingOrb(5.0f, 5.0f, bounds);
+        int orbHpBefore = orb.getHp();
+        orb.takeDamage(enemyTrack.getDamage());
+        assertTrue(!orb.isActive() || orb.getHp() < orbHpBefore, "Converted bullet damages HomingOrb");
+
+        Barrels barrel = new Barrels(4.0f, 2.0f, true);
+        barrel.takeHit(enemyLin.getDamage());
+        assertTrue(!barrel.isActive(), "Converted bullet breaks Barrels cleanly");
+
+        // Destroy converted bullets and step BulletManager -> returns cleanly to pool without spawning enemy children
+        enemyLin.destroy();
+        enemyBubble.destroy();
+        enemyTrack.destroy();
+        enemyFar.destroy();
+        bm.update(1f / 60f);
+        assertEqual(0, bm.getActiveBullets().size(),
+            "All converted bullets clean up without spawning BubbleBullet enemy children");
+        assertEqual(initialPooled, bm.getPooledCount(),
+            "All bullets return cleanly to BulletManager's pool");
+
+        GameEventBus.getInstance().unsubscribe(GameEventBus.GameEvent.PLAYER_SHOCKWAVE_ULTIMATE, ultListener);
+        fx.clearAll();
+        settings.setHasShockwaveUltimate(false);
+        settings.resetToDefaults();
+    }
+
+    private static void testResolutionControlsLightningBlitzWallBreachVolcanicLavaAndCrystals() {
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+        GameSettings settings = GameSettings.getInstance();
+        settings.resetToDefaults();
+
+        // 1. Resolution selector & Fullscreen/Windowed toggle (headless-safe)
+        assertEqual(GameSettings.Resolution.RES_1280_720, settings.getResolution(), "Default resolution is 1280x720");
+        assertEqual(GameSettings.Resolution.RES_1600_900, settings.cycleResolution(1), "Cycles to 1600x900");
+        assertEqual(GameSettings.Resolution.RES_1920_1080, settings.cycleResolution(1), "Cycles to 1920x1080");
+        assertEqual(GameSettings.Resolution.RES_2560_1440, settings.cycleResolution(1), "Cycles to 2560x1440");
+        assertEqual(GameSettings.Resolution.RES_1280_720, settings.cycleResolution(1), "Wraps back to 1280x720");
+        assertTrue(!settings.isFullscreen(), "Default display mode is Windowed");
+        assertTrue(settings.toggleFullscreen(), "Toggles fullscreen on");
+        settings.applyDisplayMode(); // must be headless-safe (Gdx.graphics == null)
+        settings.resetToDefaults();
+        assertEqual(GameSettings.Resolution.RES_1280_720, settings.getResolution(), "resetToDefaults restores 1280x720");
+        assertTrue(!settings.isFullscreen(), "resetToDefaults restores Windowed mode");
+
+        // 2. Stage 1 -> Stage 2 Scripted Wall-Breach Transition & BoxRoom Alcove Expansion
+        BoxRoom room = new BoxRoom(404L);
+        Rectangle arenaBounds = room.getArenaBounds();
+        Rectangle initialOuter = room.getOuterBounds();
+        BulletManager bm = new BulletManager();
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(0f, 5f);
+
+        final int[] breachEvents = {0};
+        final int[] volcanicEvents = {0};
+        final int[] lavaEvents = {0};
+        final EffectManager.WallBreachPayload[] lastBreach = {null};
+
+        GameEventBus.GameEventListener transitionListener = (ev, payload) -> {
+            if (ev == GameEventBus.GameEvent.BOSS_WALL_BREACH && payload instanceof EffectManager.WallBreachPayload wp) {
+                breachEvents[0]++;
+                lastBreach[0] = wp;
+            } else if (ev == GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING) {
+                volcanicEvents[0]++;
+            } else if (ev == GameEventBus.GameEvent.PLAYER_HIT_LAVA) {
+                lavaEvents[0]++;
+            }
+        };
+        GameEventBus.getInstance().subscribe(GameEventBus.GameEvent.BOSS_WALL_BREACH, transitionListener);
+        GameEventBus.getInstance().subscribe(GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING, transitionListener);
+        GameEventBus.getInstance().subscribe(GameEventBus.GameEvent.PLAYER_HIT_LAVA, transitionListener);
+
+        FakeDragon dragon = com.Ruinfall.frontend.systems.EntityFactory.createFakeDragon(
+            32.0f, 12.0f, "VolcanicDragon", 300, arenaBounds
+        );
+        dragon.setArenaSolids(room.getBlocks());
+        dragon.setShieldPillarSupplier(room::createShieldPillars);
+
+        // Deal damage pushing HP from 300 -> 180 (Stage 2 threshold) -> triggers WALL_BREACH
+        dragon.takeDamage(120, FakeDragon.DamageSource.EXPLOSION, 32f, 12f, 1f, 0f);
+        assertEqual(FakeDragon.Stage.STAGE_2_SIDE_SWEEPS, dragon.getCurrentStage(),
+            "FakeDragon enters Stage 2 on reaching 60% HP");
+        assertEqual(FakeDragon.TransitionState.WALL_BREACH, dragon.getTransitionState(),
+            "Stage 1 -> Stage 2 initiates scripted WALL_BREACH surge transition");
+
+        for (int i = 0; i < 90 && !dragon.hasBreachedWall(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertTrue(dragon.hasBreachedWall() && breachEvents[0] >= 1 && lastBreach[0] != null,
+            "FakeDragon smashes into outer cavern wall and publishes BOSS_WALL_BREACH");
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0,
+            "Wall breach spawns flying stone debris and spark bursts");
+
+        int solidCountBefore = room.getBlocks().size();
+        room.breachOuterWall(lastBreach[0].wallSide, lastBreach[0].y);
+        Rectangle breachedOuter = room.getOuterBounds();
+        assertTrue(room.isWallBreached(), "BoxRoom marks outer cavern wall breached");
+        assertTrue(breachedOuter.width >= initialOuter.width + BoxRoom.BREACH_ALCOVE_DEPTH - 0.1f,
+            "BoxRoom expands outer cavern bounds into deeper breached chamber alcove");
+        assertTrue(room.getBlocks().size() > solidCountBefore,
+            "BoxRoom carves enclosed alcove walls so entities remain bounded");
+
+        // Finish transition rollout
+        for (int i = 0; i < 60 && dragon.getTransitionState() != FakeDragon.TransitionState.NONE; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertEqual(FakeDragon.TransitionState.NONE, dragon.getTransitionState(),
+            "Wall-breach transition finishes smoothly into Stage 2 combat");
+
+        // 3. Stage 2 Lightning Speed (~2.0x-2.5x), Sub-Frame Spine Interpolation & Blitz Sub-Phase
+        DragonDashSweepMovement s2Move = dragon.getStage2Movement();
+        float maxLightningSpeed = 0f;
+        float maxAdjacentSegmentGap = 0f;
+        boolean sawBlitzTelegraph = false;
+        float blitzTelegraphDur = 0f;
+        boolean sawDiagonalOrVerticalBlitz = false;
+
+        for (int i = 0; i < 660; i++) {
+            if (i % 90 == 0) {
+                player.getMotor().teleport(i % 180 == 0 ? 12.0f : -12.0f, 9.0f);
+            }
+            dragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+
+            if (s2Move.getPhase() == DragonDashSweepMovement.Phase.HYPER_DASH) {
+                maxLightningSpeed = Math.max(maxLightningSpeed, s2Move.getCurrentDashSpeed());
+                if (s2Move.isBlitzActive() && Math.abs(s2Move.getDartDirY()) > 0.25f) {
+                    sawDiagonalOrVerticalBlitz = true;
+                }
+            }
+            if (s2Move.isBlitzTelegraph()) {
+                sawBlitzTelegraph = true;
+                blitzTelegraphDur = s2Move.getTelegraphDuration();
+            }
+            List<com.Ruinfall.frontend.objects.enemies.DragonSegment> segs = dragon.getSegments();
+            for (int s = 1; s < segs.size(); s++) {
+                float gap = (float) Math.hypot(
+                    segs.get(s).getCenterX() - segs.get(s - 1).getCenterX(),
+                    segs.get(s).getCenterY() - segs.get(s - 1).getCenterY()
+                );
+                maxAdjacentSegmentGap = Math.max(maxAdjacentSegmentGap, gap);
+            }
+        }
+        assertTrue(maxLightningSpeed >= 68.0f,
+            "Stage 2 lightning dash velocity reaches extreme >= 68 u/s (~2.2x+ speedup)");
+        assertTrue(sawBlitzTelegraph && s2Move.getTotalBlitzDarts() >= 3,
+            "Stage 2 Multi-Directional Blitz Sub-Phase executes rapid consecutive blitz strikes");
+        assertNear(DragonDashSweepMovement.BLITZ_TELEGRAPH_DURATION, blitzTelegraphDur, 0.01f,
+            "Blitz telegraph locks at crisp ~0.25s");
+        assertTrue(s2Move.getCompletedBlitzChains() >= 1,
+            "Blitz Sub-Phase completes a full 3-5 strike chain cleanly");
+        assertTrue(sawDiagonalOrVerticalBlitz,
+            "Blitz strikes attack from alternating diagonal and vertical dive vectors");
+        assertTrue(maxAdjacentSegmentGap <= FakeDragon.DEFAULT_SEGMENT_SPACING + 0.12f,
+            "High-frequency spine sub-stepping keeps all 60 segments intact without stretching at high speed (maxGap="
+                + String.format(java.util.Locale.US, "%.2f", maxAdjacentSegmentGap) + ")");
+
+        // 4. Stage 2 -> Stage 3 Volcanic Awakening + Crimson Dragon + Volcanic Particles + Insta-Kill Lava Pits
+        dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, 0f, 10f, 1f, 0f); // 80/300 -> Stage 3
+        assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(),
+            "FakeDragon transitions to Stage 3");
+        assertTrue(volcanicEvents[0] >= 1, "Stage 2 -> Stage 3 publishes BOSS_VOLCANIC_AWAKENING event");
+        assertTrue(dragon.isVolcanicForm(), "FakeDragon shifts into glowing molten crimson volcanic form");
+
+        fx.clearAll();
+        for (int i = 0; i < 40; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertTrue(fx.getParticles().getActiveParticleCount() > 0,
+            "Volcanic FakeDragon emits continuous fire & ember particles from head, limbs & spine");
+
+        CaveAtmosphereRenderer atmo = new CaveAtmosphereRenderer();
+        atmo.setVolcanicTheme(true);
+        ParticleSystem vBg = new ParticleSystem();
+        ParticleSystem vFg = new ParticleSystem();
+        for (int i = 0; i < 12; i++) {
+            atmo.update(0.15f);
+            atmo.updateBossCavernParticles(0.15f, -20f, 20f, 0f, 22f, arenaBounds, vBg, vFg);
+            vBg.update(0.05f);
+            vFg.update(0.05f);
+        }
+        assertTrue(vBg.getActiveParticleCount() > 0 && vFg.getActiveParticleCount() > 0,
+            "Volcanic CaveAtmosphereRenderer fills both background & foreground layers with magma embers and ash");
+
+        List<LavaHazard> lavas = room.createLavaHazards();
+        assertEqual(2, lavas.size(), "BoxRoom replaces floor spike pits with 2 molten LavaHazards");
+        LavaHazard lava = lavas.get(0);
+        assertTrue(!lava.isPogoable(), "LavaHazard cannot be pogoed");
+        player.resetHealth();
+        player.activateShield();
+        player.setDashInvulnerable(true);
+        player.getMotor().teleport(lava.getX() + lava.getWidth() * 0.5f, lava.getY() + 0.1f);
+        assertTrue(lava.overlaps(player), "Player overlaps molten lava pit");
+        assertTrue(lava.applyTo(player), "LavaHazard contact triggers lethal hit");
+        assertEqual(0, player.getHp(), "LavaHazard instantly kills player even with full HP, shield & dash state");
+        assertTrue(!player.isAlive(), "Player isAlive() is false immediately after touching lava");
+        assertTrue(lavaEvents[0] >= 1, "Lava contact publishes PLAYER_HIT_LAVA VFX event");
+
+        // 5. Concept-Art Arena Enhancements: Reflective CrystalStalactite Overhangs, High-Vis Pit Grapples & Pit Pillars
+        List<CrystalStalactite> crystals = room.createCrystalStalactites();
+        assertTrue(crystals.size() >= 4, "Arena places >= 4 CrystalStalactite anchors across ceiling & upper overhangs");
+        CrystalStalactite testCrystal = crystals.get(crystals.size() - 1);
+        Bullet b = bm.spawnEnemyBullet(testCrystal.getX(), testCrystal.getY(), 10f, 0f, 1);
+        testCrystal.onCollision(b);
+        assertEqual(1, testCrystal.getReflectCount(), "CrystalStalactite records projectile refraction");
+        assertTrue(b.getVx() < 0f, "CrystalStalactite blocks & refracts incoming horizontal projectile");
+
+        dragon.startAtStage(2);
+        testCrystal.onEntityHit(dragon);
+        assertTrue(dragon.isStunned(), "Knocking CrystalStalactite onto FakeDragon applies heavy stun");
+
+        List<GrapplePoint> grapples = room.createGrappleNetwork();
+        assertEqual(4, grapples.size(), "BoxRoom keeps trimmed 4-anchor GrapplePoint network");
+        int highVisCount = 0;
+        for (GrapplePoint gp : grapples) {
+            if (gp.isHighVisibility()) highVisCount++;
+        }
+        assertEqual(2, highVisCount, "Pit-crossing GrapplePoint anchors are marked high-visibility above lava pits");
+
+        List<SolidBlock> pillars = room.getClimbPillars();
+        assertTrue(pillars.size() >= 4, "Arena places wall-jumpable stone pillars above lava pits alongside flanking pillars");
+        boolean hasPitPillar = false;
+        for (SolidBlock p : pillars) {
+            float pxCenter = p.getBounds().x + p.getBounds().width * 0.5f;
+            if (Math.abs(pxCenter) > 13.5f && Math.abs(pxCenter) < 22.5f && p.getBounds().y >= 2.0f) {
+                hasPitPillar = true;
+                break;
+            }
+        }
+        assertTrue(hasPitPillar, "Wall-jumpable stone pillars sit directly above sunken lava pit gaps");
+
+        GameEventBus.getInstance().unsubscribe(GameEventBus.GameEvent.BOSS_WALL_BREACH, transitionListener);
+        GameEventBus.getInstance().unsubscribe(GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING, transitionListener);
+        GameEventBus.getInstance().unsubscribe(GameEventBus.GameEvent.PLAYER_HIT_LAVA, transitionListener);
+        bm.clearAll();
+        fx.clearAll();
         settings.resetToDefaults();
     }
 

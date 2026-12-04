@@ -64,12 +64,17 @@ public class DragonSegment extends GameObject {
     }
 
     public void render(SpriteBatch batch, Texture blockTexture, float hitFlashTimer, float telegraphPulse) {
+        render(batch, blockTexture, hitFlashTimer, telegraphPulse, false);
+    }
+
+    public void render(SpriteBatch batch, Texture blockTexture, float hitFlashTimer, float telegraphPulse, boolean volcanicForm) {
         if (!active || batch == null || blockTexture == null) {
             return;
         }
         Color prev = batch.getColor();
         float cx = getCenterX();
         float cy = getCenterY();
+        float magmaPulse = volcanicForm ? (0.5f + 0.5f * MathUtils.sin(owner.getStateTime() * 8.5f + segmentIndex * 0.45f)) : 0f;
 
         // Render Eocaecilia front/hind limbs perpendicular to body rotation
         if (hasLimbs) {
@@ -82,7 +87,9 @@ public class DragonSegment extends GameObject {
 
             Color limbColor = hitFlashTimer > 0f
                 ? Color.WHITE
-                : new Color(0.28f, 0.16f, 0.22f, 1f);
+                : (volcanicForm
+                    ? new Color(0.95f, 0.28f + 0.22f * magmaPulse, 0.10f, 1f)
+                    : new Color(0.28f, 0.16f, 0.22f, 1f));
             batch.setColor(limbColor);
 
             for (int side = -1; side <= 1; side += 2) {
@@ -107,9 +114,17 @@ public class DragonSegment extends GameObject {
             }
         }
 
-        // Segment body with hit-flash or Stage 2 telegraph highlight
+        // Segment body with hit-flash, Stage 3 volcanic molten crimson, or Stage 2 telegraph highlight
         if (hitFlashTimer > 0f) {
             batch.setColor(Color.WHITE);
+        } else if (volcanicForm) {
+            boolean even = (segmentIndex % 2 == 0);
+            batch.setColor(
+                even ? 0.96f : 0.78f,
+                (even ? 0.20f : 0.12f) + 0.16f * magmaPulse,
+                0.08f + 0.06f * magmaPulse,
+                1.0f
+            );
         } else if (telegraphPulse > 0f) {
             batch.setColor(
                 MathUtils.lerp(color.r, 1.0f, telegraphPulse * 0.65f),
@@ -133,6 +148,25 @@ public class DragonSegment extends GameObject {
             blockTexture.getHeight(),
             false, false
         );
+
+        // Glowing magma fissure spine core when transformed into volcanic crimson form
+        if (volcanicForm && hitFlashTimer <= 0f) {
+            float coreW = width * 0.48f;
+            float coreH = height * 0.48f;
+            batch.setColor(1.0f, 0.55f + 0.35f * magmaPulse, 0.14f, 0.85f);
+            batch.draw(
+                blockTexture,
+                cx - coreW * 0.5f, cy - coreH * 0.5f,
+                coreW * 0.5f, coreH * 0.5f,
+                coreW, coreH,
+                1f, 1f,
+                rotationDeg,
+                0, 0,
+                blockTexture.getWidth(),
+                blockTexture.getHeight(),
+                false, false
+            );
+        }
         batch.setColor(prev);
     }
 

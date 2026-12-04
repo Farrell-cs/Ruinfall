@@ -22,6 +22,7 @@ public class GrapplePoint extends GameObject {
     private float cooldownTimer = 0f;
     private final float cooldownDuration = 0.18f;
     private boolean targeted = false;
+    private boolean highVisibility = false;
 
     private final Circle rangeCircle;
     private final Vector2 centerPos;
@@ -80,6 +81,14 @@ public class GrapplePoint extends GameObject {
         return targeted;
     }
 
+    public void setHighVisibility(boolean highVisibility) {
+        this.highVisibility = highVisibility;
+    }
+
+    public boolean isHighVisibility() {
+        return highVisibility;
+    }
+
     public float getGrappleRadius() {
         return grappleRadius;
     }
@@ -101,6 +110,12 @@ public class GrapplePoint extends GameObject {
         if (batch == null || blockTexture == null || !active) return;
 
         float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 5.0f);
+
+        // High-visibility beacons above hazards emit a crisp always-on perimeter ring
+        if (highVisibility && currentState == GrappleState.IDLE) {
+            drawRing(batch, blockTexture, centerPos.x, centerPos.y, Math.max(width, height) * (1.35f + 0.20f * pulse), 0.06f, 20, 1.0f, 0.92f, 0.38f, 0.65f + 0.25f * pulse);
+            drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.035f, 28, 0.38f, 0.94f, 1.0f, 0.12f + 0.06f * pulse);
+        }
 
         // Draw circular latch-range ring when player is within radius or actively grappling
         if (currentState == GrappleState.IN_RANGE || currentState == GrappleState.ACTIVE) {

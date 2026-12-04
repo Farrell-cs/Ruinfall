@@ -66,8 +66,18 @@ public class CaveAtmosphereRenderer {
     private final Color bossMidRockColor = new Color(0.07f, 0.11f, 0.18f, 1.0f);
     private final Color bossCrystalCore = new Color(0.38f, 0.90f, 0.96f, 0.75f);
     private final Color bossCrystalGlow = new Color(0.32f, 0.78f, 0.95f, 0.11f);
+    private boolean volcanicTheme = false;
+
+    public void setVolcanicTheme(boolean volcanicTheme) {
+        this.volcanicTheme = volcanicTheme;
+    }
+
+    public boolean isVolcanicTheme() {
+        return volcanicTheme;
+    }
 
     public void reset() {
+        volcanicTheme = false;
         sporeAccum = 0f;
         shaftMoteAccum = 0f;
         mistAccum = 0f;
@@ -335,6 +345,11 @@ public class CaveAtmosphereRenderer {
             return;
         }
 
+        if (volcanicTheme) {
+            updateVolcanicBossParticles(dt, left, right, bottom, top, arenaBounds, bg, fg);
+            return;
+        }
+
         // 1a. Background bioluminescent cave spores (deep drifting teal/jade/crystal-cyan diamonds)
         bossBgSporeAccum += dt * 11.0f;
         while (bossBgSporeAccum >= 1.0f) {
@@ -534,6 +549,79 @@ public class CaveAtmosphereRenderer {
     }
 
     /**
+     * Volcanic Awakening atmosphere: hot rising magma embers, crimson heat sparks,
+     * and swirling volcanic ash across background and foreground ParticleSystem layers.
+     */
+    private void updateVolcanicBossParticles(
+        float dt,
+        float left,
+        float right,
+        float bottom,
+        float top,
+        Rectangle arenaBounds,
+        ParticleSystem bg,
+        ParticleSystem fg
+    ) {
+        // 1. Intense rising magma embers
+        bossEmberAccum += dt * 22.0f;
+        while (bossEmberAccum >= 1.0f) {
+            bossEmberAccum -= 1.0f;
+            float ex = MathUtils.random(left, right);
+            float ey = MathUtils.random(bottom, Math.min(top, arenaBounds.y + 8.5f));
+            boolean whiteHot = MathUtils.randomBoolean(0.24f);
+            Color startCol = whiteHot
+                ? new Color(1.0f, 0.88f, 0.35f, MathUtils.random(0.65f, 0.92f))
+                : new Color(1.0f, MathUtils.random(0.22f, 0.48f), 0.08f, MathUtils.random(0.60f, 0.92f));
+            Color endCol = new Color(0.85f, 0.10f, 0.04f, 0.0f);
+            ParticleSystem layer = MathUtils.randomBoolean(0.55f) ? bg : fg;
+            layer.emitEmber(
+                ex, ey,
+                MathUtils.random(-0.9f, 0.9f),
+                MathUtils.random(1.8f, 4.8f),
+                MathUtils.random(0.09f, 0.18f),
+                MathUtils.random(1.4f, 3.0f),
+                startCol, endCol
+            );
+        }
+
+        // 2. Drifting scorched volcanic ash flakes
+        bossBgSporeAccum += dt * 12.0f;
+        while (bossBgSporeAccum >= 1.0f) {
+            bossBgSporeAccum -= 1.0f;
+            float ax = MathUtils.random(left, right);
+            float ay = MathUtils.random(bottom, top);
+            ParticleSystem layer = MathUtils.randomBoolean(0.6f) ? bg : fg;
+            layer.emitSpore(
+                ax, ay,
+                MathUtils.random(-0.65f, 0.45f),
+                MathUtils.random(-0.35f, 0.55f),
+                MathUtils.random(0.06f, 0.13f),
+                MathUtils.random(1.8f, 3.2f),
+                new Color(0.55f, 0.24f, 0.16f, MathUtils.random(0.32f, 0.55f))
+            );
+        }
+
+        // 3. Ceiling magma drips & glowing cinders
+        bossRockMoteAccum += dt * 4.5f;
+        while (bossRockMoteAccum >= 1.0f) {
+            bossRockMoteAccum -= 1.0f;
+            float cx = MathUtils.random(left, right);
+            float cy = MathUtils.random(Math.max(bottom, top - 3.0f), top);
+            bg.spawnFull(
+                cx, cy,
+                MathUtils.random(-0.4f, 0.4f), MathUtils.random(-2.2f, -0.8f),
+                0f, -3.0f, 0.8f,
+                MathUtils.random(0.9f, 1.8f),
+                MathUtils.random(0.08f, 0.15f), 0.03f,
+                1.0f, 45f, MathUtils.random(-90f, 90f),
+                new Color(1.0f, 0.42f, 0.12f, 0.72f),
+                new Color(0.65f, 0.12f, 0.04f, 0.0f),
+                0f, 0f, true, ParticleSystem.Shape.DIAMOND
+            );
+        }
+    }
+
+    /**
      * Renders subtle Stage 1-style parallax cavern pillars & glowing background crystal clusters
      * behind BoxRoom terrain in the FakeDragon crystal cavern.
      */
@@ -551,8 +639,12 @@ public class CaveAtmosphereRenderer {
         float botY = arenaBounds.y;
         float topY = arenaBounds.y + arenaBounds.height;
 
-        // Far parallax crystal-cavern stone pillars
-        batch.setColor(bossFarRockColor);
+        // Far parallax stone pillars
+        if (volcanicTheme) {
+            batch.setColor(0.11f, 0.04f, 0.05f, 1.0f);
+        } else {
+            batch.setColor(bossFarRockColor);
+        }
         float farShift = camX * 0.75f;
         int startFar = (int) Math.floor((left - farShift) / 11.0f) - 1;
         int endFar = (int) Math.ceil((right - farShift) / 11.0f) + 1;
@@ -564,7 +656,11 @@ public class CaveAtmosphereRenderer {
         }
 
         // Mid parallax stalagmites & ceiling arches
-        batch.setColor(bossMidRockColor);
+        if (volcanicTheme) {
+            batch.setColor(0.16f, 0.06f, 0.06f, 1.0f);
+        } else {
+            batch.setColor(bossMidRockColor);
+        }
         float midShift = camX * 0.50f;
         int startMid = (int) Math.floor((left - midShift) / 8.0f) - 1;
         int endMid = (int) Math.ceil((right - midShift) / 8.0f) + 1;
@@ -578,7 +674,12 @@ public class CaveAtmosphereRenderer {
             batch.draw(blockTexture, px + 2.0f, topY - ceilH, w * 0.75f, ceilH);
         }
 
-        // Subtle background glowing crystal clusters along cavern base
+        // Subtle background glowing crystal clusters / molten magma veins along cavern base
+        if (volcanicTheme) {
+            float heatPulse = 0.5f + 0.5f * MathUtils.sin(time * 3.2f);
+            batch.setColor(0.95f, 0.22f, 0.06f, 0.14f + 0.06f * heatPulse);
+            batch.draw(blockTexture, arenaBounds.x, botY, arenaBounds.width, 5.2f);
+        }
         int startCrys = (int) Math.floor(left / 14.0f) - 1;
         int endCrys = (int) Math.ceil(right / 14.0f) + 1;
         for (int i = startCrys; i <= endCrys; i++) {
@@ -587,10 +688,15 @@ public class CaveAtmosphereRenderer {
             float cy = botY + 1.4f + Math.abs(MathUtils.cos(i * 2.7f)) * 1.6f;
             float pulse = 0.85f + 0.15f * MathUtils.sin(time * 2.2f + i * 1.3f);
 
-            batch.setColor(bossCrystalGlow.r, bossCrystalGlow.g, bossCrystalGlow.b, bossCrystalGlow.a * pulse);
-            batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
-
-            batch.setColor(bossCrystalCore.r, bossCrystalCore.g, bossCrystalCore.b, bossCrystalCore.a * pulse);
+            if (volcanicTheme) {
+                batch.setColor(1.0f, 0.26f, 0.06f, 0.20f * pulse);
+                batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
+                batch.setColor(1.0f, 0.45f, 0.12f, 0.86f * pulse);
+            } else {
+                batch.setColor(bossCrystalGlow.r, bossCrystalGlow.g, bossCrystalGlow.b, bossCrystalGlow.a * pulse);
+                batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
+                batch.setColor(bossCrystalCore.r, bossCrystalCore.g, bossCrystalCore.b, bossCrystalCore.a * pulse);
+            }
             batch.draw(blockTexture, cx, cy, 0.34f, 1.45f);
             batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.95f);
             batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.74f);

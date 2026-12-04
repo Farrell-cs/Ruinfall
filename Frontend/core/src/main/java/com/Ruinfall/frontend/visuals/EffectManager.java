@@ -100,6 +100,27 @@ public class EffectManager {
         }
     }
 
+    public static final class ShockwaveUltimatePayload {
+        public final float x, y, radius;
+        public final int convertedCount;
+        public ShockwaveUltimatePayload(float x, float y, float radius, int convertedCount) {
+            this.x = x;
+            this.y = y;
+            this.radius = radius;
+            this.convertedCount = convertedCount;
+        }
+    }
+
+    public static final class WallBreachPayload {
+        public final float x, y;
+        public final int wallSide;
+        public WallBreachPayload(float x, float y, int wallSide) {
+            this.x = x;
+            this.y = y;
+            this.wallSide = wallSide;
+        }
+    }
+
     public static final class BossHitPayload {
         public final float x, y, dirX, dirY;
         public final int damage;
@@ -475,6 +496,18 @@ public class EffectManager {
             }
         });
 
+        bus.subscribe(GameEventBus.GameEvent.PLAYER_SHOCKWAVE_ULTIMATE, (event, payload) -> {
+            if (payload instanceof ShockwaveUltimatePayload p) {
+                emitRingVfx(p.x, p.y, 0.55f, p.radius, 0.36f, 0.42f, new Color(0.28f, 0.96f, 1.0f, 1.0f));
+                emitRingVfx(p.x, p.y, 0.25f, p.radius * 0.72f, 0.22f, 0.30f, new Color(1.0f, 0.92f, 0.42f, 0.96f));
+                particles.emitBurst(p.x, p.y, 26, 5.5f, 17.5f, 2.5f, 0f, 0.16f, 0.34f, 0.14f, 0.28f, new Color(0.32f, 0.96f, 1.0f, 1f));
+                particles.emitBurst(p.x, p.y, 16, 4.0f, 14.0f, 3.0f, 0f, 0.14f, 0.28f, 0.12f, 0.24f, Color.GOLD);
+                triggerHitstop(0.055f);
+                addTrauma(0.55f);
+                triggerFlash(new Color(0.55f, 0.96f, 1.0f, 0.32f), 0.12f);
+            }
+        });
+
         bus.subscribe(GameEventBus.GameEvent.ITEM_COLLECTED, (event, payload) -> {
             if (payload instanceof Item item) {
                 float cx = item.getX() + item.getWidth() * 0.5f;
@@ -488,6 +521,71 @@ public class EffectManager {
                 }
             }
         });
+
+        bus.subscribe(GameEventBus.GameEvent.BOSS_WALL_BREACH, (event, payload) -> {
+            if (payload instanceof WallBreachPayload p) {
+                float outDeg = p.wallSide >= 0 ? 0f : 180f;
+                emitRingVfx(p.x, p.y, 0.6f, 8.5f, 0.32f, 0.36f, new Color(1.0f, 0.78f, 0.35f, 0.95f));
+                particles.emitDirectional(p.x, p.y, outDeg, 70f, 22, 5f, 18f, 1.8f, 24f, 0.28f, 0.62f, new Color(0.45f, 0.42f, 0.48f, 0.96f));
+                particles.emitDirectional(p.x, p.y, outDeg + 180f, 85f, 14, 3f, 12f, 2.2f, 20f, 0.24f, 0.50f, new Color(0.58f, 0.56f, 0.64f, 0.90f));
+                particles.emitBurst(p.x, p.y, 18, 3f, 11f, 3.5f, 4f, 0.20f, 0.44f, 0.22f, 0.42f, new Color(1.0f, 0.72f, 0.30f, 0.95f));
+                triggerHitstop(0.11f);
+                addTrauma(0.95f);
+                triggerFlash(new Color(1.0f, 0.85f, 0.55f, 0.48f), 0.16f);
+            }
+        });
+
+        bus.subscribe(GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING, (event, payload) -> {
+            if (payload instanceof PointPayload p) {
+                emitRingVfx(p.x, p.y, 0.8f, 14.0f, 0.42f, 0.52f, Color.WHITE);
+                emitRingVfx(p.x, p.y, 0.5f, 9.5f, 0.32f, 0.44f, new Color(1.0f, 0.28f, 0.12f, 0.98f));
+                particles.emitBurst(p.x, p.y, 38, 5f, 19f, 2.2f, -4f, 0.28f, 0.65f, 0.22f, 0.50f, new Color(1.0f, 0.36f, 0.12f, 0.98f));
+                particles.emitBurst(p.x, p.y, 20, 4f, 15f, 2.8f, -6f, 0.24f, 0.55f, 0.18f, 0.42f, new Color(1.0f, 0.86f, 0.35f, 0.95f));
+                triggerHitstop(0.09f);
+                addTrauma(1.0f);
+                triggerFlash(new Color(1.0f, 0.35f, 0.18f, 0.78f), 0.36f);
+            }
+        });
+
+        bus.subscribe(GameEventBus.GameEvent.PLAYER_HIT_LAVA, (event, payload) -> {
+            if (payload instanceof PointPayload p) {
+                emitRingVfx(p.x, p.y, 0.3f, 3.2f, 0.20f, 0.28f, new Color(1.0f, 0.42f, 0.12f, 0.96f));
+                particles.emitDirectional(p.x, p.y, 90f, 75f, 18, 4f, 14f, 2.2f, 22f, 0.20f, 0.45f, new Color(1.0f, 0.52f, 0.14f, 1f));
+                addTrauma(0.65f);
+                triggerFlash(new Color(1.0f, 0.25f, 0.08f, 0.52f), 0.22f);
+            }
+        });
+    }
+
+    public void onBossBlitzAfterimage(float x, float y, float headingRad) {
+        float backDeg = headingRad * MathUtils.radiansToDegrees + 180f;
+        particles.emitDirectional(
+            x, y, backDeg, 28f, 2, 3.5f, 9.5f, 4.5f, 0f, 0.10f, 0.20f,
+            new Color(1.0f, 0.48f, 0.14f, 0.92f)
+        );
+        particles.emitSpark(
+            x + MathUtils.random(-0.25f, 0.25f),
+            y + MathUtils.random(-0.25f, 0.25f),
+            MathUtils.random(-1.8f, 1.8f), MathUtils.random(0.8f, 2.6f),
+            MathUtils.random(0.10f, 0.18f), 0.22f,
+            new Color(1.0f, 0.84f, 0.32f, 0.95f),
+            new Color(1.0f, 0.22f, 0.08f, 0f),
+            true
+        );
+    }
+
+    public void onVolcanicDragonTick(float x, float y, boolean emphasis) {
+        float speed = emphasis ? MathUtils.random(2.4f, 5.2f) : MathUtils.random(1.4f, 3.2f);
+        particles.emitEmber(
+            x + MathUtils.random(-0.35f, 0.35f),
+            y + MathUtils.random(-0.25f, 0.25f),
+            MathUtils.random(-1.2f, 1.2f),
+            speed,
+            emphasis ? MathUtils.random(0.14f, 0.24f) : MathUtils.random(0.09f, 0.16f),
+            emphasis ? MathUtils.random(0.28f, 0.54f) : MathUtils.random(0.22f, 0.42f),
+            new Color(1.0f, MathUtils.random(0.28f, 0.62f), 0.10f, 0.95f),
+            new Color(0.95f, 0.12f, 0.04f, 0f)
+        );
     }
 
     public void onStalactiteShaking(float x, float y) {

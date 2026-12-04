@@ -228,6 +228,7 @@ public class WorldHintRenderer {
                 false, false,
                 false, 0, 0, 0.0f,
                 false,
+                false, 1.0f, 0.0f, "R",
                 bossAwake, bossHp, bossMaxHp, bossName,
                 new Color(0.95f, 0.28f, 0.36f, 0.96f), false
         );
@@ -236,9 +237,18 @@ public class WorldHintRenderer {
     /**
      * Single unified screen-space HUD for both Stage 1 (Wave Mantis) and Stage 2 (FakeDragon).
      * Displays player HP, dash charge/cooldown, air double-jump pip, active shield indicator,
-     * optional bomb ammo + cooldown, and the active boss HP bar (with stage color and 1 HP melee-finisher lock highlight).
+     * optional bomb ammo + cooldown, optional Shockwave Ultimate cooldown indicator, and the
+     * active boss HP bar (with stage color and 1 HP melee-finisher lock highlight).
      */
     public void renderHud(SpriteBatch batch, PlayerController player, boolean showBombs,
+                          boolean bossAwake, int bossHp, int bossMaxHp, String bossName,
+                          Color bossBarColor, boolean bossFinisherLocked) {
+        renderHud(batch, player, showBombs, false, "R",
+                bossAwake, bossHp, bossMaxHp, bossName, bossBarColor, bossFinisherLocked);
+    }
+
+    public void renderHud(SpriteBatch batch, PlayerController player, boolean showBombs,
+                          boolean showUltimate, String ultimateKeyLabel,
                           boolean bossAwake, int bossHp, int bossMaxHp, String bossName,
                           Color bossBarColor, boolean bossFinisherLocked) {
         if (player == null) return;
@@ -251,6 +261,8 @@ public class WorldHintRenderer {
                 showBombs, player.getBombAmmo(), player.getMaxBombs(),
                 player.getBombAmmo() > 0 ? player.getBombCooldownProgress() : 0f,
                 player.hasShield(),
+                showUltimate, player.getUltimateCooldownProgress(), player.getUltimateCooldownRemaining(),
+                ultimateKeyLabel != null ? ultimateKeyLabel : "R",
                 bossAwake, bossHp, bossMaxHp, bossName,
                 bossBarColor != null ? bossBarColor : new Color(0.95f, 0.28f, 0.36f, 0.96f),
                 bossFinisherLocked
@@ -263,6 +275,8 @@ public class WorldHintRenderer {
                                   boolean showAirJump, boolean airJumpReady,
                                   boolean showBombs, int bombAmmo, int maxBombs, float bombCooldownProgress,
                                   boolean shieldActive,
+                                  boolean showUltimate, float ultimateCooldownProgress,
+                                  float ultimateCooldownRemaining, String ultimateKeyLabel,
                                   boolean bossAwake, int bossHp, int bossMaxHp, String bossName,
                                   Color bossBarColor, boolean bossFinisherLocked) {
         int screenW = Gdx.graphics.getWidth();
@@ -273,7 +287,7 @@ public class WorldHintRenderer {
         screenProjection.setToOrtho2D(0, 0, screenW, screenH);
         float margin = 18f * uiScale;
 
-        // Top-left Player HP pill + Dash pips + Air-Jump pip + active Shield badge (+ optional Bomb row in Stage 2)
+        // Top-left Player HP pill + Dash pips + Air-Jump pip + active Shield badge (+ optional Bomb / Ultimate rows)
         float pipSize = 14f * uiScale;
         float pipGap = 8f * uiScale;
         float padX = 12f * uiScale;
@@ -298,15 +312,36 @@ public class WorldHintRenderer {
                 ? (bombLabelW + maxBombs * bombPipSize + Math.max(0, maxBombs - 1) * bombPipGap + 10f * uiScale + bombBarW)
                 : 0f;
 
-        float hudW = padX * 2f + Math.max(row1W, row2W);
-        float rowGap = showBombs ? (8f * uiScale) : 0f;
-        float row2H = showBombs ? (bombPipSize + 2f * uiScale) : 0f;
-        float hudH = padY * 2f + pipSize + rowGap + row2H;
+        String ultLabelText = "ULT [" + ultimateKeyLabel + "]";
+        float ultLabelW = 0f;
+        float ultBarW = 78f * uiScale;
+        float ultStatusW = 44f * uiScale;
+        float ultRowH = 12f * uiScale;
+        float row3W = 0f;
+        if (showUltimate) {
+            font.getData().setScale(0.80f * uiScale);
+            layout.setText(font, ultLabelText);
+            ultLabelW = Math.max(54f * uiScale, layout.width + 8f * uiScale);
+            row3W = ultLabelW + ultBarW + 8f * uiScale + ultStatusW;
+        }
+
+        float hudW = padX * 2f + Math.max(row1W, Math.max(row2W, row3W));
+        float rowGap = 8f * uiScale;
+        float extraH = 0f;
+        if (showBombs) {
+            extraH += rowGap + (bombPipSize + 2f * uiScale);
+        }
+        if (showUltimate) {
+            extraH += rowGap + ultRowH;
+        }
+        float hudH = padY * 2f + pipSize + extraH;
         float hudX = margin;
         float hudY = screenH - margin - hudH;
 
         float lowPulse = (hp <= 1) ? (0.5f + 0.5f * MathUtils.sin(animTime * 9.0f)) : 0f;
         float finisherPulse = bossFinisherLocked ? (0.5f + 0.5f * MathUtils.sin(animTime * 14.0f)) : 0f;
+        boolean ultReady = showUltimate && ultimateCooldownProgress >= 0.999f;
+        float ultReadyPulse = ultReady ? (0.5f + 0.5f * MathUtils.sin(animTime * 6.5f)) : 0f;
 
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -371,8 +406,8 @@ public class WorldHintRenderer {
             shapeRenderer.rect(shieldX, row1Y, shieldBadgeW, pipSize);
         }
 
-        // Row 2: Bomb ammo pips + cooldown bar (Stage 2)
-        float row2Y = hudY + padY;
+        // Optional Bomb row
+        float bombRowY = showUltimate ? (hudY + padY + ultRowH + rowGap) : (hudY + padY);
         if (showBombs) {
             float bombStartX = hudX + padX + bombLabelW;
             for (int i = 0; i < maxBombs; i++) {
@@ -382,11 +417,11 @@ public class WorldHintRenderer {
                 } else {
                     shapeRenderer.setColor(0.18f, 0.20f, 0.24f, 0.80f);
                 }
-                shapeRenderer.rect(bx, row2Y, bombPipSize, bombPipSize);
+                shapeRenderer.rect(bx, bombRowY, bombPipSize, bombPipSize);
             }
             float barX = bombStartX + maxBombs * bombPipSize + Math.max(0, maxBombs - 1) * bombPipGap + 10f * uiScale;
             float barH = 7f * uiScale;
-            float barY = row2Y + (bombPipSize - barH) * 0.5f;
+            float barY = bombRowY + (bombPipSize - barH) * 0.5f;
             shapeRenderer.setColor(0.14f, 0.16f, 0.20f, 0.85f);
             shapeRenderer.rect(barX, barY, bombBarW, barH);
             float fillRatio = MathUtils.clamp(bombCooldownProgress, 0f, 1f);
@@ -394,6 +429,23 @@ public class WorldHintRenderer {
                     ? new Color(1.0f, 0.82f, 0.22f, 0.96f)
                     : new Color(0.78f, 0.38f, 0.12f, 0.92f));
             shapeRenderer.rect(barX, barY, bombBarW * fillRatio, barH);
+        }
+
+        // Optional Shockwave Ultimate cooldown row (only shown when unlocked)
+        float ultRowY = hudY + padY;
+        float ultBarX = hudX + padX + ultLabelW;
+        float ultBarH = 8f * uiScale;
+        float ultBarY = ultRowY + (ultRowH - ultBarH) * 0.5f;
+        if (showUltimate) {
+            shapeRenderer.setColor(0.10f, 0.18f, 0.24f, 0.88f);
+            shapeRenderer.rect(ultBarX, ultBarY, ultBarW, ultBarH);
+            float fill = MathUtils.clamp(ultimateCooldownProgress, 0f, 1f);
+            if (ultReady) {
+                shapeRenderer.setColor(0.28f + 0.35f * ultReadyPulse, 0.95f, 0.98f, 0.98f);
+            } else {
+                shapeRenderer.setColor(0.22f, 0.62f, 0.84f, 0.90f);
+            }
+            shapeRenderer.rect(ultBarX, ultBarY, ultBarW * fill, ultBarH);
         }
 
         // Boss HP Bar at bottom-center when active boss is awake
@@ -430,6 +482,12 @@ public class WorldHintRenderer {
             shapeRenderer.setColor(0.55f, 0.95f, 1.0f, 0.75f + 0.25f * shieldPulse);
             shapeRenderer.rect(shieldX, row1Y, shieldBadgeW, pipSize);
         }
+        if (showUltimate) {
+            shapeRenderer.setColor(ultReady
+                    ? new Color(1.0f, 0.92f, 0.42f, 0.72f + 0.28f * ultReadyPulse)
+                    : new Color(0.38f, 0.76f, 0.88f, 0.55f));
+            shapeRenderer.rect(ultBarX, ultBarY, ultBarW, ultBarH);
+        }
         if (bossAwake && bossMaxHp > 0) {
             shapeRenderer.setColor(bossFinisherLocked ? Color.WHITE : new Color(0.95f, 0.85f, 0.55f, 0.65f));
             shapeRenderer.rect(bossBarX - 4f * uiScale, bossBarY - 4f * uiScale, bossBarW + 8f * uiScale, bossBarH + 8f * uiScale);
@@ -453,7 +511,21 @@ public class WorldHintRenderer {
         if (showBombs) {
             font.getData().setScale(0.82f * uiScale);
             font.setColor(1.0f, 0.88f, 0.48f, 0.95f);
-            font.draw(batch, "BOMB", hudX + padX, row2Y + bombPipSize);
+            font.draw(batch, "BOMB", hudX + padX, bombRowY + bombPipSize);
+        }
+
+        if (showUltimate) {
+            font.getData().setScale(0.80f * uiScale);
+            font.setColor(ultReady
+                    ? new Color(0.55f, 0.98f, 1.0f, 1.0f)
+                    : new Color(0.72f, 0.86f, 0.92f, 0.92f));
+            font.draw(batch, ultLabelText, hudX + padX, ultRowY + ultRowH);
+
+            String statusText = ultReady ? "READY" : (MathUtils.ceil(ultimateCooldownRemaining) + "s");
+            font.setColor(ultReady
+                    ? new Color(1.0f, 0.92f, 0.45f, 0.95f)
+                    : new Color(0.75f, 0.88f, 0.94f, 0.90f));
+            font.draw(batch, statusText, ultBarX + ultBarW + 8f * uiScale, ultRowY + ultRowH);
         }
 
         if (bossAwake && bossName != null) {

@@ -1,6 +1,7 @@
 package com.Ruinfall.frontend.systems;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.Preferences;
 
@@ -63,6 +64,45 @@ public class GameSettings {
         }
     }
 
+    public enum Resolution {
+        RES_1280_720(1280, 720, "1280x720"),
+        RES_1600_900(1600, 900, "1600x900"),
+        RES_1920_1080(1920, 1080, "1920x1080"),
+        RES_2560_1440(2560, 1440, "2560x1440");
+
+        private final int width;
+        private final int height;
+        private final String label;
+
+        Resolution(int width, int height, String label) {
+            this.width = width;
+            this.height = height;
+            this.label = label;
+        }
+
+        public int getWidth() {
+            return width;
+        }
+
+        public int getHeight() {
+            return height;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public Resolution next() {
+            Resolution[] all = values();
+            return all[(ordinal() + 1) % all.length];
+        }
+
+        public Resolution prev() {
+            Resolution[] all = values();
+            return all[(ordinal() - 1 + all.length) % all.length];
+        }
+    }
+
     public enum Action {
         MOVE_LEFT("Move Left", Input.Keys.A),
         MOVE_RIGHT("Move Right", Input.Keys.D),
@@ -71,6 +111,7 @@ public class GameSettings {
         SWING("Swing", Input.Keys.F),
         GRAPPLE("Grapple", Input.Keys.E),
         DROP_BOMB("Drop Bomb", Input.Keys.Q),
+        ULTIMATE("Shockwave Ult", Input.Keys.R),
         PAUSE("Pause", Input.Keys.ESCAPE);
 
         private final String displayLabel;
@@ -91,12 +132,16 @@ public class GameSettings {
     }
 
     private static final String PREFS_NAME = "ruinfall_settings";
+    private static final String PREF_HAS_SHOCKWAVE_ULTIMATE = "hasShockwaveUltimate";
     private static GameSettings instance;
 
     private float masterVolume = 1.0f;
     private float musicVolume = 0.8f;
     private float sfxVolume = 1.0f;
     private VfxIntensity vfxIntensity = VfxIntensity.FULL;
+    private Resolution resolution = Resolution.RES_1280_720;
+    private boolean fullscreen = false;
+    private boolean hasShockwaveUltimate = false;
     private final EnumMap<Action, Integer> keybinds = new EnumMap<>(Action.class);
 
     private GameSettings() {
@@ -163,6 +208,88 @@ public class GameSettings {
         return this.vfxIntensity;
     }
 
+    public Resolution getResolution() {
+        return resolution;
+    }
+
+    public void setResolution(Resolution resolution) {
+        this.resolution = resolution != null ? resolution : Resolution.RES_1280_720;
+        save();
+    }
+
+    public Resolution cycleResolution(int dir) {
+        this.resolution = (dir < 0) ? this.resolution.prev() : this.resolution.next();
+        save();
+        return this.resolution;
+    }
+
+    public boolean isFullscreen() {
+        return fullscreen;
+    }
+
+    public void setFullscreen(boolean fullscreen) {
+        this.fullscreen = fullscreen;
+        save();
+    }
+
+    public boolean toggleFullscreen() {
+        this.fullscreen = !this.fullscreen;
+        save();
+        return this.fullscreen;
+    }
+
+    /**
+     * Applies the active Resolution / Fullscreen setting cleanly on a live LWJGL3 window
+     * while remaining completely no-op safe in headless test runs.
+     */
+    public void applyDisplayMode() {
+        if (Gdx.graphics == null) {
+            return;
+        }
+        if (fullscreen) {
+            Graphics.DisplayMode chosen = null;
+            for (Graphics.DisplayMode mode : Gdx.graphics.getDisplayModes()) {
+                if (mode.width == resolution.getWidth() && mode.height == resolution.getHeight()) {
+                    if (chosen == null || mode.refreshRate > chosen.refreshRate) {
+                        chosen = mode;
+                    }
+                }
+            }
+            if (chosen == null) {
+                chosen = Gdx.graphics.getDisplayMode();
+            }
+            if (chosen != null) {
+                Gdx.graphics.setFullscreenMode(chosen);
+            }
+        } else {
+            Gdx.graphics.setWindowedMode(resolution.getWidth(), resolution.getHeight());
+        }
+    }
+
+    public boolean hasShockwaveUltimate() {
+        return hasShockwaveUltimate;
+    }
+
+    public void setHasShockwaveUltimate(boolean unlocked) {
+        if (this.hasShockwaveUltimate != unlocked) {
+            this.hasShockwaveUltimate = unlocked;
+            save();
+        }
+    }
+
+    /**
+     * Grants the post-tutorial Shockwave Ultimate ability. Returns {@code true} only on
+     * the first unlock transition so callers can surface a celebration banner.
+     */
+    public boolean unlockShockwaveUltimate() {
+        if (!hasShockwaveUltimate) {
+            hasShockwaveUltimate = true;
+            save();
+            return true;
+        }
+        return false;
+    }
+
     public int getKeybind(Action action) {
         if (action == null) return Input.Keys.UNKNOWN;
         return keybinds.getOrDefault(action, action.getDefaultKey());
@@ -205,10 +332,13 @@ public class GameSettings {
         this.musicVolume = 0.8f;
         this.sfxVolume = 1.0f;
         this.vfxIntensity = VfxIntensity.FULL;
+        this.resolution = Resolution.RES_1280_720;
+        this.fullscreen = false;
         for (Action a : Action.values()) {
             keybinds.put(a, a.getDefaultKey());
         }
         syncAndSave();
+        applyDisplayMode();
     }
 
     private void syncAndSave() {
@@ -230,6 +360,14 @@ public class GameSettings {
         } catch (IllegalArgumentException ignored) {
             vfxIntensity = VfxIntensity.FULL;
         }
+        String resName = prefs.getString("resolution", Resolution.RES_1280_720.name());
+        try {
+            resolution = Resolution.valueOf(resName);
+        } catch (IllegalArgumentException ignored) {
+            resolution = Resolution.RES_1280_720;
+        }
+        fullscreen = prefs.getBoolean("fullscreen", false);
+        hasShockwaveUltimate = prefs.getBoolean(PREF_HAS_SHOCKWAVE_ULTIMATE, false);
         for (Action a : Action.values()) {
             int code = prefs.getInteger("key_" + a.name(), a.getDefaultKey());
             if (code > 0) {
@@ -247,6 +385,9 @@ public class GameSettings {
         prefs.putFloat("musicVolume", musicVolume);
         prefs.putFloat("sfxVolume", sfxVolume);
         prefs.putString("vfxIntensity", vfxIntensity.name());
+        prefs.putString("resolution", resolution.name());
+        prefs.putBoolean("fullscreen", fullscreen);
+        prefs.putBoolean(PREF_HAS_SHOCKWAVE_ULTIMATE, hasShockwaveUltimate);
         for (Action a : Action.values()) {
             prefs.putInteger("key_" + a.name(), getKeybind(a));
         }

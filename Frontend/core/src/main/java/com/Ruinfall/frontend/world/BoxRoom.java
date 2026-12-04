@@ -5,6 +5,7 @@ import com.Ruinfall.frontend.objects.Interactables.CrystalStalactite;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.ShieldPillar;
+import com.Ruinfall.frontend.objects.hazards.LavaHazard;
 import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.badlogic.gdx.graphics.Color;
@@ -28,6 +29,7 @@ public class BoxRoom {
     public static final float ARENA_WIDTH = 96.0f;
     public static final float ARENA_HEIGHT = 32.0f;
     public static final float WALL_THICKNESS = 2.5f;
+    public static final float BREACH_ALCOVE_DEPTH = 10.0f;
 
     public static final float PLAYER_SPAWN_X = 0.0f;
     public static final float PLAYER_SPAWN_Y = 1.55f;
@@ -47,6 +49,12 @@ public class BoxRoom {
     private final List<SolidBlock> climbPillars = new ArrayList<>();
     private final List<Rectangle> spikePitRects = new ArrayList<>();
     private final List<OneWayPlatform> platforms = new ArrayList<>();
+    private SolidBlock leftWallBlock;
+    private SolidBlock rightWallBlock;
+    private boolean wallBreached = false;
+    private int breachedWallSide = 0;
+    private float breachedWallY = 12.0f;
+    private boolean volcanicTheme = false;
     private long layoutSeed;
 
     public BoxRoom() {
@@ -70,6 +78,9 @@ public class BoxRoom {
         climbPillars.clear();
         spikePitRects.clear();
         platforms.clear();
+        wallBreached = false;
+        breachedWallSide = 0;
+        volcanicTheme = false;
 
         Color baseFloorColor = new Color(0.20f, 0.26f, 0.38f, 1.0f);
         Color plateauColor = new Color(0.29f, 0.38f, 0.53f, 1.0f);
@@ -85,19 +96,23 @@ public class BoxRoom {
         // Enclosing perimeter cavern geometry
         blocks.add(new SolidBlock(outerMinX, ARENA_MIN_Y - WALL_THICKNESS, outerWidth, WALL_THICKNESS, baseFloorColor));
         blocks.add(new SolidBlock(outerMinX, arenaMaxY, outerWidth, WALL_THICKNESS, wallColor));
-        blocks.add(new SolidBlock(outerMinX, ARENA_MIN_Y, WALL_THICKNESS, ARENA_HEIGHT, wallColor));
-        blocks.add(new SolidBlock(arenaMaxX, ARENA_MIN_Y, WALL_THICKNESS, ARENA_HEIGHT, wallColor));
+        leftWallBlock = new SolidBlock(outerMinX, ARENA_MIN_Y, WALL_THICKNESS, ARENA_HEIGHT, wallColor);
+        rightWallBlock = new SolidBlock(arenaMaxX, ARENA_MIN_Y, WALL_THICKNESS, ARENA_HEIGHT, wallColor);
+        blocks.add(leftWallBlock);
+        blocks.add(rightWallBlock);
 
-        // Layer 1: 3 wide floor plateaus separated by 2 clean sunken spike pits
+        // Layer 1: 3 wide floor plateaus separated by 2 clean sunken spike/lava pits
         addFloorPlateau(-48.0f, 26.0f, 1.6f, plateauColor); // [-48.0, -22.0]
         spikePitRects.add(new Rectangle(-22.0f, 0.0f, 8.0f, 0.45f));
         addFloorPlateau(-14.0f, 28.0f, 1.5f, plateauColor); // [-14.0, 14.0] (center spawn plateau)
         spikePitRects.add(new Rectangle(14.0f, 0.0f, 8.0f, 0.45f));
         addFloorPlateau(22.0f, 26.0f, 1.6f, plateauColor);  // [22.0, 48.0]
 
-        // Flanking climbable stone pillars (wide open central airspace for FakeDragon)
+        // Flanking climbable stone pillars + elevated wall-jumpable stone pillars above lava pit corridors
         addClimbPillar(-34.0f, 1.6f, 1.6f, 10.5f, pillarColor); // Left tall pillar (top 12.1)
         addClimbPillar(32.4f, 1.6f, 1.6f, 10.5f, pillarColor);  // Right tall pillar (top 12.1)
+        addClimbPillar(-15.8f, 3.0f, 1.2f, 5.8f, pillarColor);  // Wall-jump pillar above left lava pit
+        addClimbPillar(14.6f, 3.0f, 1.2f, 5.8f, pillarColor);   // Wall-jump pillar above right lava pit
 
         // Layer 2: 3 wide, cleanly spaced mid-height stepping ledges (y in [4.8, 6.2])
         List<OneWayPlatform> midTier = generateTierPlatforms(
@@ -273,12 +288,84 @@ public class BoxRoom {
     }
 
     public Rectangle getOuterBounds() {
+        float minX = ARENA_MIN_X - WALL_THICKNESS;
+        float maxX = ARENA_MIN_X + ARENA_WIDTH + WALL_THICKNESS;
+        if (wallBreached) {
+            if (breachedWallSide < 0) {
+                minX -= BREACH_ALCOVE_DEPTH;
+            } else if (breachedWallSide > 0) {
+                maxX += BREACH_ALCOVE_DEPTH;
+            }
+        }
         return new Rectangle(
-            ARENA_MIN_X - WALL_THICKNESS,
+            minX,
             ARENA_MIN_Y - WALL_THICKNESS,
-            ARENA_WIDTH + WALL_THICKNESS * 2.0f,
+            maxX - minX,
             ARENA_HEIGHT + WALL_THICKNESS * 2.0f
         );
+    }
+
+    /**
+     * Breaks open a massive passage through the left ({@code side < 0}) or right ({@code side >= 0})
+     * outer cavern wall during Stage 1 -> Stage 2 Wall-Breach Transition, carving an enclosed
+     * 10u-deep inner cavern chamber alcove beyond the original boundary.
+     */
+    public void breachOuterWall(int side, float impactY) {
+        if (wallBreached) {
+            return;
+        }
+        int dir = (side < 0) ? -1 : 1;
+        SolidBlock targetWall = (dir < 0) ? leftWallBlock : rightWallBlock;
+        if (targetWall == null) {
+            return;
+        }
+        wallBreached = true;
+        breachedWallSide = dir;
+        float safeY = MathUtils.clamp(impactY, ARENA_MIN_Y + 6.5f, ARENA_MIN_Y + ARENA_HEIGHT - 6.5f);
+        breachedWallY = safeY;
+
+        float openingHalfH = 4.6f;
+        float openMinY = Math.max(ARENA_MIN_Y + 1.8f, safeY - openingHalfH);
+        float openMaxY = Math.min(ARENA_MIN_Y + ARENA_HEIGHT - 2.0f, safeY + openingHalfH);
+
+        Rectangle wallRect = new Rectangle(targetWall.getBounds());
+        blocks.remove(targetWall);
+
+        Color jaggedWallColor = new Color(0.26f, 0.19f, 0.28f, 1.0f);
+        Color alcoveStoneColor = new Color(0.19f, 0.14f, 0.22f, 1.0f);
+
+        // Replace unbroken wall with lower & upper jagged remnants leaving the breached gap open
+        float lowerH = openMinY - wallRect.y;
+        if (lowerH > 0.2f) {
+            blocks.add(new SolidBlock(wallRect.x, wallRect.y, wallRect.width, lowerH, jaggedWallColor));
+        }
+        float upperH = (wallRect.y + wallRect.height) - openMaxY;
+        if (upperH > 0.2f) {
+            blocks.add(new SolidBlock(wallRect.x, openMaxY, wallRect.width, upperH, jaggedWallColor));
+        }
+
+        // Carve enclosed deeper cavern alcove behind the breached wall so nothing falls out of bounds
+        float alcoveStartX = (dir < 0) ? (wallRect.x - BREACH_ALCOVE_DEPTH) : (wallRect.x + wallRect.width);
+        float backWallX = (dir < 0) ? (alcoveStartX - WALL_THICKNESS) : (alcoveStartX + BREACH_ALCOVE_DEPTH);
+        blocks.add(new SolidBlock(alcoveStartX, Math.max(ARENA_MIN_Y, openMinY - 0.8f), BREACH_ALCOVE_DEPTH, 1.0f, alcoveStoneColor));
+        blocks.add(new SolidBlock(alcoveStartX, openMaxY, BREACH_ALCOVE_DEPTH, 1.5f, alcoveStoneColor));
+        blocks.add(new SolidBlock(backWallX, ARENA_MIN_Y, WALL_THICKNESS, ARENA_HEIGHT, alcoveStoneColor));
+    }
+
+    public boolean isWallBreached() {
+        return wallBreached;
+    }
+
+    public int getBreachedWallSide() {
+        return breachedWallSide;
+    }
+
+    public void setVolcanicTheme(boolean volcanicTheme) {
+        this.volcanicTheme = volcanicTheme;
+    }
+
+    public boolean isVolcanicTheme() {
+        return volcanicTheme;
     }
 
     /**
@@ -293,11 +380,13 @@ public class BoxRoom {
         float nodeSize = 0.65f;
         float half = nodeSize * 0.5f;
 
-        // 1. Essential pit-crossing anchors centered above the 2 wide sunken spike pits
+        // 1. High-visibility pit-crossing anchors centered above the 2 wide sunken pits
         for (Rectangle pit : spikePitRects) {
             float px = pit.x + pit.width * 0.5f;
             float py = findOpenAirY(px, 6.2f, nodeSize, 4.8f, 7.6f);
-            anchors.add(new GrapplePoint(px - half, py - half, nodeSize, nodeSize, 9.2f));
+            GrapplePoint gp = new GrapplePoint(px - half, py - half, nodeSize, nodeSize, 9.2f);
+            gp.setHighVisibility(true);
+            anchors.add(gp);
         }
 
         // 2. Essential upper-tier flank anchors (widely separated; no central ceiling chain)
@@ -386,13 +475,35 @@ public class BoxRoom {
     }
 
     /**
-     * Spawns 2 spaced-out CrystalStalactites on upper overhangs for bullet reflection / boss drops.
+     * Converts the 2 sunken floor pits into insta-kill molten LavaHazards for Stage 3 Volcanic Awakening.
+     */
+    public List<LavaHazard> createLavaHazards() {
+        List<LavaHazard> lavas = new ArrayList<>();
+        for (Rectangle pit : spikePitRects) {
+            float margin = 0.15f;
+            float lx = pit.x + margin;
+            float lw = Math.max(2.0f, pit.width - margin * 2f);
+            lavas.add(new LavaHazard(lx, ARENA_MIN_Y, lw, 0.72f));
+        }
+        return lavas;
+    }
+
+    /**
+     * Spawns interactive CrystalStalactites on ceiling vaults and upper-tier platform undersides
+     * so they intercept horizontal/diagonal boss fire and can be knocked onto FakeDragon for heavy stun.
      */
     public List<CrystalStalactite> createCrystalStalactites() {
         List<CrystalStalactite> crystals = new ArrayList<>();
         float cy = ARENA_HEIGHT - 1.6f;
         crystals.add(new CrystalStalactite(-14.0f, cy));
         crystals.add(new CrystalStalactite(14.0f, cy));
+        // Upper-tier overhang anchors sitting in combat projectile lanes
+        if (platforms.size() >= 6) {
+            Rectangle leftUpper = platforms.get(3).getBounds();
+            Rectangle rightUpper = platforms.get(5).getBounds();
+            crystals.add(new CrystalStalactite(leftUpper.x + leftUpper.width * 0.5f - 0.35f, leftUpper.y - 1.45f));
+            crystals.add(new CrystalStalactite(rightUpper.x + rightUpper.width * 0.5f - 0.35f, rightUpper.y - 1.45f));
+        }
         return crystals;
     }
 
@@ -496,8 +607,20 @@ public class BoxRoom {
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
-        for (SolidBlock block : blocks) {
-            block.render(batch, blockTexture);
+        if (!volcanicTheme) {
+            for (SolidBlock block : blocks) {
+                block.render(batch, blockTexture);
+            }
+            return;
         }
+        Color prev = batch.getColor();
+        for (SolidBlock block : blocks) {
+            Rectangle b = block.getBounds();
+            batch.setColor(0.24f, 0.11f, 0.11f, 1.0f);
+            batch.draw(blockTexture, b.x, b.y, b.width, b.height);
+            batch.setColor(0.88f, 0.28f, 0.12f, 0.45f);
+            batch.draw(blockTexture, b.x, b.y + b.height - 0.10f, b.width, 0.10f);
+        }
+        batch.setColor(prev);
     }
 }

@@ -24,6 +24,7 @@ public class Bullet extends GameObject {
     private float angle = 90f;
     private float scale = 1.0f;
     private boolean isPlayerBullet;
+    private boolean convertedByUltimate;
     private boolean grazed;
     private BulletMovementPattern movementPattern;
     private IBulletBehavior behavior;
@@ -43,6 +44,7 @@ public class Bullet extends GameObject {
         this.movementPattern = null;
         this.behavior = null;
         this.destroyHookInvoked = false;
+        this.convertedByUltimate = false;
         this.grazed = false;
         this.stateTime = 0f;
         this.vx = 0f;
@@ -128,6 +130,30 @@ public class Bullet extends GameObject {
 
     public boolean getIsPlayerBullet() {
         return isPlayerBullet;
+    }
+
+    public boolean isConvertedByUltimate() {
+        return convertedByUltimate;
+    }
+
+    /**
+     * Converts an active enemy projectile into a high-velocity player-owned projectile
+     * cleanly stripped of enemy tracking or split behaviors.
+     */
+    public void convertToPlayerOwned(float newVx, float newVy, int newDamage, IBulletBehavior replacementBehavior) {
+        this.isPlayerBullet = true;
+        this.convertedByUltimate = true;
+        this.bulletType = BulletType.AMULET;
+        this.vx = newVx;
+        this.vy = newVy;
+        updateAngleAndSpeedFromVelocity();
+        this.damage = Math.max(1, newDamage);
+        this.movementPattern = null;
+        this.behavior = replacementBehavior;
+        this.destroyHookInvoked = false;
+        this.grazed = true;
+        this.color = new Color(0.32f, 0.96f, 1.0f, 1.0f);
+        this.scale = Math.max(this.scale, 1.25f);
     }
 
     public float getVx() {

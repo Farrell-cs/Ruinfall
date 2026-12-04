@@ -112,6 +112,14 @@ public class HomingOrb extends EntityShooter {
         destroy();
     }
 
+    public float getCenterX() {
+        return x + width * 0.5f;
+    }
+
+    public float getCenterY() {
+        return y + height * 0.5f;
+    }
+
     public void render(SpriteBatch batch, Texture blockTexture) {
         if (!active || batch == null || blockTexture == null) return;
         Color prev = batch.getColor();

@@ -1,6 +1,10 @@
 package com.Ruinfall.frontend.objects.Interactables;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.math.MathUtils;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
@@ -13,10 +17,12 @@ import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.systems.ItemFactory;
 
 /**
- * CrystalStalactite: Variant of Stalactite that drops when disturbed
- * and reflects or refracts laser/danmaku projectiles.
+ * CrystalStalactite: Variant of Stalactite that blocks & refracts projectiles
+ * and drops when knocked down to deal heavy damage + stun to FakeDragon.
  */
 public class CrystalStalactite extends Stalactite {
+    private float refractionFlashTimer = 0f;
+    private int reflectCount = 0;
 
     public CrystalStalactite() {
         this(0, 0);
@@ -26,6 +32,14 @@ public class CrystalStalactite extends Stalactite {
         super(x, y, 0.7f, 1.4f, Color.CYAN);
         this.shakeDuration = 0.2f; // Detaches faster when disturbed
         this.fallGravity = 20.0f;
+    }
+
+    @Override
+    public void update(float delta) {
+        super.update(delta);
+        if (refractionFlashTimer > 0f) {
+            refractionFlashTimer = Math.max(0f, refractionFlashTimer - delta);
+        }
     }
 
     @Override
@@ -39,8 +53,12 @@ public class CrystalStalactite extends Stalactite {
             player.getVelocity().set(player.getVelocity().x * 0.5f, 0);
         } else if (entity instanceof FakeDragon boss) {
             boss.takeDamage(30, FakeDragon.DamageSource.STALACTITE, x + width * 0.5f, y + height * 0.5f, 0f, -1f);
+            boss.applyStalactiteStun(1.25f);
         } else if (entity instanceof DragonSegment seg) {
             seg.takeDamage(30, FakeDragon.DamageSource.STALACTITE, x + width * 0.5f, y + height * 0.5f, 0f, -1f);
+            if (seg.getOwner() != null) {
+                seg.getOwner().applyStalactiteStun(1.25f);
+            }
         }
 
         Item drop = ItemFactory.createItem(x, y, ItemType.SHIELD);
@@ -75,10 +93,50 @@ public class CrystalStalactite extends Stalactite {
 
     public void reflectBullet(Bullet bullet) {
         if (bullet == null || bullet.isDestroyed()) return;
-        // Reflect/refract enemy projectiles away from the player
+        // Reflect/refract incoming enemy projectiles
         bullet.setVx(-bullet.getVx());
         bullet.setVy(-bullet.getVy());
         bullet.setAngle(bullet.getAngle() + 180f);
+        refractionFlashTimer = 0.25f;
+        reflectCount++;
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.CRYSTAL_SHATTERED, this);
+    }
+
+    public int getReflectCount() {
+        return reflectCount;
+    }
+
+    public float getRefractionFlashTimer() {
+        return refractionFlashTimer;
+    }
+
+    @Override
+    public void reset() {
+        super.reset();
+        refractionFlashTimer = 0f;
+        reflectCount = 0;
+    }
+
+    public void render(SpriteBatch batch, Texture blockTexture) {
+        if (batch == null || blockTexture == null || !active) {
+            return;
+        }
+        Color prev = batch.getColor();
+        float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 5.0f + x);
+        float flash = refractionFlashTimer > 0f ? (refractionFlashTimer / 0.25f) : 0f;
+
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+        batch.setColor(0.32f + 0.5f * flash, 0.90f, 1.0f, 0.22f + 0.14f * pulse + 0.35f * flash);
+        batch.draw(blockTexture, x - 0.18f, y - 0.12f, width + 0.36f, height + 0.24f);
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+
+        // Stepped crystalline spire (wide base near ceiling tapering to bright prism tip)
+        batch.setColor(0.26f + 0.55f * flash, 0.78f + 0.22f * flash, 0.96f, 0.95f);
+        batch.draw(blockTexture, x, y + height * 0.45f, width, height * 0.55f);
+        batch.setColor(0.62f + 0.38f * flash, 0.96f, 1.0f, 0.98f);
+        batch.draw(blockTexture, x + width * 0.18f, y + height * 0.14f, width * 0.64f, height * 0.42f);
+        batch.setColor(Color.WHITE);
+        batch.draw(blockTexture, x + width * 0.32f, y, width * 0.36f, height * 0.20f);
+        batch.setColor(prev);
     }
 }

@@ -89,6 +89,7 @@ public class PlayerController extends GameObject implements Player {
     private boolean shieldActive = false;
     private boolean grappleMomentumActive = false;
     private int currentAirJumps = 1;
+    private float ultimateCooldownTimer = 0.0f;
     private final java.util.List<PlayerBomb> pendingDroppedBombs = new java.util.ArrayList<>();
 
     public PlayerController() {
@@ -138,11 +139,6 @@ public class PlayerController extends GameObject implements Player {
 
     public void updateInput() {
         input.update();
-
-        if (input.isRespawnPressedThisFrame()) {
-            respawn();
-            return;
-        }
 
         if (input.isToggleDashesPressedThisFrame()) {
             int nextMax = dashes.getMaxDashes() == 1 ? 2 : 1;
@@ -609,6 +605,9 @@ public class PlayerController extends GameObject implements Player {
         if (invulnerabilityTimer > 0.0f) {
             invulnerabilityTimer = Math.max(0.0f, invulnerabilityTimer - dt);
         }
+        if (ultimateCooldownTimer > 0.0f) {
+            ultimateCooldownTimer = Math.max(0.0f, ultimateCooldownTimer - dt);
+        }
     }
 
     private void handleHorizontalCollision() {
@@ -715,6 +714,45 @@ public class PlayerController extends GameObject implements Player {
 
     public void resetHealth() {
         hp = maxHp;
+        resetUltimateCooldown();
+    }
+
+    /**
+     * Instantly kills the player regardless of remaining HP, shield, or dash i-frames
+     * (used by lethal environmental hazards such as Stage 3 molten lava pits).
+     */
+    public void die() {
+        hp = 0;
+        shieldActive = false;
+        invulnerabilityTimer = 0.0f;
+        dashInvulnerable = false;
+    }
+
+    public static final float SHOCKWAVE_ULTIMATE_COOLDOWN = 18.0f;
+    public static final float SHOCKWAVE_ULTIMATE_RADIUS = 13.5f;
+
+    public boolean canUseShockwaveUltimate(boolean unlocked) {
+        return unlocked && isAlive() && ultimateCooldownTimer <= 0.0f;
+    }
+
+    public boolean tryTriggerShockwaveUltimate(boolean unlocked) {
+        if (!canUseShockwaveUltimate(unlocked)) {
+            return false;
+        }
+        ultimateCooldownTimer = SHOCKWAVE_ULTIMATE_COOLDOWN;
+        return true;
+    }
+
+    public float getUltimateCooldownRemaining() {
+        return ultimateCooldownTimer;
+    }
+
+    public float getUltimateCooldownProgress() {
+        return 1.0f - Math.max(0.0f, Math.min(1.0f, ultimateCooldownTimer / SHOCKWAVE_ULTIMATE_COOLDOWN));
+    }
+
+    public void resetUltimateCooldown() {
+        ultimateCooldownTimer = 0.0f;
     }
 
     public boolean isAlive() {
