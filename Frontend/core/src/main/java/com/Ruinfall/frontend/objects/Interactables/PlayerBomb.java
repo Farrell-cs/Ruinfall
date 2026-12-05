@@ -178,8 +178,12 @@ public class PlayerBomb extends GameObject {
         float cy = y + height * 0.5f;
         float radiusSq = explosionRadius * explosionRadius;
 
+        boolean triggeredTransition = false;
         if (boss != null && boss.isActive() && boss.isAlive()) {
-            for (Rectangle box : boss.getActiveHitboxes()) {
+            boolean wasInTransition = boss.isInBossTransition();
+            List<Rectangle> bossBoxes = boss.getActiveHitboxes();
+            for (int i = 0; i < bossBoxes.size(); i++) {
+                Rectangle box = bossBoxes.get(i);
                 float bx = box.x + box.width * 0.5f;
                 float by = box.y + box.height * 0.5f;
                 float dx = bx - cx;
@@ -187,13 +191,15 @@ public class PlayerBomb extends GameObject {
                 if (dx * dx + dy * dy <= radiusSq) {
                     float dist = (float) Math.sqrt(Math.max(0.0001f, dx * dx + dy * dy));
                     boss.takeDamage(explosionDamage, FakeDragon.DamageSource.EXPLOSION, bx, by, dx / dist, dy / dist);
+                    triggeredTransition = !wasInTransition && boss.isInBossTransition();
                     break;
                 }
             }
         }
 
-        if (breakables != null) {
-            for (Rock r : breakables) {
+        if (breakables != null && !triggeredTransition) {
+            for (int i = 0; i < breakables.size(); i++) {
+                Rock r = breakables.get(i);
                 if (!r.isActive()) continue;
                 float rx = r.getX() + r.getWidth() * 0.5f;
                 float ry = r.getY() + r.getHeight() * 0.5f;
@@ -210,7 +216,9 @@ public class PlayerBomb extends GameObject {
         }
 
         if (bulletManager != null) {
-            for (Bullet b : bulletManager.getActiveBullets()) {
+            List<Bullet> activeBullets = bulletManager.getActiveBullets();
+            for (int i = 0; i < activeBullets.size(); i++) {
+                Bullet b = activeBullets.get(i);
                 if (b.isDestroyed() || b.getIsPlayerBullet()) continue;
                 float bx = b.getX() + b.getWidth() * 0.5f;
                 float by = b.getY() + b.getHeight() * 0.5f;

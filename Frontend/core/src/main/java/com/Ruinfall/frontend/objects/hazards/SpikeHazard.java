@@ -41,12 +41,13 @@ public class SpikeHazard extends GameObject {
         // Slightly forgiving inset so grazing the outer edge feels fair
         float insetX = Math.min(0.10f, width * 0.1f);
         float insetY = Math.min(0.06f, height * 0.15f);
-        return new Rectangle(
+        cachedCoreHitbox.set(
             x + insetX,
             y + insetY,
             Math.max(0.1f, width - insetX * 2f),
             Math.max(0.1f, height - insetY)
         );
+        return cachedCoreHitbox;
     }
 
     public boolean overlaps(PlayerController player) {

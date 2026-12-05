@@ -13,12 +13,12 @@ import com.Ruinfall.frontend.objects.enemies.DragonSegment;
 import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
+import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
-import com.Ruinfall.frontend.systems.ItemFactory;
 
 /**
  * CrystalStalactite: Variant of Stalactite that blocks & refracts projectiles
- * and drops when knocked down to deal heavy damage + stun to FakeDragon.
+ * and drops when knocked down to deal heavy damage to FakeDragon without stunning it.
  */
 public class CrystalStalactite extends Stalactite {
     private float refractionFlashTimer = 0f;
@@ -53,15 +53,11 @@ public class CrystalStalactite extends Stalactite {
             player.getVelocity().set(player.getVelocity().x * 0.5f, 0);
         } else if (entity instanceof FakeDragon boss) {
             boss.takeDamage(30, FakeDragon.DamageSource.STALACTITE, x + width * 0.5f, y + height * 0.5f, 0f, -1f);
-            boss.applyStalactiteStun(1.25f);
         } else if (entity instanceof DragonSegment seg) {
             seg.takeDamage(30, FakeDragon.DamageSource.STALACTITE, x + width * 0.5f, y + height * 0.5f, 0f, -1f);
-            if (seg.getOwner() != null) {
-                seg.getOwner().applyStalactiteStun(1.25f);
-            }
         }
 
-        Item drop = ItemFactory.createItem(x, y, ItemType.SHIELD);
+        Item drop = EntityFactory.createItem(x, y, ItemType.SHIELD);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.CRYSTAL_SHATTERED, drop);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.STALACTITE_LANDED, this);
         destroy();
@@ -73,7 +69,7 @@ public class CrystalStalactite extends Stalactite {
         System.out.println("[CrystalStalactite] Shattered on ground impact!");
 
         ItemType dropType = Math.random() < 0.5 ? ItemType.SHIELD : ItemType.MANTIS_CLAW;
-        Item drop = ItemFactory.createItem(x, y, dropType);
+        Item drop = EntityFactory.createItem(x, y, dropType);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.CRYSTAL_SHATTERED, drop);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.STALACTITE_LANDED, this);
         destroy();

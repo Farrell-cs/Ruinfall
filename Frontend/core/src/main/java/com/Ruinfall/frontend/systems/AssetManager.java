@@ -4,6 +4,8 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -13,7 +15,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Singleton pattern for managing audio, textures, and sprite-sheet animations.
+ * Singleton pattern for managing audio, textures, procedural fallback textures,
+ * and sprite-sheet animations.
  * Authoritative stage-1 asset pipeline using Frontend/assets/sprites/player_idle.png
  * with headless-safe guards and procedural fallback support.
  */
@@ -23,6 +26,8 @@ public class AssetManager {
     private final Map<String, Object> soundMap = new HashMap<>();
     private final Map<String, Animation<TextureRegion>> playerAnimations = new HashMap<>();
     private Texture playerSheet;
+    private Texture blockTexture;
+    private Texture whitePixelTexture;
     private boolean spritesLoaded = false;
     private float effectiveSfxVolume = 1.0f;
     private float effectiveMusicVolume = 0.8f;
@@ -34,6 +39,50 @@ public class AssetManager {
             instance = new AssetManager();
         }
         return instance;
+    }
+
+    /**
+     * Returns the cached 16x16 procedural block texture managed by this Singleton,
+     * creating it lazily once when an OpenGL context is active (headless-safe).
+     */
+    public Texture getBlockTexture() {
+        if (blockTexture != null) {
+            return blockTexture;
+        }
+        if (Gdx.graphics == null) {
+            return null;
+        }
+        Pixmap pixmap = new Pixmap(16, 16, Pixmap.Format.RGBA8888);
+        pixmap.setColor(Color.WHITE);
+        pixmap.fill();
+
+        pixmap.setColor(0.85f, 0.85f, 0.88f, 1.0f);
+        pixmap.drawRectangle(0, 0, 16, 16);
+
+        blockTexture = new Texture(pixmap);
+        blockTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        pixmap.dispose();
+        return blockTexture;
+    }
+
+    /**
+     * Returns the cached 1x1 white pixel texture managed by this Singleton
+     * (headless-safe when Gdx.graphics is null).
+     */
+    public Texture getWhitePixel() {
+        if (whitePixelTexture != null) {
+            return whitePixelTexture;
+        }
+        if (Gdx.graphics == null) {
+            return null;
+        }
+        Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
+        pixmap.setColor(Color.WHITE);
+        pixmap.fill();
+
+        whitePixelTexture = new Texture(pixmap);
+        pixmap.dispose();
+        return whitePixelTexture;
     }
 
     /**
@@ -133,6 +182,14 @@ public class AssetManager {
         if (playerSheet != null) {
             playerSheet.dispose();
             playerSheet = null;
+        }
+        if (blockTexture != null) {
+            blockTexture.dispose();
+            blockTexture = null;
+        }
+        if (whitePixelTexture != null) {
+            whitePixelTexture.dispose();
+            whitePixelTexture = null;
         }
         for (Object obj : soundMap.values()) {
             if (obj instanceof Sound s) {

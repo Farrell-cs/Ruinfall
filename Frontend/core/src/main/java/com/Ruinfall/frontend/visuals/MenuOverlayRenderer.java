@@ -45,6 +45,23 @@ public class MenuOverlayRenderer {
         OPTIONS
     }
 
+    private static final Color COL_BTN_SEL_OUTLINE = new Color(0.95f, 0.88f, 0.45f, 0.95f);
+    private static final Color COL_BTN_DIM_OUTLINE = new Color(0.24f, 0.42f, 0.44f, 0.65f);
+    private static final Color COL_BTN_DIM_TEXT = new Color(0.76f, 0.88f, 0.86f, 0.94f);
+    private static final Color COL_OPT_DIM_TEXT = new Color(0.82f, 0.92f, 0.90f, 0.95f);
+    private static final Color COL_OPT_RES_VAL = new Color(0.95f, 0.90f, 0.52f, 1f);
+    private static final Color COL_OPT_MODE_VAL = new Color(0.55f, 0.96f, 0.82f, 1f);
+    private static final Color COL_OPT_VFX_VAL = new Color(0.45f, 0.96f, 0.92f, 1f);
+    private static final Color COL_OPT_CTRL_VAL = new Color(0.45f, 0.98f, 0.85f, 1f);
+    private static final Color COL_RESET_SEL = new Color(1.0f, 0.72f, 0.45f, 1f);
+    private static final Color COL_RESET_DIM = new Color(0.85f, 0.74f, 0.65f, 0.95f);
+    private static final Color COL_BACK_DIM = new Color(0.78f, 0.92f, 0.86f, 0.95f);
+    private static final Color COL_CTRL_SUB_WAIT = new Color(1.0f, 0.82f, 0.32f, 1f);
+    private static final Color COL_CTRL_SUB_IDLE = new Color(0.62f, 0.88f, 0.82f, 0.92f);
+    private static final Color COL_CTRL_DIM_TEXT = new Color(0.80f, 0.90f, 0.90f, 0.95f);
+    private static final Color COL_CTRL_KEY_WAIT = new Color(1.0f, 0.84f, 0.30f, 1f);
+    private static final Color COL_CTRL_KEY_IDLE = new Color(0.95f, 0.90f, 0.54f, 1f);
+
     private ShapeRenderer shapeRenderer;
     private BitmapFont font;
     private final GlyphLayout layout = new GlyphLayout();
@@ -380,9 +397,7 @@ public class MenuOverlayRenderer {
         shapeRenderer.rect(panelX, panelY, panelW, panelH);
         for (int i = 0; i < labels.length; i++) {
             Rectangle r = rowHitRects[i];
-            shapeRenderer.setColor(i == selectedIndex
-                ? new Color(0.95f, 0.88f, 0.45f, 0.95f)
-                : new Color(0.24f, 0.42f, 0.44f, 0.65f));
+            shapeRenderer.setColor(i == selectedIndex ? COL_BTN_SEL_OUTLINE : COL_BTN_DIM_OUTLINE);
             shapeRenderer.rect(r.x, r.y, r.width, r.height);
         }
         shapeRenderer.end();
@@ -405,7 +420,7 @@ public class MenuOverlayRenderer {
         for (int i = 0; i < labels.length; i++) {
             Rectangle r = rowHitRects[i];
             layout.setText(font, labels[i]);
-            font.setColor(i == selectedIndex ? Color.WHITE : new Color(0.76f, 0.88f, 0.86f, 0.94f));
+            font.setColor(i == selectedIndex ? Color.WHITE : COL_BTN_DIM_TEXT);
             font.draw(batch, layout, r.x + (r.width - layout.width) * 0.5f, r.y + (r.height + layout.height) * 0.5f);
         }
 
@@ -609,7 +624,7 @@ public class MenuOverlayRenderer {
         for (int i = 0; i < 3; i++) {
             Rectangle r = rowHitRects[i];
             float textY = r.y + r.height * 0.66f;
-            font.setColor(i == selectedIndex ? Color.WHITE : new Color(0.82f, 0.92f, 0.90f, 0.95f));
+            font.setColor(i == selectedIndex ? Color.WHITE : COL_OPT_DIM_TEXT);
             font.draw(batch, volNames[i], r.x + 12f * uiScale, textY);
 
             int pct = Math.round(getVolume(settings, i) * 100f);
@@ -626,33 +641,33 @@ public class MenuOverlayRenderer {
         // Row 3: Resolution
         drawSelectorRow(batch, rowHitRects[resRow], selectedIndex == resRow, uiScale,
             "Resolution", "< " + settings.getResolution().getLabel() + " >",
-            new Color(0.95f, 0.90f, 0.52f, 1f));
+            COL_OPT_RES_VAL);
 
         // Row 4: Display Mode
         drawSelectorRow(batch, rowHitRects[displayModeRow], selectedIndex == displayModeRow, uiScale,
             "Display Mode", settings.isFullscreen() ? "< FULLSCREEN >" : "< WINDOWED >",
-            new Color(0.55f, 0.96f, 0.82f, 1f));
+            COL_OPT_MODE_VAL);
 
         // Row 5: VFX Intensity
         drawSelectorRow(batch, rowHitRects[vfxRow], selectedIndex == vfxRow, uiScale,
             "VFX Intensity", "< " + settings.getVfxIntensity().getLabel().toUpperCase() + " >",
-            new Color(0.45f, 0.96f, 0.92f, 1f));
+            COL_OPT_VFX_VAL);
 
         // Row 6: Keyboard Controls Sub-Window button
         Rectangle ctrlR = rowHitRects[controlsRow];
         drawSelectorRow(batch, ctrlR, selectedIndex == controlsRow, uiScale,
             "Keyboard Controls", "CONFIGURE >",
-            new Color(0.45f, 0.98f, 0.85f, 1f));
+            COL_OPT_CTRL_VAL);
 
         // Row 7 & 8: Reset Defaults & Back
         Rectangle resetR = rowHitRects[resetRow];
         layout.setText(font, "RESET DEFAULTS");
-        font.setColor(selectedIndex == resetRow ? new Color(1.0f, 0.72f, 0.45f, 1f) : new Color(0.85f, 0.74f, 0.65f, 0.95f));
+        font.setColor(selectedIndex == resetRow ? COL_RESET_SEL : COL_RESET_DIM);
         font.draw(batch, layout, resetR.x + (resetR.width - layout.width) * 0.5f, resetR.y + resetR.height * 0.66f);
 
         Rectangle backR = rowHitRects[backRow];
         layout.setText(font, "BACK");
-        font.setColor(selectedIndex == backRow ? Color.WHITE : new Color(0.78f, 0.92f, 0.86f, 0.95f));
+        font.setColor(selectedIndex == backRow ? Color.WHITE : COL_BACK_DIM);
         font.draw(batch, layout, backR.x + (backR.width - layout.width) * 0.5f, backR.y + backR.height * 0.66f);
 
         font.getData().setScale(1.0f);
@@ -665,7 +680,7 @@ public class MenuOverlayRenderer {
     private void drawSelectorRow(SpriteBatch batch, Rectangle r, boolean selected, float uiScale,
                                  String label, String value, Color valueColor) {
         float textY = r.y + r.height * 0.66f;
-        font.setColor(selected ? Color.WHITE : new Color(0.82f, 0.92f, 0.90f, 0.95f));
+        font.setColor(selected ? Color.WHITE : COL_OPT_DIM_TEXT);
         font.draw(batch, label, r.x + 12f * uiScale, textY);
         layout.setText(font, value);
         font.setColor(valueColor);
@@ -814,7 +829,7 @@ public class MenuOverlayRenderer {
             ? "PRESS ANY KEY FOR [" + awaitingKeybind.getDisplayLabel().toUpperCase() + "]  (ESC / RIGHT-CLICK TO CANCEL)"
             : "CLICK OR PRESS ENTER TO REBIND AN ACTION";
         layout.setText(font, sub);
-        font.setColor(awaitingKeybind != null ? new Color(1.0f, 0.82f, 0.32f, 1f) : new Color(0.62f, 0.88f, 0.82f, 0.92f));
+        font.setColor(awaitingKeybind != null ? COL_CTRL_SUB_WAIT : COL_CTRL_SUB_IDLE);
         font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 46f * uiScale);
 
         font.getData().setScale(0.90f * uiScale);
@@ -823,23 +838,23 @@ public class MenuOverlayRenderer {
             Rectangle r = rowHitRects[i];
             boolean listening = (awaitingKeybind == action);
             float textY = r.y + r.height * 0.65f;
-            font.setColor(i == selectedIndex ? Color.WHITE : new Color(0.80f, 0.90f, 0.90f, 0.95f));
+            font.setColor(i == selectedIndex ? Color.WHITE : COL_CTRL_DIM_TEXT);
             font.draw(batch, action.getDisplayLabel(), r.x + 12f * uiScale, textY);
 
             String keyText = listening ? "PRESS KEY..." : "[" + settings.getKeybindName(action) + "]";
             layout.setText(font, keyText);
-            font.setColor(listening ? new Color(1.0f, 0.84f, 0.30f, 1f) : new Color(0.95f, 0.90f, 0.54f, 1f));
+            font.setColor(listening ? COL_CTRL_KEY_WAIT : COL_CTRL_KEY_IDLE);
             font.draw(batch, layout, r.x + r.width - layout.width - 12f * uiScale, textY);
         }
 
         Rectangle resetR = rowHitRects[resetIdx];
         layout.setText(font, "RESET TO DEFAULTS");
-        font.setColor(selectedIndex == resetIdx ? new Color(1.0f, 0.74f, 0.45f, 1f) : new Color(0.85f, 0.74f, 0.65f, 0.95f));
+        font.setColor(selectedIndex == resetIdx ? COL_RESET_SEL : COL_RESET_DIM);
         font.draw(batch, layout, resetR.x + (resetR.width - layout.width) * 0.5f, resetR.y + resetR.height * 0.65f);
 
         Rectangle backR = rowHitRects[backIdx];
         layout.setText(font, "BACK");
-        font.setColor(selectedIndex == backIdx ? Color.WHITE : new Color(0.78f, 0.94f, 0.88f, 0.95f));
+        font.setColor(selectedIndex == backIdx ? Color.WHITE : COL_BACK_DIM);
         font.draw(batch, layout, backR.x + (backR.width - layout.width) * 0.5f, backR.y + backR.height * 0.65f);
 
         font.getData().setScale(1.0f);

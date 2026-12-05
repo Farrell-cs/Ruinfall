@@ -40,7 +40,7 @@ public class BulletManager {
     }
 
     public Bullet spawnPlayerBullet(float x, float y, float vx, float vy, int damage, String spriteKey) {
-        Bullet bullet = obtainBullet();
+        Bullet bullet = obtain();
         bullet.init(x, y, vx, vy, BulletType.AMULET, damage, true);
         activeBullets.add(bullet);
         return bullet;
@@ -51,31 +51,42 @@ public class BulletManager {
     }
 
     public Bullet spawnEnemyBullet(float x, float y, float vx, float vy, int damage, String spriteKey) {
-        Bullet bullet = obtainBullet();
+        Bullet bullet = obtain();
         bullet.init(x, y, vx, vy, BulletType.DANMAKU, damage, false);
         activeBullets.add(bullet);
         return bullet;
     }
 
     public Bullet spawnTrackingBullet(float x, float y, float vx, float vy, int damage) {
-        Bullet bullet = obtainBullet();
+        Bullet bullet = obtain();
         bullet.init(x, y, vx, vy, BulletType.TRACKING, damage, false);
         activeBullets.add(bullet);
         return bullet;
     }
 
-    private Bullet obtainBullet() {
+    /**
+     * Explicit Object Pool acquire method: reuses an inactive Bullet from the pool
+     * (or instantiates only if pool capacity is exhausted).
+     */
+    public Bullet obtain() {
         if (!bulletPool.isEmpty()) {
             return bulletPool.poll();
         }
         return new Bullet(0, 0, BulletType.DANMAKU, 1);
     }
 
-    public void recycleBullet(Bullet bullet) {
+    /**
+     * Explicit Object Pool release method: resets all mutable state and returns the Bullet to pool.
+     */
+    public void free(Bullet bullet) {
         if (bullet != null) {
             bullet.reset();
             bulletPool.offer(bullet);
         }
+    }
+
+    public void recycleBullet(Bullet bullet) {
+        free(bullet);
     }
 
     public void update(float delta) {

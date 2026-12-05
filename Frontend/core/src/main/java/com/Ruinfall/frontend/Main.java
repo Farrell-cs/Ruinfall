@@ -28,6 +28,7 @@ import com.Ruinfall.frontend.systems.GameSettings;
 import com.Ruinfall.frontend.visuals.CameraFollow;
 import com.Ruinfall.frontend.visuals.CaveAtmosphereRenderer;
 import com.Ruinfall.frontend.visuals.EffectManager;
+import com.Ruinfall.frontend.visuals.GameHUD;
 import com.Ruinfall.frontend.visuals.MenuOverlayRenderer;
 import com.Ruinfall.frontend.visuals.ParticleSystem;
 import com.Ruinfall.frontend.visuals.PlayerVisuals;
@@ -87,7 +88,53 @@ public class Main extends ApplicationAdapter {
     private ParticleSystem stage2FgParticles;
     private CaveAtmosphereRenderer atmosphere;
     private WorldHintRenderer hintRenderer;
+    private GameHUD gameHud;
     private MenuOverlayRenderer menuRenderer;
+    private final GameHUD.BossHudState stage1BossHud = new GameHUD.BossHudState();
+    private final Rectangle scratchSwingRect = new Rectangle();
+    private final Vector2 scratchReleaseVec = new Vector2();
+
+    private static final Color COLOR_ROCK_SHATTER = new Color(0.55f, 0.58f, 0.54f, 0.9f);
+    private static final Color COLOR_CYAN_SPARK = new Color(0.35f, 0.96f, 0.92f, 1.0f);
+    private static final Color COLOR_STALACTITE_TRIGGER = new Color(0.52f, 0.60f, 0.56f, 0.85f);
+    private static final Color COLOR_STALACTITE_LAND = new Color(0.45f, 0.52f, 0.48f, 0.95f);
+    private static final Color COLOR_ROCK_HIT = new Color(0.58f, 0.62f, 0.56f, 0.9f);
+    private static final Color COLOR_ROCK_BREAK = new Color(0.54f, 0.58f, 0.52f, 0.95f);
+    private static final Color COLOR_SWING_SPARK_START = new Color(1.0f, 0.95f, 0.45f, 0.95f);
+    private static final Color COLOR_WHITE_TRANSPARENT = new Color(1.0f, 1.0f, 1.0f, 0.0f);
+    private static final Color COLOR_POGO_START = new Color(1.0f, 0.92f, 0.42f, 1.0f);
+    private static final Color COLOR_POGO_END = new Color(0.42f, 0.96f, 0.95f, 0.0f);
+    private static final Color COLOR_SHOCKWAVE_RING = new Color(0.3f, 0.95f, 0.85f, 1.0f);
+    private static final Color COLOR_SHOCKWAVE_SPARK = new Color(0.32f, 0.96f, 0.88f, 1.0f);
+    private static final Color COLOR_DAZED_RING = new Color(0.85f, 0.65f, 1.0f, 1.0f);
+    private static final Color COLOR_DAZED_DEBRIS = new Color(0.45f, 0.52f, 0.48f, 0.9f);
+    private static final Color COLOR_DAZED_SPARK = new Color(0.85f, 0.68f, 1.0f, 1.0f);
+    private static final Color COLOR_GOLD_TRANSPARENT = new Color(1.0f, 0.95f, 0.45f, 0.0f);
+    private static final Color COLOR_MANTIS_WIN_FLASH = new Color(1.0f, 0.95f, 0.7f, 1.0f);
+    private static final Color COLOR_MANTIS_WIN_END = new Color(0.38f, 0.96f, 0.72f, 0.0f);
+    private static final Color COLOR_CLAW_GREEN = new Color(0.35f, 1.0f, 0.72f, 1.0f);
+    private static final Color COLOR_LIFE_GREEN = new Color(0.32f, 0.96f, 0.48f, 1.0f);
+    private static final Color COLOR_SHIELD_CYAN = new Color(0.32f, 0.88f, 1.0f, 1.0f);
+    private static final Color COLOR_CLAW_FLASH = new Color(0.45f, 1.0f, 0.78f, 1.0f);
+    private static final Color COLOR_STAGE2_ENTRY_FLASH = new Color(0.85f, 0.55f, 1.0f, 1.0f);
+    private static final Color COLOR_DEATH_RED = new Color(1.0f, 0.38f, 0.42f, 1.0f);
+    private static final Color COLOR_DEATH_CYAN_FADE = new Color(0.35f, 0.96f, 0.92f, 0.0f);
+    private static final Color COLOR_MANTIS_BOSS_BAR = new Color(0.95f, 0.28f, 0.36f, 0.96f);
+    private static final Color COLOR_GRAPPLE_SPARK = new Color(0.32f, 0.96f, 1.0f, 1.0f);
+    private static final Color COLOR_GRAPPLE_SPARK_END = new Color(0.32f, 0.96f, 1.0f, 0.0f);
+    private static final Color COLOR_GRAPPLE_RELEASE = new Color(0.55f, 1.0f, 0.85f, 1.0f);
+    private static final Color COLOR_STALACTITE_DUST = new Color(0.55f, 0.62f, 0.58f, 0.78f);
+    private static final Color COLOR_WINDUP_GOLD = new Color(1.0f, 0.85f, 0.28f, 0.95f);
+    private static final Color COLOR_DASH_ORANGE = new Color(1.0f, 0.48f, 0.18f, 0.95f);
+    private static final Color COLOR_DASH_END = new Color(1.0f, 0.90f, 0.35f, 0.0f);
+    private static final Color COLOR_DAZED_ORB_START = new Color(1.0f, 0.94f, 0.38f, 0.95f);
+    private static final Color COLOR_DAZED_ORB_END = new Color(0.78f, 0.55f, 1.0f, 0.0f);
+    private static final Color COLOR_SHOCKWAVE_TEAL = new Color(0.32f, 0.96f, 0.88f, 0.95f);
+    private static final Color COLOR_STALACTITE_DEBRIS = new Color(0.50f, 0.52f, 0.48f, 0.95f);
+    private static final Color COLOR_PARRY_HIT_END = new Color(0.75f, 0.55f, 1.0f, 0.0f);
+    private static final Color COLOR_HURT_FLASH = new Color(0.95f, 0.2f, 0.25f, 1.0f);
+    private static final Color COLOR_HURT_SPARK = new Color(1.0f, 0.32f, 0.32f, 1.0f);
+    private static final Color COLOR_TRACKING_BULLET = new Color(0.94f, 0.34f, 1.0f, 1.0f);
     private final Map<Stalactite, Float> arenaStalactiteRespawnTimers = new HashMap<>();
 
     private AppState appState = AppState.TITLE_SCREEN;
@@ -106,6 +153,7 @@ public class Main extends ApplicationAdapter {
     private final List<SpikeHazard> stage2SpikeHazards = new ArrayList<>();
     private final List<LavaHazard> stage2LavaHazards = new ArrayList<>();
     private final List<PlayerBomb> playerBombs = new ArrayList<>();
+    private int stage2LayoutEpoch = 0;
 
     private final List<Item> activeItems = new ArrayList<>();
 
@@ -126,7 +174,7 @@ public class Main extends ApplicationAdapter {
     @Override
     public void create() {
         batch = new SpriteBatch();
-        blockTexture = ProceduralTextures.getBlockTexture();
+        blockTexture = AssetManager.getInstance().getBlockTexture();
 
         camera = new OrthographicCamera();
         viewport = new ExtendViewport(STAGE1_VIEW_W, STAGE1_VIEW_H, camera);
@@ -140,6 +188,7 @@ public class Main extends ApplicationAdapter {
         stage2FgParticles = new ParticleSystem();
         atmosphere = new CaveAtmosphereRenderer();
         hintRenderer = new WorldHintRenderer();
+        gameHud = new GameHUD();
         menuRenderer = new MenuOverlayRenderer();
         GameSettings settings = GameSettings.getInstance();
         AssetManager.getInstance().syncAudioVolumes();
@@ -258,25 +307,25 @@ public class Main extends ApplicationAdapter {
         bus.subscribe(GameEventBus.GameEvent.ROCK_SHATTERED, (event, payload) -> {
             if (payload instanceof Item item) {
                 activeItems.add(item);
-                emitShatterBurst(item.getX() + 0.3f, item.getY() + 0.3f, new Color(0.55f, 0.58f, 0.54f, 0.9f), 12);
+                emitShatterBurst(item.getX() + 0.3f, item.getY() + 0.3f, COLOR_ROCK_SHATTER, 12);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.CRYSTAL_SHATTERED, (event, payload) -> {
             if (payload instanceof Item item) {
                 activeItems.add(item);
-                emitSparkBurst(item.getX() + 0.3f, item.getY() + 0.3f, new Color(0.35f, 0.96f, 0.92f, 1f), Color.WHITE, 16);
+                emitSparkBurst(item.getX() + 0.3f, item.getY() + 0.3f, COLOR_CYAN_SPARK, Color.WHITE, 16);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.STALACTITE_TRIGGERED, (event, payload) -> {
             if (payload instanceof Stalactite s) {
                 emitShatterBurst(s.getX() + s.getWidth() * 0.5f, s.getY() + s.getHeight() * 0.8f,
-                        new Color(0.52f, 0.60f, 0.56f, 0.85f), 6);
+                        COLOR_STALACTITE_TRIGGER, 6);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.STALACTITE_LANDED, (event, payload) -> {
             if (payload instanceof Stalactite s) {
                 emitShatterBurst(s.getX() + s.getWidth() * 0.5f, Math.max(0.1f, s.getY()),
-                        new Color(0.45f, 0.52f, 0.48f, 0.95f), 14);
+                        COLOR_STALACTITE_LAND, 14);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.ROCK_BROKEN, (event, payload) -> {
@@ -286,13 +335,13 @@ public class Main extends ApplicationAdapter {
                     try {
                         float hx = Float.parseFloat(parts[0]) + 0.6f;
                         float hy = Float.parseFloat(parts[1]) + 0.6f;
-                        emitShatterBurst(hx, hy, new Color(0.58f, 0.62f, 0.56f, 0.9f), 6);
+                        emitShatterBurst(hx, hy, COLOR_ROCK_HIT, 6);
                     } catch (NumberFormatException ignored) {}
                 }
             } else if (payload instanceof Rock rock) {
                 activeItems.addAll(rock.getDrops());
                 emitShatterBurst(rock.getX() + rock.getWidth() * 0.5f, rock.getY() + rock.getHeight() * 0.5f,
-                        new Color(0.54f, 0.58f, 0.52f, 0.95f), 16);
+                        COLOR_ROCK_BREAK, 16);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.BARREL_EXPLODED, (event, payload) -> {
@@ -314,8 +363,8 @@ public class Main extends ApplicationAdapter {
                             MathUtils.cos(angle) * spd, MathUtils.sin(angle) * spd,
                             MathUtils.random(0.10f, 0.17f),
                             MathUtils.random(0.14f, 0.24f),
-                            new Color(1.0f, 0.95f, 0.45f, 0.95f),
-                            new Color(1.0f, 1.0f, 1.0f, 0f),
+                            COLOR_SWING_SPARK_START,
+                            COLOR_WHITE_TRANSPARENT,
                             true
                     );
                 }
@@ -324,39 +373,39 @@ public class Main extends ApplicationAdapter {
         bus.subscribe(GameEventBus.GameEvent.POGO_BOUNCE, (event, payload) -> {
             float ppx = player.getMotor().getPosition().x;
             float ppy = player.getMotor().getPosition().y;
-            emitSparkBurst(ppx, ppy, new Color(1.0f, 0.92f, 0.42f, 1f), new Color(0.42f, 0.96f, 0.95f, 0f), 12);
+            emitSparkBurst(ppx, ppy, COLOR_POGO_START, COLOR_POGO_END, 12);
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_SHOCKWAVE, (event, payload) -> {
             if (payload instanceof WaveMantis boss) {
                 cameraFollow.addTrauma(0.38f);
-                vfx.triggerImpactRing(boss.getCenterX(), 0.4f, new Color(0.3f, 0.95f, 0.85f, 1f), 4.2f, 0.35f);
-                emitSparkBurst(boss.getCenterX(), 0.4f, new Color(0.32f, 0.96f, 0.88f, 1f), Color.WHITE, 14);
+                vfx.triggerImpactRing(boss.getCenterX(), 0.4f, COLOR_SHOCKWAVE_RING, 4.2f, 0.35f);
+                emitSparkBurst(boss.getCenterX(), 0.4f, COLOR_SHOCKWAVE_SPARK, Color.WHITE, 14);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_PARRIED, (event, payload) -> {
             if (payload instanceof WaveMantis boss) {
                 vfx.triggerParryFlash(boss.getCenterX(), boss.getCenterY());
                 cameraFollow.addTrauma(0.68f);
-                emitSparkBurst(boss.getCenterX(), boss.getCenterY(), new Color(1.0f, 0.92f, 0.42f, 1f), Color.WHITE, 26);
+                emitSparkBurst(boss.getCenterX(), boss.getCenterY(), COLOR_POGO_START, Color.WHITE, 26);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_DAZED, (event, payload) -> {
             if (payload instanceof WaveMantis boss) {
                 cameraFollow.addTrauma(0.55f);
-                vfx.triggerImpactRing(boss.getCenterX(), boss.getCenterY(), new Color(0.85f, 0.65f, 1.0f, 1f), 3.0f, 0.3f);
-                emitShatterBurst(boss.getCenterX(), boss.getCenterY(), new Color(0.45f, 0.52f, 0.48f, 0.9f), 12);
-                emitSparkBurst(boss.getCenterX(), boss.getCenterY(), new Color(0.85f, 0.68f, 1.0f, 1f), new Color(1f, 0.95f, 0.45f, 0f), 14);
+                vfx.triggerImpactRing(boss.getCenterX(), boss.getCenterY(), COLOR_DAZED_RING, 3.0f, 0.3f);
+                emitShatterBurst(boss.getCenterX(), boss.getCenterY(), COLOR_DAZED_DEBRIS, 12);
+                emitSparkBurst(boss.getCenterX(), boss.getCenterY(), COLOR_DAZED_SPARK, COLOR_GOLD_TRANSPARENT, 14);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_DEFEATED, (event, payload) -> {
             if (payload instanceof WaveMantis boss) {
                 vfx.triggerHitStop(0.18f);
-                vfx.triggerScreenFlash(new Color(1.0f, 0.95f, 0.7f, 1.0f), 0.65f, 0.35f);
+                vfx.triggerScreenFlash(COLOR_MANTIS_WIN_FLASH, 0.65f, 0.35f);
                 vfx.triggerImpactRing(boss.getCenterX(), boss.getCenterY(), Color.GOLD, 6.0f, 0.5f);
                 cameraFollow.addTrauma(1.0f);
-                emitSparkBurst(boss.getCenterX(), boss.getCenterY(), Color.GOLD, new Color(0.38f, 0.96f, 0.72f, 0f), 38);
+                emitSparkBurst(boss.getCenterX(), boss.getCenterY(), Color.GOLD, COLOR_MANTIS_WIN_END, 38);
 
-                activeItems.add(new Item(boss.getCenterX() - 0.3f, 1.4f, ItemType.MANTIS_CLAW));
+                activeItems.add(EntityFactory.createItem(boss.getCenterX() - 0.3f, 1.4f, ItemType.MANTIS_CLAW));
                 stage.unlockArenaAndOpenLavaShaft();
                 player.getMotor().setSolids(stage.getBlocks());
                 boolean firstUltUnlock = GameSettings.getInstance().unlockShockwaveUltimate();
@@ -376,53 +425,166 @@ public class Main extends ApplicationAdapter {
                 ItemType type = item.getItemTypeEnum();
                 Color c = Color.GOLD;
                 if (type == ItemType.MANTIS_CLAW) {
-                    c = new Color(0.35f, 1.0f, 0.72f, 1.0f);
+                    c = COLOR_CLAW_GREEN;
                 } else if (type == ItemType.LIFE) {
-                    c = new Color(0.32f, 0.96f, 0.48f, 1.0f);
+                    c = COLOR_LIFE_GREEN;
                 } else if (type == ItemType.SHIELD) {
-                    c = new Color(0.32f, 0.88f, 1.0f, 1.0f);
+                    c = COLOR_SHIELD_CYAN;
                 }
                 emitSparkBurst(item.getX() + 0.3f, item.getY() + 0.3f, c, Color.WHITE, 16);
                 if (item.getItemTypeEnum() == ItemType.MANTIS_CLAW) {
                     vfx.triggerHitStop(0.08f);
-                    vfx.triggerScreenFlash(new Color(0.45f, 1.0f, 0.78f, 1.0f), 0.45f, 0.3f);
+                    vfx.triggerScreenFlash(COLOR_CLAW_FLASH, 0.45f, 0.3f);
                     cameraFollow.addTrauma(0.4f);
                     showBanner("MANTIS CLAW ACQUIRED", "LAVA SHAFT UNSEALED - DROP DOWN TO CONTINUE", 4.5f);
                 }
             }
         });
+        bus.subscribe(GameEventBus.GameEvent.BOSS_MOUTH_GRAB, (event, payload) -> {
+            if (inStage2) {
+                vfx.triggerHitStop(0.06f);
+                cameraFollow.addTrauma(0.65f);
+                showBanner("DRAGON GRAB!", "BRACE FOR IMPACT!", 1.8f);
+            }
+        });
+        bus.subscribe(GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN, (event, payload) -> {
+            if (inStage2 && boxRoom != null && fakeDragon != null && payload instanceof BoxRoom.ArenaLayout targetLayout) {
+                stage2LayoutEpoch++;
+                for (int i = 0; i < stage2GrapplePoints.size(); i++) {
+                    stage2GrapplePoints.get(i).destroy();
+                }
+                player.setNearbyGrapplePoint(null);
+                stage2SpikeHazards.clear();
+                stage2LavaHazards.clear();
+                stage2Stalactites.clear();
+                stage2Breakables.clear();
+                stage2GrapplePoints.clear();
+                playerBombs.clear();
+                activeItems.clear();
+
+                boxRoom.beginPhysicalTransition(targetLayout);
+                Rectangle srcBounds = boxRoom.getTransitionSourceArenaBounds();
+                Rectangle destBounds = boxRoom.getTransitionDestArenaBounds();
+                float breachX;
+                float breachY;
+                if (targetLayout == BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER) {
+                    breachX = srcBounds.x + srcBounds.width;
+                    breachY = MathUtils.clamp(fakeDragon.getHeadCenterY(), BoxRoom.WALL_BREACH_MIN_Y + 3.0f, BoxRoom.WALL_BREACH_MAX_Y - 3.0f);
+                } else {
+                    breachX = srcBounds.x + srcBounds.width * 0.5f;
+                    breachY = srcBounds.y;
+                }
+                BoxRoom.getChamberReleasePoint(targetLayout, scratchReleaseVec);
+                fakeDragon.configureChamberTransition(destBounds, breachX, breachY, scratchReleaseVec.x, scratchReleaseVec.y);
+                player.getMotor().setSolids(boxRoom.getBlocks());
+                fakeDragon.setArenaSolids(boxRoom.getBlocks());
+                cameraFollow.updateWorldBounds(boxRoom.getTransitionOuterBounds(), viewport);
+                cameraFollow.setBossCarryTracking(true);
+            }
+        });
         bus.subscribe(GameEventBus.GameEvent.BOSS_WALL_BREACH, (event, payload) -> {
             if (inStage2 && boxRoom != null && payload instanceof EffectManager.WallBreachPayload p) {
-                boxRoom.breachOuterWall(p.wallSide, p.y);
+                if (!boxRoom.isTransitionOpen()) {
+                    boxRoom.breachOuterWall(p.wallSide, p.y);
+                    player.getMotor().setSolids(boxRoom.getBlocks());
+                    if (fakeDragon != null) {
+                        fakeDragon.setArenaSolids(boxRoom.getBlocks());
+                    }
+                    cameraFollow.updateWorldBounds(boxRoom.getOuterBounds(), viewport);
+                }
+                vfx.triggerHitStop(0.08f);
+                cameraFollow.addTrauma(0.90f);
+                showBanner("WALL BREACHED!", "DRAGGED INTO THE CRYSTAL ABYSS", 2.8f);
+            }
+        });
+        bus.subscribe(GameEventBus.GameEvent.BOSS_FLOOR_BREACH, (event, payload) -> {
+            if (inStage2) {
+                vfx.triggerHitStop(0.08f);
+                cameraFollow.addTrauma(0.95f);
+                showBanner("FLOOR SHATTERED!", "PLUNGING INTO THE VOLCANIC CORE", 2.8f);
+            }
+        });
+        bus.subscribe(GameEventBus.GameEvent.BOSS_TRANSITION_COMPLETE, (event, payload) -> {
+            if (inStage2 && boxRoom != null && payload instanceof BoxRoom.ArenaLayout targetLayout) {
+                stage2LayoutEpoch++;
+                if (boxRoom.isTransitionOpen()) {
+                    boxRoom.completePhysicalTransition();
+                } else if (boxRoom.getCurrentLayout() != targetLayout) {
+                    boxRoom.loadLayout(targetLayout);
+                }
+                boolean volcanic = (targetLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+                boxRoom.setVolcanicTheme(volcanic);
+                atmosphere.setVolcanicTheme(volcanic);
+
+                populateStage2ArenaEntities();
                 player.getMotor().setSolids(boxRoom.getBlocks());
                 if (fakeDragon != null) {
+                    fakeDragon.setMapBounds(boxRoom.getArenaBounds());
                     fakeDragon.setArenaSolids(boxRoom.getBlocks());
+                    fakeDragon.setArenaStalactites(stage2Stalactites);
+                    if (targetLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM) {
+                        fakeDragon.rebuildShieldPillars();
+                        syncShieldPillars();
+                    }
                 }
+                cameraFollow.setBossCarryTracking(false);
                 cameraFollow.updateWorldBounds(boxRoom.getOuterBounds(), viewport);
-                vfx.triggerHitStop(0.11f);
-                vfx.triggerScreenFlash(new Color(1.0f, 0.84f, 0.52f, 1.0f), 0.55f, 0.22f);
-                cameraFollow.addTrauma(0.95f);
-                showBanner("WALL BREACHED!", "INNER CHAMBER EXPOSED — STAGE 2", 3.0f);
+                if (targetLayout == BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER) {
+                    showBanner("STAGE 2: CRYSTAL CHAMBER", "EOCAECILIA UNLEASHES BLITZ FURY", 3.0f);
+                }
+            }
+        });
+        bus.subscribe(GameEventBus.GameEvent.BOSS_LAYOUT_SWAP, (event, payload) -> {
+            if (inStage2 && boxRoom != null && payload instanceof BoxRoom.ArenaLayout targetLayout) {
+                if (!boxRoom.isTransitionOpen() && boxRoom.getCurrentLayout() != targetLayout) {
+                    applyBossArenaLayout(targetLayout, false);
+                }
             }
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING, (event, payload) -> {
-            if (inStage2) {
-                activateStage2VolcanicEnvironment();
-                vfx.triggerHitStop(0.09f);
-                vfx.triggerScreenFlash(Color.WHITE, 0.72f, 0.28f);
-                cameraFollow.addTrauma(1.0f);
-                showBanner("VOLCANIC AWAKENING", "LAVA PITS IGNITED — STAY OFF THE FLOOR!", 3.6f);
+            if (inStage2 && boxRoom != null) {
+                boxRoom.setVolcanicTheme(true);
+                atmosphere.setVolcanicTheme(true);
+                cameraFollow.addTrauma(0.90f);
+                showBanner("VOLCANIC AWAKENING", "STAGE 3 — DESTROY THE SHIELD PILLARS!", 3.6f);
             }
         });
     }
 
-    private void activateStage2VolcanicEnvironment() {
-        if (boxRoom == null) return;
-        boxRoom.setVolcanicTheme(true);
-        atmosphere.setVolcanicTheme(true);
-        stage2SpikeHazards.clear();
-        stage2LavaHazards.clear();
-        stage2LavaHazards.addAll(boxRoom.createLavaHazards());
+    private void applyBossArenaLayout(BoxRoom.ArenaLayout layout, boolean repositionPlayer) {
+        if (boxRoom == null || layout == null) return;
+        stage2LayoutEpoch++;
+        boxRoom.loadLayout(layout);
+        boolean volcanic = (layout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        boxRoom.setVolcanicTheme(volcanic);
+        atmosphere.setVolcanicTheme(volcanic);
+
+        populateStage2ArenaEntities();
+        player.getMotor().setSolids(boxRoom.getBlocks());
+
+        if (repositionPlayer) {
+            player.setGrabbedByBoss(false);
+            handlingControlledRespawn = true;
+            player.respawnAt(boxRoom.getPlayerSpawnX(), boxRoom.getPlayerSpawnY());
+            handlingControlledRespawn = false;
+            player.triggerInvulnerability(1.1f);
+        }
+
+        if (fakeDragon != null) {
+            fakeDragon.setMapBounds(boxRoom.getArenaBounds());
+            fakeDragon.setArenaSolids(boxRoom.getBlocks());
+            fakeDragon.setArenaStalactites(stage2Stalactites);
+            if (layout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM) {
+                fakeDragon.rebuildShieldPillars();
+                syncShieldPillars();
+            }
+        }
+
+        cameraFollow.setBossCarryTracking(false);
+        cameraFollow.updateWorldBounds(boxRoom.getOuterBounds(), viewport);
+        if (repositionPlayer) {
+            cameraFollow.snapToTarget();
+        }
     }
 
     public void enterStage1LushCave() {
@@ -461,6 +623,7 @@ public class Main extends ApplicationAdapter {
     }
 
     public void enterStage2FakeDragon() {
+        stage2LayoutEpoch++;
         appState = AppState.PLAYING;
         isPaused = false;
         inStage2 = true;
@@ -468,11 +631,14 @@ public class Main extends ApplicationAdapter {
         viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
 
         boxRoom = new BoxRoom();
+        boxRoom.loadLayout(BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN);
+        boxRoom.setVolcanicTheme(false);
         bulletManager = new BulletManager();
 
         // Fresh boss-level entry: checkpoint always begins at Stage 1
         bossSession.reset();
         player.setHitInvulnerabilityEnabled(true);
+        player.setGrabbedByBoss(false);
 
         populateStage2ArenaEntities();
         fakeDragon = spawnBossForStage(1);
@@ -482,6 +648,7 @@ public class Main extends ApplicationAdapter {
         stage2BgParticles.clear();
         stage2FgParticles.clear();
         atmosphere.reset();
+        atmosphere.setVolcanicTheme(false);
         EffectManager.getInstance().clearAll();
         visuals.setParticles(particles);
 
@@ -489,11 +656,12 @@ public class Main extends ApplicationAdapter {
         player.resetHealth();
         playerHurtCooldown = 0.6f;
         handlingControlledRespawn = true;
-        player.respawnAt(BoxRoom.PLAYER_SPAWN_X, BoxRoom.PLAYER_SPAWN_Y);
+        player.respawnAt(boxRoom.getPlayerSpawnX(), boxRoom.getPlayerSpawnY());
         handlingControlledRespawn = false;
         accumulator = 0f;
 
         cameraFollow.clearFocus();
+        cameraFollow.setBossCarryTracking(false);
         cameraFollow.setWorldBounds(boxRoom.getOuterBounds(), viewport);
         cameraFollow.snapToTarget();
         for (int i = 0; i < 12; i++) {
@@ -502,7 +670,7 @@ public class Main extends ApplicationAdapter {
             stage2BgParticles.update(0.20f);
             stage2FgParticles.update(0.20f);
         }
-        vfx.triggerScreenFlash(new Color(0.85f, 0.55f, 1.0f, 1f), 0.45f, 0.30f);
+        vfx.triggerScreenFlash(COLOR_STAGE2_ENTRY_FLASH, 0.45f, 0.30f);
         showBanner("STAGE 2: CRYSTAL CAVE", "EOCAECILIA AWAKENS", 3.5f);
     }
 
@@ -518,7 +686,14 @@ public class Main extends ApplicationAdapter {
      * stage (1 = full HP; 2/3 = that stage's starting HP threshold, movement pattern and hazards).
      */
     private FakeDragon spawnBossForStage(int stageNumber) {
-        FakeDragon dragon = EntityFactory.createFakeDragon(-34.0f, 16.0f, "Eocaecilia", 300, boxRoom.getArenaBounds());
+        Rectangle bounds = boxRoom.getArenaBounds();
+        FakeDragon dragon = EntityFactory.createFakeDragon(
+                bounds.x + 14.0f,
+                bounds.y + bounds.height * 0.5f,
+                "Eocaecilia",
+                300,
+                bounds
+        );
         dragon.setArenaStalactites(stage2Stalactites);
         dragon.setArenaSolids(boxRoom.getBlocks());
         dragon.setShieldPillarSupplier(boxRoom::createShieldPillars);
@@ -553,40 +728,44 @@ public class Main extends ApplicationAdapter {
         float px = player.getMotor().getPosition().x;
         float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
         cameraFollow.addTrauma(0.85f);
-        emitSparkBurst(px, py, new Color(1.0f, 0.38f, 0.42f, 1f), new Color(0.35f, 0.96f, 0.92f, 0f), 26);
+        emitSparkBurst(px, py, COLOR_DEATH_RED, COLOR_DEATH_CYAN_FADE, 26);
         showBanner("DEFEATED", "RETRYING FROM STAGE " + retryStage, 1.5f);
         vfx.triggerDeathBurst(px, py, 1.0f, this::executeBossRetry);
     }
 
     /**
      * Retry: full-HP respawn, boss restarts at the start of {@code highestReachedBossStage}
-     * (never regressing to Stage 1), with fresh arena hazards, breakables and Stage 3 pillars.
+     * (never regressing to Stage 1), with fresh arena layout, hazards, breakables and Stage 3 pillars.
      */
     private void executeBossRetry() {
+        stage2LayoutEpoch++;
         int stageNumber = bossSession.getHighestReachedBossStage();
+        BoxRoom.ArenaLayout targetLayout = BoxRoom.ArenaLayout.forBossStage(stageNumber);
 
         bulletManager = new BulletManager();
         particles.clear();
+        boxRoom.loadLayout(targetLayout);
+        boolean volcanic = (targetLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        boxRoom.setVolcanicTheme(volcanic);
+        atmosphere.setVolcanicTheme(volcanic);
+
         populateStage2ArenaEntities();
         fakeDragon = spawnBossForStage(stageNumber);
         syncShieldPillars();
-        if (stageNumber >= 3) {
-            activateStage2VolcanicEnvironment();
-        } else {
-            boxRoom.setVolcanicTheme(false);
-            atmosphere.setVolcanicTheme(false);
-        }
 
         player.getMotor().setSolids(boxRoom.getBlocks());
         player.resetHealth();
+        player.setGrabbedByBoss(false);
         playerHurtCooldown = 0.6f;
         handlingControlledRespawn = true;
-        player.respawnAt(BoxRoom.PLAYER_SPAWN_X, BoxRoom.PLAYER_SPAWN_Y);
+        player.respawnAt(boxRoom.getPlayerSpawnX(), boxRoom.getPlayerSpawnY());
         handlingControlledRespawn = false;
         player.triggerInvulnerability(1.5f);
 
         accumulator = 0f;
         cameraFollow.clearFocus();
+        cameraFollow.setBossCarryTracking(false);
+        cameraFollow.updateWorldBounds(boxRoom.getOuterBounds(), viewport);
         cameraFollow.snapToTarget();
         bossSession.onRetry();
         showBanner("CHECKPOINT: STAGE " + stageNumber, "EOCAECILIA RETURNS", 2.2f);
@@ -661,7 +840,10 @@ public class Main extends ApplicationAdapter {
             if (inStage2) {
                 if (ambientScale > 0f) {
                     if (boxRoom != null) {
-                        atmosphere.updateBossCavernParticles(dt * ambientScale, camera, boxRoom.getArenaBounds(), stage2BgParticles, stage2FgParticles);
+                        Rectangle particleBounds = boxRoom.isTransitionOpen()
+                                ? boxRoom.getTransitionArenaBounds()
+                                : boxRoom.getArenaBounds();
+                        atmosphere.updateBossCavernParticles(dt * ambientScale, camera, particleBounds, stage2BgParticles, stage2FgParticles);
                     }
                     stage2BgParticles.update(dt);
                     stage2FgParticles.update(dt);
@@ -677,6 +859,7 @@ public class Main extends ApplicationAdapter {
             }
             particles.update(dt);
             hintRenderer.update(dt);
+            gameHud.update(dt);
             visuals.update(dt);
             if (inStage2) {
                 if (fakeDragon != null && fakeDragon.isDying()) {
@@ -823,46 +1006,36 @@ public class Main extends ApplicationAdapter {
     private void renderUnifiedHud() {
         boolean showUlt = inStage2 || GameSettings.getInstance().hasShockwaveUltimate();
         String ultKey = GameSettings.getInstance().getKeybindName(GameSettings.Action.ULTIMATE);
+        player.publishHudState(inStage2, showUlt, ultKey);
 
         if (inStage2) {
-            boolean bossAwake = fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive();
-            int bossHp = bossAwake ? fakeDragon.getHp() : 0;
-            int bossMaxHp = bossAwake ? fakeDragon.getMaxHP() : 1;
-            boolean shielded = bossAwake && fakeDragon.isShieldActive();
-            int remainingPillars = shielded ? fakeDragon.getActiveShieldPillarCount() : 0;
-            String bossName = bossAwake ? fakeDragon.getName() : "Eocaecilia";
-            if (shielded) {
-                bossName = bossName + " - SHIELDED (" + remainingPillars + (remainingPillars == 1 ? " PILLAR)" : " PILLARS)");
+            if (fakeDragon != null) {
+                fakeDragon.publishBossHudState();
+            } else {
+                stage1BossHud.bossAwake = false;
+                stage1BossHud.bossHp = 0;
+                stage1BossHud.bossMaxHp = 1;
+                stage1BossHud.bossName = "Eocaecilia";
+                stage1BossHud.bossBarColor.set(Color.SCARLET);
+                stage1BossHud.bossFinisherLocked = false;
+                stage1BossHud.bossShielded = false;
+                stage1BossHud.remainingPillars = 0;
+                GameEventBus.getInstance().publish(GameEventBus.GameEvent.HUD_BOSS_UPDATED, stage1BossHud);
             }
-            boolean finisherLocked = bossAwake && fakeDragon.isWaitingForFinisher() && !shielded;
-            Color barColor = Color.SCARLET;
-            if (bossAwake) {
-                if (shielded) {
-                    barColor = new Color(0.45f, 0.86f, 1.0f, 1.0f);
-                } else {
-                    switch (fakeDragon.getCurrentStage()) {
-                        case STAGE_2_SIDE_SWEEPS:
-                            barColor = Color.GOLD;
-                            break;
-                        case STAGE_3_BULLET_HELL_CORE:
-                            barColor = Color.MAGENTA;
-                            break;
-                        default:
-                            barColor = Color.SCARLET;
-                            break;
-                    }
-                }
-            }
-            hintRenderer.renderHud(batch, player, true, showUlt, ultKey,
-                    bossAwake, bossHp, bossMaxHp, bossName, barColor, finisherLocked);
         } else {
             boolean bossAwake = waveMantis.isAlive() && waveMantis.getState() != WaveMantis.State.SLEEPING;
-            hintRenderer.renderHud(
-                    batch, player, false, showUlt, ultKey,
-                    bossAwake, waveMantis.getHp(), waveMantis.getMaxHP(), waveMantis.getName(),
-                    new Color(0.95f, 0.28f, 0.36f, 0.96f), false
-            );
+            stage1BossHud.bossAwake = bossAwake;
+            stage1BossHud.bossHp = waveMantis.getHp();
+            stage1BossHud.bossMaxHp = waveMantis.getMaxHP();
+            stage1BossHud.bossName = waveMantis.getName();
+            stage1BossHud.bossBarColor.set(COLOR_MANTIS_BOSS_BAR);
+            stage1BossHud.bossFinisherLocked = false;
+            stage1BossHud.bossShielded = false;
+            stage1BossHud.remainingPillars = 0;
+            GameEventBus.getInstance().publish(GameEventBus.GameEvent.HUD_BOSS_UPDATED, stage1BossHud);
         }
+
+        gameHud.render(batch);
     }
 
     private void renderStage1World(float px, float py) {
@@ -896,7 +1069,7 @@ public class Main extends ApplicationAdapter {
         for (Item item : activeItems) {
             if (item.isActive()) {
                 Color itemColor = (item.getItemTypeEnum() == ItemType.MANTIS_CLAW)
-                        ? new Color(0.35f, 1.0f, 0.72f, 1.0f)
+                        ? COLOR_CLAW_GREEN
                         : (item.getColor() != null ? item.getColor() : Color.YELLOW);
                 batch.setColor(itemColor);
                 batch.draw(blockTexture, item.getX(), item.getY(), item.getWidth(), item.getHeight());
@@ -909,7 +1082,16 @@ public class Main extends ApplicationAdapter {
 
     private void renderStage2World(float playerCenterX, float playerCenterY) {
         // Stage 1 environmental cavern backdrop & background particle layer (behind terrain & entities)
-        atmosphere.renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getArenaBounds());
+        if (boxRoom.isTransitionOpen()) {
+            boolean savedVolc = atmosphere.isVolcanicTheme();
+            atmosphere.setVolcanicTheme(false);
+            atmosphere.renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getTransitionSourceArenaBounds());
+            atmosphere.setVolcanicTheme(boxRoom.getTransitionToLayout() == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+            atmosphere.renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getTransitionDestArenaBounds());
+            atmosphere.setVolcanicTheme(savedVolc);
+        } else {
+            atmosphere.renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getArenaBounds());
+        }
         stage2BgParticles.render(batch, camera);
         batch.setColor(Color.WHITE);
 
@@ -1029,13 +1211,13 @@ public class Main extends ApplicationAdapter {
         boolean isGrappling = player.getStateMachine().getCurrentState() == player.getGrappleState();
         if (isGrappling && !wasGrappling) {
             lastEngagedGrapple = player.getGrappleState().getActiveTarget();
-            emitSparkBurst(px, py, new Color(0.32f, 0.96f, 1.0f, 1f), Color.WHITE, 12);
+            emitSparkBurst(px, py, COLOR_GRAPPLE_SPARK, Color.WHITE, 12);
             if (lastEngagedGrapple != null) {
                 emitSparkBurst(lastEngagedGrapple.getCenter().x, lastEngagedGrapple.getCenter().y,
-                        new Color(1.0f, 0.92f, 0.42f, 1f), new Color(0.32f, 0.96f, 1.0f, 0f), 10);
+                        COLOR_POGO_START, COLOR_GRAPPLE_SPARK_END, 10);
             }
         } else if (!isGrappling && wasGrappling) {
-            emitSparkBurst(px, py, new Color(0.55f, 1.0f, 0.85f, 1f), Color.WHITE, 10);
+            emitSparkBurst(px, py, COLOR_GRAPPLE_RELEASE, Color.WHITE, 10);
             lastEngagedGrapple = null;
         }
         wasGrappling = isGrappling;
@@ -1067,7 +1249,7 @@ public class Main extends ApplicationAdapter {
                         s.getY(),
                         MathUtils.random(-0.5f, 0.5f), MathUtils.random(-2.2f, -0.8f),
                         MathUtils.random(0.10f, 0.16f), MathUtils.random(0.25f, 0.42f),
-                        new Color(0.55f, 0.62f, 0.58f, 0.78f)
+                        COLOR_STALACTITE_DUST
                 );
             }
         }
@@ -1119,7 +1301,7 @@ public class Main extends ApplicationAdapter {
                         sx, sy,
                         (waveMantis.getCenterX() - sx) * 3.5f, (waveMantis.getCenterY() - sy) * 3.5f,
                         MathUtils.random(0.11f, 0.18f), 0.25f,
-                        new Color(1.0f, 0.85f, 0.28f, 0.95f), Color.WHITE, true
+                        COLOR_WINDUP_GOLD, Color.WHITE, true
                 );
             } else if (st == WaveMantis.State.DASH_ATTACK) {
                 for (int i = 0; i < 2; i++) {
@@ -1128,7 +1310,7 @@ public class Main extends ApplicationAdapter {
                             waveMantis.getY() + MathUtils.random(0.2f, waveMantis.getHeight() - 0.2f),
                             MathUtils.random(-3.5f, 3.5f), MathUtils.random(0.5f, 2.5f),
                             MathUtils.random(0.13f, 0.22f), 0.24f,
-                            new Color(1.0f, 0.48f, 0.18f, 0.95f), new Color(1.0f, 0.90f, 0.35f, 0f),
+                            COLOR_DASH_ORANGE, COLOR_DASH_END,
                             true
                     );
                 }
@@ -1140,7 +1322,7 @@ public class Main extends ApplicationAdapter {
                         ox, oy,
                         MathUtils.random(-0.4f, 0.4f), MathUtils.random(0.4f, 1.0f),
                         MathUtils.random(0.10f, 0.16f), 0.26f,
-                        new Color(1.0f, 0.94f, 0.38f, 0.95f), new Color(0.78f, 0.55f, 1.0f, 0f),
+                        COLOR_DAZED_ORB_START, COLOR_DAZED_ORB_END,
                         false
                 );
             }
@@ -1151,7 +1333,7 @@ public class Main extends ApplicationAdapter {
                         sw.x + sw.width * 0.5f, sw.y + 0.18f,
                         -Math.signum(sw.vx) * MathUtils.random(1.0f, 3.0f), MathUtils.random(1.2f, 3.4f),
                         MathUtils.random(0.10f, 0.17f), 0.25f,
-                        new Color(0.32f, 0.96f, 0.88f, 0.95f), Color.WHITE, true
+                        COLOR_SHOCKWAVE_TEAL, Color.WHITE, true
                 );
             }
         }
@@ -1162,7 +1344,7 @@ public class Main extends ApplicationAdapter {
         boolean isSwinging = player.getStateMachine().getCurrentState() == player.getSwingState();
         Vector2 swingHitboxPos = isSwinging ? player.getSwingState().getHitboxOffset() : null;
         Rectangle swingRect = isSwinging
-                ? new Rectangle(swingHitboxPos.x - 0.7f, swingHitboxPos.y - 0.7f, 1.4f, 1.4f)
+                ? scratchSwingRect.set(swingHitboxPos.x - 0.7f, swingHitboxPos.y - 0.7f, 1.4f, 1.4f)
                 : null;
 
         for (LushCaveStage.SpikeHazard spike : stage.getSpikes()) {
@@ -1173,7 +1355,7 @@ public class Main extends ApplicationAdapter {
                 LushCaveStage.Room room = stage.findRoomAt(deathX, deathY);
                 float spawnX = (room != null) ? room.spawnX : -10.5f;
                 float spawnY = (room != null) ? room.spawnY : 5.2f;
-                emitSparkBurst(deathX, deathY, new Color(0.35f, 0.96f, 0.92f, 1f), Color.WHITE, 18);
+                emitSparkBurst(deathX, deathY, COLOR_CYAN_SPARK, Color.WHITE, 18);
                 vfx.triggerDeathBurst(deathX, deathY, () -> {
                     resetRoomState(room);
                     handlingControlledRespawn = true;
@@ -1193,7 +1375,7 @@ public class Main extends ApplicationAdapter {
                     vfx.triggerHitStop(0.12f);
                     cameraFollow.addTrauma(0.85f);
                     vfx.triggerImpactRing(waveMantis.getCenterX(), waveMantis.getCenterY(), Color.ORANGE, 3.8f, 0.32f);
-                    emitShatterBurst(waveMantis.getCenterX(), waveMantis.getCenterY(), new Color(0.50f, 0.52f, 0.48f, 0.95f), 14);
+                    emitShatterBurst(waveMantis.getCenterX(), waveMantis.getCenterY(), COLOR_STALACTITE_DEBRIS, 14);
                     emitSparkBurst(waveMantis.getCenterX(), waveMantis.getCenterY(), Color.ORANGE, Color.YELLOW, 18);
                 }
                 s.onGroundHit();
@@ -1221,7 +1403,7 @@ public class Main extends ApplicationAdapter {
                 } else if (swingRect.overlaps(waveMantis.getCoreHitbox()) && waveMantis.onPlayerSwingHit()) {
                     vfx.triggerHitStop(0.045f);
                     cameraFollow.addTrauma(0.28f);
-                    emitSparkBurst(waveMantis.getCenterX(), waveMantis.getCenterY(), Color.WHITE, new Color(0.75f, 0.55f, 1.0f, 0f), 10);
+                    emitSparkBurst(waveMantis.getCenterX(), waveMantis.getCenterY(), Color.WHITE, COLOR_PARRY_HIT_END, 10);
                     player.getSwingState().onSwingHit(false);
                 }
             }
@@ -1286,19 +1468,19 @@ public class Main extends ApplicationAdapter {
         playerHurtCooldown = 0.85f;
         player.takeDamage(1);
         vfx.triggerHitStop(0.07f);
-        vfx.triggerScreenFlash(new Color(0.95f, 0.2f, 0.25f, 1.0f), 0.35f, 0.2f);
+        vfx.triggerScreenFlash(COLOR_HURT_FLASH, 0.35f, 0.2f);
         cameraFollow.addTrauma(0.55f);
 
         float px = player.getMotor().getPosition().x;
         float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
-        emitSparkBurst(px, py, new Color(1.0f, 0.32f, 0.32f, 1f), Color.WHITE, 14);
+        emitSparkBurst(px, py, COLOR_HURT_SPARK, Color.WHITE, 14);
 
         float pushDir = (px < sourceX) ? -1.0f : 1.0f;
         player.getVelocity().set(pushDir * 9.0f, 7.5f);
 
         if (player.getHp() <= 0) {
             cameraFollow.addTrauma(0.85f);
-            emitSparkBurst(px, py, new Color(1.0f, 0.38f, 0.42f, 1f), new Color(0.35f, 0.96f, 0.92f, 0f), 26);
+            emitSparkBurst(px, py, COLOR_DEATH_RED, COLOR_DEATH_CYAN_FADE, 26);
             LushCaveStage.Room currentRoom = stage.findRoomAt(px, py);
             boolean inBossArena = stage.isArenaLocked()
                     || (currentRoom != null && currentRoom.minX >= LushCaveStage.ARENA_MIN_X);
@@ -1348,17 +1530,33 @@ public class Main extends ApplicationAdapter {
     //  Stage 2 Simulation & Collisions (BoxRoom + FakeDragon)
     // ------------------------------------------------------------------ //
 
+    private void syncBossPlayerViewBounds() {
+        if (fakeDragon != null && camera != null) {
+            float viewW = camera.viewportWidth * camera.zoom;
+            float viewH = camera.viewportHeight * camera.zoom;
+            fakeDragon.setPlayerViewBounds(
+                camera.position.x - viewW * 0.5f,
+                camera.position.y - viewH * 0.5f,
+                viewW,
+                viewH
+            );
+        }
+    }
+
     private void stepStage2Simulation(float dt) {
         // Boss combat is halted while the player death state is playing out
         if (bossSession.isPlayerDead()) {
             return;
         }
+        int epoch = stage2LayoutEpoch;
+        syncBossPlayerViewBounds();
 
         float px = player.getMotor().getPosition().x;
         float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
         updateGrappleNetwork(stage2GrapplePoints, dt, px, py);
 
-        for (Stalactite s : stage2Stalactites) {
+        for (int i = 0; i < stage2Stalactites.size(); i++) {
+            Stalactite s = stage2Stalactites.get(i);
             if (!s.isActive()) continue;
             if (s instanceof RegeneratingStalactite rs) {
                 rs.checkProximityTrigger(px, py);
@@ -1366,14 +1564,24 @@ public class Main extends ApplicationAdapter {
                 s.trigger();
             }
             s.update(dt);
+            if (stage2LayoutEpoch != epoch) {
+                return;
+            }
         }
 
-        for (Rock r : stage2Breakables) {
+        for (int i = 0; i < stage2Breakables.size(); i++) {
+            Rock r = stage2Breakables.get(i);
             if (r.isActive()) {
                 r.update(dt);
+                if (stage2LayoutEpoch != epoch) {
+                    return;
+                }
             } else if (r instanceof Barrels barrel) {
                 if (!barrel.hasDetonated()) {
                     barrel.detonate(fakeDragon, bulletManager);
+                    if (stage2LayoutEpoch != epoch) {
+                        return;
+                    }
                 } else if (barrel.tickRespawn(dt)) {
                     Vector2 spawnPos = boxRoom.findValidBarrelSpawn(player, stage2SpikeHazards, stage2Breakables);
                     barrel.respawnAt(spawnPos.x, spawnPos.y);
@@ -1381,13 +1589,15 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        for (Item item : activeItems) {
+        for (int i = 0; i < activeItems.size(); i++) {
+            Item item = activeItems.get(i);
             if (item.isActive()) {
                 item.update(dt);
             }
         }
 
-        for (LavaHazard lava : stage2LavaHazards) {
+        for (int i = 0; i < stage2LavaHazards.size(); i++) {
+            LavaHazard lava = stage2LavaHazards.get(i);
             if (lava.isActive()) {
                 lava.update(dt);
             }
@@ -1396,24 +1606,50 @@ public class Main extends ApplicationAdapter {
         player.stepPhysics(dt);
         tryActivateShockwaveUltimate();
 
-        for (PlayerBomb dropped : player.drainDroppedBombs()) {
+        List<PlayerBomb> droppedBombs = player.drainDroppedBombs();
+        for (int i = 0; i < droppedBombs.size(); i++) {
+            PlayerBomb dropped = droppedBombs.get(i);
             dropped.setSolids(boxRoom.getBlocks());
             playerBombs.add(dropped);
         }
 
         for (int i = playerBombs.size() - 1; i >= 0; i--) {
+            if (i >= playerBombs.size()) {
+                i = playerBombs.size();
+                continue;
+            }
             PlayerBomb bomb = playerBombs.get(i);
             bomb.update(dt);
             if (bomb.isReadyToDetonate()) {
                 bomb.detonate(fakeDragon, stage2Breakables, bulletManager);
+                if (stage2LayoutEpoch != epoch) {
+                    return;
+                }
             }
             if (!bomb.isActive() || bomb.hasDetonated()) {
-                playerBombs.remove(i);
+                if (i < playerBombs.size() && playerBombs.get(i) == bomb) {
+                    playerBombs.remove(i);
+                } else {
+                    playerBombs.remove(bomb);
+                }
             }
         }
 
         if (fakeDragon != null && fakeDragon.isActive()) {
+            syncBossPlayerViewBounds();
             fakeDragon.updateBoss(dt, player, bulletManager);
+            if (boxRoom != null && boxRoom.isTransitionOpen()
+                    && fakeDragon.getTransitionState() == FakeDragon.BossTransitionState.TRAVERSE_AND_SMASH) {
+                int shattered = boxRoom.shatterBarrierTilesNear(
+                        fakeDragon.getHeadCenterX(), fakeDragon.getHeadCenterY(), 5.0f
+                );
+                if (shattered > 0) {
+                    player.getMotor().setSolids(boxRoom.getBlocks());
+                    fakeDragon.setArenaSolids(boxRoom.getBlocks());
+                    cameraFollow.addTrauma(0.35f);
+                }
+                cameraFollow.addTrauma(dt * 0.65f);
+            }
             bossSession.recordStage(fakeDragon.getCurrentStage());
             syncShieldPillars();
         }
@@ -1431,14 +1667,23 @@ public class Main extends ApplicationAdapter {
     }
 
     private void checkStage2Collisions() {
+        int epoch = stage2LayoutEpoch;
         Rectangle playerCore = player.getCoreHitbox();
-        boolean isSwinging = player.getStateMachine().getCurrentState() == player.getSwingState();
+        boolean transitionProtected = player.isGrabbedByBoss()
+                || (fakeDragon != null && fakeDragon.isTransitionInvulnerable());
+        boolean isSwinging = !player.isGrabbedByBoss()
+                && player.getStateMachine().getCurrentState() == player.getSwingState();
         Vector2 swingHitboxPos = isSwinging ? player.getSwingState().getHitboxOffset() : null;
-        Rectangle swingRect = isSwinging ? new Rectangle(swingHitboxPos.x - 0.5f, swingHitboxPos.y - 0.5f, 1.0f, 1.0f) : null;
+        Rectangle swingRect = isSwinging
+                ? scratchSwingRect.set(swingHitboxPos.x - 0.5f, swingHitboxPos.y - 0.5f, 1.0f, 1.0f)
+                : null;
 
-        for (Stalactite s : stage2Stalactites) {
+        for (int i = 0; i < stage2Stalactites.size(); i++) {
+            Stalactite s = stage2Stalactites.get(i);
             if (!s.isActive()) continue;
-            if (s instanceof RegeneratingStalactite rs && rs.getState() != RegeneratingStalactite.State.FALLING) {
+            if (s instanceof RegeneratingStalactite rs) {
+                if (rs.getState() != RegeneratingStalactite.State.FALLING) continue;
+            } else if (!s.isFalling()) {
                 continue;
             }
             Rectangle sBounds = s.getCoreHitbox();
@@ -1448,30 +1693,37 @@ public class Main extends ApplicationAdapter {
                 if (s.isPogoable()) {
                     player.getSwingState().onSwingHit(true);
                 }
-            } else if (playerCore.overlaps(sBounds)) {
+            } else if (!transitionProtected && playerCore.overlaps(sBounds)) {
                 s.onCollision(player);
                 stalactiteConsumed = true;
-            } else if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
-                for (Rectangle box : fakeDragon.getActiveHitboxes()) {
-                    if (sBounds.overlaps(box)) {
+                if (stage2LayoutEpoch != epoch) return;
+            } else if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()
+                    && fakeDragon.overlapsBroadPhase(sBounds)) {
+                List<Rectangle> bossBoxes = fakeDragon.getActiveHitboxes();
+                for (int bIdx = 0; bIdx < bossBoxes.size(); bIdx++) {
+                    if (sBounds.overlaps(bossBoxes.get(bIdx))) {
                         s.onCollision(fakeDragon);
                         stalactiteConsumed = true;
                         break;
                     }
                 }
+                if (stage2LayoutEpoch != epoch) return;
             }
 
             if (!stalactiteConsumed) {
-                for (Rock r : stage2Breakables) {
+                for (int rIdx = 0; rIdx < stage2Breakables.size(); rIdx++) {
+                    Rock r = stage2Breakables.get(rIdx);
                     if (r.isActive() && r instanceof Barrels && sBounds.overlaps(r.getCoreHitbox())) {
                         s.onCollision(r);
+                        if (stage2LayoutEpoch != epoch) return;
                         break;
                     }
                 }
             }
         }
 
-        for (Rock r : stage2Breakables) {
+        for (int i = 0; i < stage2Breakables.size(); i++) {
+            Rock r = stage2Breakables.get(i);
             if (!r.isActive()) continue;
             Rectangle rBounds = r.getCoreHitbox();
             if (swingRect != null && !player.getSwingState().hasHitThisSwing() && swingRect.overlaps(rBounds)) {
@@ -1479,17 +1731,22 @@ public class Main extends ApplicationAdapter {
                 if (!r.isActive() && fakeDragon != null && !(r instanceof ShieldPillar)) {
                     fakeDragon.accelerateStage3Phase(0.75f);
                 }
-            } else if (!(r instanceof ShieldPillar) && fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
-                for (Rectangle box : fakeDragon.getActiveHitboxes()) {
-                    if (rBounds.overlaps(box)) {
+                if (stage2LayoutEpoch != epoch) return;
+            } else if (!(r instanceof ShieldPillar) && fakeDragon != null && fakeDragon.isActive()
+                    && fakeDragon.isAlive() && fakeDragon.overlapsBroadPhase(rBounds)) {
+                List<Rectangle> bossBoxes = fakeDragon.getActiveHitboxes();
+                for (int bIdx = 0; bIdx < bossBoxes.size(); bIdx++) {
+                    if (rBounds.overlaps(bossBoxes.get(bIdx))) {
                         r.onCollision(fakeDragon);
                         break;
                     }
                 }
+                if (stage2LayoutEpoch != epoch) return;
             }
         }
 
-        for (Item item : activeItems) {
+        for (int i = 0; i < activeItems.size(); i++) {
+            Item item = activeItems.get(i);
             if (!item.isActive()) continue;
             if (playerCore.overlaps(item.getCoreHitbox())) {
                 item.onCollision(player);
@@ -1497,7 +1754,9 @@ public class Main extends ApplicationAdapter {
         }
 
         if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
-            for (HomingOrb orb : fakeDragon.getHomingOrbs()) {
+            List<HomingOrb> orbs = fakeDragon.getHomingOrbs();
+            for (int i = 0; i < orbs.size(); i++) {
+                HomingOrb orb = orbs.get(i);
                 if (!orb.isActive()) continue;
                 if (swingRect != null && !player.getSwingState().hasHitThisSwing() && swingRect.overlaps(orb.getCoreHitbox())) {
                     orb.takeDamage(1);
@@ -1508,32 +1767,41 @@ public class Main extends ApplicationAdapter {
         }
 
         if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
-            List<Rectangle> bossBoxes = fakeDragon.getActiveHitboxes();
             boolean swingConnected = false;
-            if (swingRect != null && player.getSwingState().canHitEnemy(fakeDragon)) {
-                for (Rectangle box : bossBoxes) {
-                    if (swingRect.overlaps(box)) {
-                        float hitX = box.x + box.width * 0.5f;
-                        float hitY = box.y + box.height * 0.5f;
-                        Vector2 swingDir = player.getSwingState().getSwingVector();
-                        fakeDragon.takeDamage(15, FakeDragon.DamageSource.MELEE_SWING, hitX, hitY, swingDir.x, swingDir.y);
-                        player.getSwingState().registerEnemyHit(fakeDragon, true);
-                        swingConnected = true;
-                        break;
+            boolean swingOverlapsBoss = swingRect != null && player.getSwingState().canHitEnemy(fakeDragon)
+                    && fakeDragon.overlapsBroadPhase(swingRect);
+            boolean playerOverlapsBoss = !transitionProtected && fakeDragon.overlapsBroadPhase(playerCore);
+
+            if (swingOverlapsBoss || playerOverlapsBoss) {
+                List<Rectangle> bossBoxes = fakeDragon.getActiveHitboxes();
+                if (swingOverlapsBoss) {
+                    for (int bIdx = 0; bIdx < bossBoxes.size(); bIdx++) {
+                        Rectangle box = bossBoxes.get(bIdx);
+                        if (swingRect.overlaps(box)) {
+                            float hitX = box.x + box.width * 0.5f;
+                            float hitY = box.y + box.height * 0.5f;
+                            Vector2 swingDir = player.getSwingState().getSwingVector();
+                            fakeDragon.takeDamage(15, FakeDragon.DamageSource.MELEE_SWING, hitX, hitY, swingDir.x, swingDir.y);
+                            player.getSwingState().registerEnemyHit(fakeDragon, true);
+                            swingConnected = true;
+                            if (stage2LayoutEpoch != epoch) return;
+                            break;
+                        }
                     }
                 }
-            }
-            if (!swingConnected) {
-                for (Rectangle box : bossBoxes) {
-                    if (playerCore.overlaps(box)) {
-                        fakeDragon.onCollision(player);
-                        break;
+                if (!swingConnected && playerOverlapsBoss) {
+                    for (int bIdx = 0; bIdx < bossBoxes.size(); bIdx++) {
+                        if (playerCore.overlaps(bossBoxes.get(bIdx))) {
+                            fakeDragon.onCollision(player);
+                            break;
+                        }
                     }
                 }
             }
         }
 
-        for (Stalactite s : stage2Stalactites) {
+        for (int i = 0; i < stage2Stalactites.size(); i++) {
+            Stalactite s = stage2Stalactites.get(i);
             if (!s.isActive() || !(s instanceof CrystalStalactite crystal)) continue;
             if (swingRect != null && !player.getSwingState().hasHitThisSwing() && swingRect.overlaps(crystal.getCoreHitbox())) {
                 crystal.trigger();
@@ -1542,36 +1810,53 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        for (SpikeHazard spike : stage2SpikeHazards) {
+        for (int i = 0; i < stage2SpikeHazards.size(); i++) {
+            SpikeHazard spike = stage2SpikeHazards.get(i);
             if (!spike.isActive()) continue;
             Rectangle spikeBox = spike.getCoreHitbox();
             if (swingRect != null && !player.getSwingState().hasHitThisSwing() && swingRect.overlaps(spikeBox)) {
                 player.getSwingState().onSwingHit(spike.isPogoable());
                 break;
             }
-            if (spike.overlaps(player)) {
+            if (!transitionProtected && spike.overlaps(player)) {
                 spike.applyTo(player);
                 break;
             }
         }
 
-        for (LavaHazard lava : stage2LavaHazards) {
-            if (lava.isActive() && lava.overlaps(player)) {
-                lava.applyTo(player);
-                return;
+        if (!transitionProtected) {
+            for (int i = 0; i < stage2LavaHazards.size(); i++) {
+                LavaHazard lava = stage2LavaHazards.get(i);
+                if (lava.isActive() && lava.overlaps(player)) {
+                    lava.applyTo(player);
+                    return;
+                }
             }
         }
 
         for (int i = playerBombs.size() - 1; i >= 0; i--) {
+            if (i >= playerBombs.size()) {
+                i = playerBombs.size();
+                continue;
+            }
             PlayerBomb bomb = playerBombs.get(i);
             if (!bomb.isActive() || bomb.hasDetonated()) continue;
             if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
                 Rectangle bombBox = bomb.getCoreHitbox();
-                for (Rectangle box : fakeDragon.getActiveHitboxes()) {
-                    if (bombBox.overlaps(box)) {
+                if (!fakeDragon.overlapsBroadPhase(bombBox)) continue;
+                List<Rectangle> bossBoxes = fakeDragon.getActiveHitboxes();
+                for (int bIdx = 0; bIdx < bossBoxes.size(); bIdx++) {
+                    if (bombBox.overlaps(bossBoxes.get(bIdx))) {
                         bomb.onCollision(fakeDragon);
                         bomb.detonate(fakeDragon, stage2Breakables, bulletManager);
-                        playerBombs.remove(i);
+                        if (stage2LayoutEpoch != epoch) {
+                            return;
+                        }
+                        if (i < playerBombs.size() && playerBombs.get(i) == bomb) {
+                            playerBombs.remove(i);
+                        } else {
+                            playerBombs.remove(bomb);
+                        }
                         break;
                     }
                 }
@@ -1580,13 +1865,18 @@ public class Main extends ApplicationAdapter {
 
         List<Bullet> bullets = bulletManager.getActiveBullets();
         for (int i = bullets.size() - 1; i >= 0; i--) {
+            if (i >= bullets.size()) {
+                i = bullets.size();
+                continue;
+            }
             Bullet b = bullets.get(i);
             if (b.isDestroyed()) continue;
             Rectangle bBox = b.getCoreHitbox();
 
             boolean reflected = false;
             if (!b.getIsPlayerBullet()) {
-                for (Stalactite s : stage2Stalactites) {
+                for (int sIdx = 0; sIdx < stage2Stalactites.size(); sIdx++) {
+                    Stalactite s = stage2Stalactites.get(sIdx);
                     if (s.isActive() && s instanceof CrystalStalactite crystal && bBox.overlaps(crystal.getCoreHitbox())) {
                         crystal.onCollision(b);
                         reflected = true;
@@ -1596,11 +1886,12 @@ public class Main extends ApplicationAdapter {
             }
             if (reflected) continue;
 
-            if (!b.getIsPlayerBullet() && playerCore.overlaps(bBox)) {
+            if (!b.getIsPlayerBullet() && !transitionProtected && playerCore.overlaps(bBox)) {
                 b.onCollision(player);
             } else if (b.getIsPlayerBullet()) {
                 boolean hitTarget = false;
-                for (Rock r : stage2Breakables) {
+                for (int rIdx = 0; rIdx < stage2Breakables.size(); rIdx++) {
+                    Rock r = stage2Breakables.get(rIdx);
                     if (r.isActive() && r instanceof Barrels barrel && bBox.overlaps(barrel.getCoreHitbox())) {
                         barrel.takeHit(b.getDamage());
                         b.destroy();
@@ -1611,7 +1902,9 @@ public class Main extends ApplicationAdapter {
                 if (hitTarget) continue;
 
                 if (fakeDragon != null && fakeDragon.isActive() && fakeDragon.isAlive()) {
-                    for (HomingOrb orb : fakeDragon.getHomingOrbs()) {
+                    List<HomingOrb> orbs = fakeDragon.getHomingOrbs();
+                    for (int oIdx = 0; oIdx < orbs.size(); oIdx++) {
+                        HomingOrb orb = orbs.get(oIdx);
                         if (orb.isActive() && bBox.overlaps(orb.getCoreHitbox())) {
                             orb.takeDamage(b.getDamage());
                             b.destroy();
@@ -1621,7 +1914,9 @@ public class Main extends ApplicationAdapter {
                     }
                     if (hitTarget) continue;
 
-                    for (ShieldPillar pillar : fakeDragon.getShieldPillars()) {
+                    List<ShieldPillar> pillars = fakeDragon.getShieldPillars();
+                    for (int pIdx = 0; pIdx < pillars.size(); pIdx++) {
+                        ShieldPillar pillar = pillars.get(pIdx);
                         if (pillar.isActive() && bBox.overlaps(pillar.getCoreHitbox())) {
                             pillar.takeHit(b.getDamage());
                             b.destroy();
@@ -1631,13 +1926,18 @@ public class Main extends ApplicationAdapter {
                     }
                     if (hitTarget) continue;
 
-                    for (Rectangle box : fakeDragon.getActiveHitboxes()) {
-                        if (bBox.overlaps(box)) {
-                            float hitX = b.getX() + b.getWidth() * 0.5f;
-                            float hitY = b.getY() + b.getHeight() * 0.5f;
-                            fakeDragon.takeDamage(b.getDamage(), FakeDragon.DamageSource.PROJECTILE, hitX, hitY, b.getVx(), b.getVy());
-                            b.destroy();
-                            break;
+                    if (fakeDragon.overlapsBroadPhase(bBox)) {
+                        List<Rectangle> bossBoxes = fakeDragon.getActiveHitboxes();
+                        for (int bIdx = 0; bIdx < bossBoxes.size(); bIdx++) {
+                            Rectangle box = bossBoxes.get(bIdx);
+                            if (bBox.overlaps(box)) {
+                                float hitX = b.getX() + b.getWidth() * 0.5f;
+                                float hitY = b.getY() + b.getHeight() * 0.5f;
+                                fakeDragon.takeDamage(b.getDamage(), FakeDragon.DamageSource.PROJECTILE, hitX, hitY, b.getVx(), b.getVy());
+                                b.destroy();
+                                if (stage2LayoutEpoch != epoch) return;
+                                break;
+                            }
                         }
                     }
                 }
@@ -1677,7 +1977,8 @@ public class Main extends ApplicationAdapter {
                 }
             }
             if (!hasTarget) {
-                if (fakeDragon.getCurrentStage() == FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE) {
+                if (fakeDragon.getCurrentStage() == FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE
+                        && !fakeDragon.isUsingSegmentedHitboxes()) {
                     Rectangle core = fakeDragon.getCoreHitbox();
                     tx = core.x + core.width * 0.5f;
                     ty = core.y + core.height * 0.5f;
@@ -1755,7 +2056,7 @@ public class Main extends ApplicationAdapter {
             } else {
                 Color base = b.getIsPlayerBullet()
                     ? Color.CYAN
-                    : (b.getBulletType() == BulletType.TRACKING ? new Color(0.94f, 0.34f, 1.0f, 1.0f) : Color.ORANGE);
+                    : (b.getBulletType() == BulletType.TRACKING ? COLOR_TRACKING_BULLET : Color.ORANGE);
                 batch.setColor(base.r, base.g, base.b, 0.42f);
                 batch.draw(
                     blockTexture,
@@ -1775,15 +2076,22 @@ public class Main extends ApplicationAdapter {
         stage2GrapplePoints.addAll(boxRoom.createGrappleNetwork());
 
         stage2Stalactites.clear();
-        float[] stalactiteLaneXs = {-28.0f, 0.0f, 28.0f};
-        float stalactiteY = BoxRoom.ARENA_HEIGHT - 1.6f;
+        float arenaMinY = boxRoom.getActiveArenaMinY();
+        float centerX = boxRoom.getActiveArenaMinX() + boxRoom.getActiveArenaWidth() * 0.5f;
+        float[] stalactiteLaneXs = {centerX - 28.0f, centerX, centerX + 28.0f};
+        float stalactiteY = arenaMinY + boxRoom.getActiveArenaHeight() - 1.6f;
         for (float sx : stalactiteLaneXs) {
-            RegeneratingStalactite rs = new RegeneratingStalactite(sx, stalactiteY);
+            RegeneratingStalactite rs = EntityFactory.createRegeneratingStalactite(sx, stalactiteY);
             rs.configureRandomization(1.6f, 0.35f, 1.0f, 4.5f, 8.5f, 2.0f);
             rs.setSolids(boxRoom.getBlocks());
+            rs.setMinFloorY(arenaMinY);
             stage2Stalactites.add(rs);
         }
-        stage2Stalactites.addAll(boxRoom.createCrystalStalactites());
+        List<CrystalStalactite> crystals = boxRoom.createCrystalStalactites();
+        for (int i = 0; i < crystals.size(); i++) {
+            crystals.get(i).setMinFloorY(arenaMinY);
+        }
+        stage2Stalactites.addAll(crystals);
 
         stage2Breakables.clear();
         List<Barrels> generatedBarrels = boxRoom.createBarrels();
@@ -1791,8 +2099,13 @@ public class Main extends ApplicationAdapter {
         stage2Breakables.addAll(boxRoom.createSupportRocks());
 
         stage2SpikeHazards.clear();
-        stage2SpikeHazards.addAll(boxRoom.createSpikeHazards(generatedBarrels, stage2GrapplePoints));
         stage2LavaHazards.clear();
+        BoxRoom.ArenaLayout layout = boxRoom.getCurrentLayout();
+        if (layout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM) {
+            stage2LavaHazards.addAll(boxRoom.createLavaHazards());
+        } else {
+            stage2SpikeHazards.addAll(boxRoom.createSpikeHazards(generatedBarrels, stage2GrapplePoints));
+        }
 
         playerBombs.clear();
         activeItems.clear();
@@ -1830,6 +2143,7 @@ public class Main extends ApplicationAdapter {
 
     public void resetInteractables() {
         if (!inStage2 || boxRoom == null) return;
+        stage2LayoutEpoch++;
         boxRoom.regenerateLayout();
         player.getMotor().setSolids(boxRoom.getBlocks());
         populateStage2ArenaEntities();
@@ -1889,6 +2203,9 @@ public class Main extends ApplicationAdapter {
         vfx.dispose();
         atmosphere.dispose();
         hintRenderer.dispose();
+        if (gameHud != null) {
+            gameHud.dispose();
+        }
         if (menuRenderer != null) {
             menuRenderer.dispose();
         }

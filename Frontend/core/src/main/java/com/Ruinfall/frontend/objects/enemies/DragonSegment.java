@@ -14,6 +14,8 @@ import com.badlogic.gdx.math.MathUtils;
  * and renders articulated front/hind limbs on anterior and posterior segments.
  */
 public class DragonSegment extends GameObject {
+    private static final Color NORMAL_LIMB_COLOR = new Color(0.28f, 0.16f, 0.22f, 1f);
+    private final Color prevBatchColor = new Color();
     private final FakeDragon owner;
     private final int segmentIndex;
     private final boolean hasLimbs;
@@ -71,7 +73,7 @@ public class DragonSegment extends GameObject {
         if (!active || batch == null || blockTexture == null) {
             return;
         }
-        Color prev = batch.getColor();
+        prevBatchColor.set(batch.getColor());
         float cx = getCenterX();
         float cy = getCenterY();
         float magmaPulse = volcanicForm ? (0.5f + 0.5f * MathUtils.sin(owner.getStateTime() * 8.5f + segmentIndex * 0.45f)) : 0f;
@@ -85,12 +87,13 @@ public class DragonSegment extends GameObject {
             float limbLen = width * 0.78f;
             float limbThick = width * 0.26f;
 
-            Color limbColor = hitFlashTimer > 0f
-                ? Color.WHITE
-                : (volcanicForm
-                    ? new Color(0.95f, 0.28f + 0.22f * magmaPulse, 0.10f, 1f)
-                    : new Color(0.28f, 0.16f, 0.22f, 1f));
-            batch.setColor(limbColor);
+            if (hitFlashTimer > 0f) {
+                batch.setColor(Color.WHITE);
+            } else if (volcanicForm) {
+                batch.setColor(0.95f, 0.28f + 0.22f * magmaPulse, 0.10f, 1f);
+            } else {
+                batch.setColor(NORMAL_LIMB_COLOR);
+            }
 
             for (int side = -1; side <= 1; side += 2) {
                 float lx = cx + perpX * (width * 0.42f * side);
@@ -127,9 +130,9 @@ public class DragonSegment extends GameObject {
             );
         } else if (telegraphPulse > 0f) {
             batch.setColor(
-                MathUtils.lerp(color.r, 1.0f, telegraphPulse * 0.65f),
-                MathUtils.lerp(color.g, 0.62f, telegraphPulse * 0.65f),
-                MathUtils.lerp(color.b, 0.20f, telegraphPulse * 0.65f),
+                MathUtils.lerp(color.r, 0.62f, telegraphPulse * 0.65f),
+                MathUtils.lerp(color.g, 0.90f, telegraphPulse * 0.65f),
+                MathUtils.lerp(color.b, 1.0f, telegraphPulse * 0.65f),
                 1.0f
             );
         } else {
@@ -167,7 +170,7 @@ public class DragonSegment extends GameObject {
                 false, false
             );
         }
-        batch.setColor(prev);
+        batch.setColor(prevBatchColor);
     }
 
     public FakeDragon getOwner() {

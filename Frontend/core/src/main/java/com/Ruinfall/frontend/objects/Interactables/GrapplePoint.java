@@ -242,12 +242,13 @@ public class GrapplePoint extends GameObject {
 
     @Override
     public Rectangle getGrazeHitbox() {
-        return new Rectangle(
+        cachedGrazeHitbox.set(
             centerPos.x - grappleRadius,
             centerPos.y - grappleRadius,
             grappleRadius * 2f,
             grappleRadius * 2f
         );
+        return cachedGrazeHitbox;
     }
 
     public Vector2 getCenter() {

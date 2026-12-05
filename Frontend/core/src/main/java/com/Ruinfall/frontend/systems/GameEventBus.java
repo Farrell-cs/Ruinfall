@@ -57,6 +57,11 @@ public class GameEventBus {
         BOSS_DAZED,
         BOSS_TUNNEL_BREACH,
         BOSS_WALL_BREACH,
+        BOSS_FLOOR_BREACH,
+        BOSS_MOUTH_GRAB,
+        BOSS_TRANSITION_BEGIN,
+        BOSS_TRANSITION_COMPLETE,
+        BOSS_LAYOUT_SWAP,
         BOSS_VOLCANIC_AWAKENING,
         BOSS_STAGE_CHANGED,
         BOSS_STAGE2_TELEGRAPH,
@@ -72,7 +77,9 @@ public class GameEventBus {
         SHIELD_PILLAR_SHATTERED,
         BOSS_BLINK_TELEGRAPH,
         BOSS_BLINK,
-        BULLET_HIT
+        BULLET_HIT,
+        HUD_PLAYER_UPDATED,
+        HUD_BOSS_UPDATED
     }
 
     // ------------------------------------------------------------------ //
@@ -96,6 +103,15 @@ public class GameEventBus {
     private final Map<GameEvent, List<GameEventListener>> listeners =
             new EnumMap<>(GameEvent.class);
 
+    @SuppressWarnings("unchecked")
+    private final List<GameEventListener>[] dispatchScratch = new List[] {
+            new ArrayList<>(16),
+            new ArrayList<>(16),
+            new ArrayList<>(16),
+            new ArrayList<>(16)
+    };
+    private int dispatchDepth = 0;
+
     // ------------------------------------------------------------------ //
     //  Public API
     // ------------------------------------------------------------------ //
@@ -107,7 +123,11 @@ public class GameEventBus {
      * @param listener the listener to register
      */
     public void subscribe(GameEvent event, GameEventListener listener) {
-        listeners.computeIfAbsent(event, k -> new ArrayList<>()).add(listener);
+        if (event == null || listener == null) return;
+        List<GameEventListener> list = listeners.computeIfAbsent(event, k -> new ArrayList<>());
+        if (!list.contains(listener)) {
+            list.add(listener);
+        }
     }
 
     /**
@@ -124,7 +144,7 @@ public class GameEventBus {
     }
 
     /**
-     * Publish an event to all registered listeners.
+     * Publish an event to all registered listeners without per-frame allocations.
      *
      * @param event   the event to fire
      * @param payload optional context object (may be null)
@@ -134,10 +154,19 @@ public class GameEventBus {
         if (list == null || list.isEmpty()) {
             return;
         }
-        // Iterate over a snapshot to allow listeners to unsubscribe during dispatch
-        List<GameEventListener> snapshot = new ArrayList<>(list);
-        for (GameEventListener listener : snapshot) {
-            listener.onEvent(event, payload);
+        int depth = dispatchDepth++;
+        List<GameEventListener> snapshot = (depth < dispatchScratch.length)
+                ? dispatchScratch[depth]
+                : new ArrayList<>(list.size());
+        snapshot.clear();
+        snapshot.addAll(list);
+        try {
+            for (int i = 0; i < snapshot.size(); i++) {
+                snapshot.get(i).onEvent(event, payload);
+            }
+        } finally {
+            snapshot.clear();
+            dispatchDepth--;
         }
     }
 

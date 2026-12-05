@@ -27,9 +27,29 @@ import java.util.List;
 public class CaveAtmosphereRenderer {
 
     private static final class CeilingDroplet {
+        boolean inUse;
         float x, y, vy, targetY;
         boolean foreground;
     }
+
+    private static final int DROPLET_POOL_CAPACITY = 32;
+
+    private static final Color MIST_START = new Color(0.42f, 0.94f, 0.82f, 0.42f);
+    private static final Color MIST_END = new Color(0.65f, 1.0f, 0.92f, 0.0f);
+    private static final Color DRIP_START = new Color(0.58f, 0.95f, 0.92f, 0.72f);
+    private static final Color DRIP_END = new Color(0.58f, 0.95f, 0.92f, 0.0f);
+    private static final Color SPLASH_START = new Color(0.65f, 0.98f, 0.92f, 0.85f);
+    private static final Color SPLASH_END = new Color(0.32f, 0.85f, 0.78f, 0.0f);
+    private static final Color CRYS_SPARK_S = new Color(0.55f, 1.0f, 0.82f, 0.85f);
+    private static final Color CRYS_SPARK_E = new Color(1.0f, 0.86f, 0.38f, 0.0f);
+    private static final Color EMBER_END = new Color(1.0f, 0.25f, 0.05f, 0.0f);
+    private static final Color BOSS_MIST_S = new Color(0.42f, 0.94f, 0.84f, 0.32f);
+    private static final Color BOSS_ROCK_MOTE = new Color(0.54f, 0.64f, 0.74f, 0.58f);
+    private static final Color BOSS_ROCK_END = new Color(0.54f, 0.64f, 0.74f, 0.0f);
+    private static final Color VOLC_EMBER_END = new Color(0.85f, 0.10f, 0.04f, 0.0f);
+    private static final Color VOLC_CINDER_S = new Color(1.0f, 0.42f, 0.12f, 0.72f);
+    private static final Color VOLC_CINDER_E = new Color(0.65f, 0.12f, 0.04f, 0.0f);
+    private static final Color SHAFT_BOT_COL = new Color(0.95f, 0.78f, 0.35f, 0.0f);
 
     private float time = 0f;
     private float sporeAccum = 0f;
@@ -49,9 +69,19 @@ public class CaveAtmosphereRenderer {
     private float bossDripAccum = 0f;
     private float bossMistAccum = 0f;
 
-    private final List<CeilingDroplet> droplets = new ArrayList<>();
-    private final List<CeilingDroplet> bossDroplets = new ArrayList<>();
+    private final CeilingDroplet[] droplets = new CeilingDroplet[DROPLET_POOL_CAPACITY];
+    private final CeilingDroplet[] bossDroplets = new CeilingDroplet[DROPLET_POOL_CAPACITY];
+    private final List<LushCaveStage.WaterPool> visiblePools = new ArrayList<>();
+    private final Color scratchStartCol = new Color();
+    private final Color scratchShaftTopCol = new Color();
     private ShapeRenderer shapeRenderer;
+
+    public CaveAtmosphereRenderer() {
+        for (int i = 0; i < DROPLET_POOL_CAPACITY; i++) {
+            droplets[i] = new CeilingDroplet();
+            bossDroplets[i] = new CeilingDroplet();
+        }
+    }
 
     // Lush Mossy Caverns palette (deep forest teal stone + bright jade moss + warm golden-amber rays)
     private final Color farRockColor = new Color(0.04f, 0.10f, 0.12f, 1.0f);
@@ -92,8 +122,19 @@ public class CaveAtmosphereRenderer {
         bossRockMoteAccum = 0f;
         bossDripAccum = 0f;
         bossMistAccum = 0f;
-        droplets.clear();
-        bossDroplets.clear();
+        for (int i = 0; i < DROPLET_POOL_CAPACITY; i++) {
+            droplets[i].inUse = false;
+            bossDroplets[i].inUse = false;
+        }
+    }
+
+    private static CeilingDroplet obtainDroplet(CeilingDroplet[] arr) {
+        for (int i = 0; i < arr.length; i++) {
+            if (!arr[i].inUse) {
+                return arr[i];
+            }
+        }
+        return null;
     }
 
     public void update(float dt) {
@@ -120,16 +161,18 @@ public class CaveAtmosphereRenderer {
                 float sx = MathUtils.random(left, Math.min(right, 96.0f));
                 float sy = MathUtils.random(Math.max(-2.0f, bottom), Math.min(12.8f, top));
                 boolean teal = MathUtils.randomBoolean(0.68f);
-                Color col = teal
-                        ? new Color(0.28f, 0.92f, 0.68f, MathUtils.random(0.38f, 0.68f))
-                        : new Color(0.55f, 0.96f, 0.52f, MathUtils.random(0.32f, 0.58f));
+                if (teal) {
+                    scratchStartCol.set(0.28f, 0.92f, 0.68f, MathUtils.random(0.38f, 0.68f));
+                } else {
+                    scratchStartCol.set(0.55f, 0.96f, 0.52f, MathUtils.random(0.32f, 0.58f));
+                }
                 particles.emitSpore(
                         sx, sy,
                         MathUtils.random(-0.35f, 0.35f),
                         MathUtils.random(0.25f, 0.75f),
                         MathUtils.random(0.07f, 0.14f),
                         MathUtils.random(2.2f, 3.8f),
-                        col
+                        scratchStartCol
                 );
             }
         }
@@ -147,20 +190,21 @@ public class CaveAtmosphereRenderer {
                 float mx = topX + tY * 4.5f + MathUtils.random(-0.2f, 2.2f);
                 if (mx >= left && mx <= right) {
                     float my = MathUtils.lerp(13.2f, -1.5f, tY);
+                    scratchStartCol.set(1.0f, 0.88f, 0.48f, MathUtils.random(0.30f, 0.56f));
                     particles.emitSpore(
                             mx, my,
                             MathUtils.random(-0.2f, 0.3f),
                             MathUtils.random(-0.18f, 0.25f),
                             MathUtils.random(0.06f, 0.12f),
                             MathUtils.random(2.0f, 3.4f),
-                            new Color(1.0f, 0.88f, 0.48f, MathUtils.random(0.30f, 0.56f))
+                            scratchStartCol
                     );
                 }
             }
         }
 
         // 3. WaterPool surface shimmer mist + ceiling droplet spawns
-        List<LushCaveStage.WaterPool> visiblePools = new ArrayList<>();
+        visiblePools.clear();
         for (LushCaveStage.WaterPool pool : stage.getWaterPools()) {
             if (pool.x + pool.width >= left && pool.x <= right) {
                 visiblePools.add(pool);
@@ -181,8 +225,8 @@ public class CaveAtmosphereRenderer {
                         MathUtils.random(1.0f, 1.8f),
                         MathUtils.random(0.10f, 0.18f), 0.03f,
                         1.0f, 45f, 0f,
-                        new Color(0.42f, 0.94f, 0.82f, 0.42f),
-                        new Color(0.65f, 1.0f, 0.92f, 0.0f),
+                        MIST_START,
+                        MIST_END,
                         0.28f, 2.5f, true, ParticleSystem.Shape.DIAMOND
                 );
             }
@@ -192,21 +236,25 @@ public class CaveAtmosphereRenderer {
                 dripAccum -= 1.0f;
                 LushCaveStage.WaterPool pool = visiblePools.get(MathUtils.random(visiblePools.size() - 1));
                 float dx = MathUtils.random(Math.max(pool.x + 0.4f, left), Math.min(pool.x + pool.width - 0.4f, right));
-                CeilingDroplet d = new CeilingDroplet();
-                d.x = dx;
-                d.y = Math.min(top, 11.4f);
-                d.vy = -1.2f;
-                d.targetY = pool.y + pool.height;
-                if (d.y > d.targetY + 1.5f) {
-                    droplets.add(d);
+                float startY = Math.min(top, 11.4f);
+                float targetY = pool.y + pool.height;
+                if (startY > targetY + 1.5f) {
+                    CeilingDroplet d = obtainDroplet(droplets);
+                    if (d != null) {
+                        d.inUse = true;
+                        d.x = dx;
+                        d.y = startY;
+                        d.vy = -1.2f;
+                        d.targetY = targetY;
+                    }
                 }
             }
         }
 
         // Update falling ceiling water droplets & emit splash on pool impact
-        Iterator<CeilingDroplet> it = droplets.iterator();
-        while (it.hasNext()) {
-            CeilingDroplet d = it.next();
+        for (int i = 0; i < DROPLET_POOL_CAPACITY; i++) {
+            CeilingDroplet d = droplets[i];
+            if (!d.inUse) continue;
             d.vy -= 18.0f * dt;
             d.y += d.vy * dt;
             particles.spawn(
@@ -214,8 +262,8 @@ public class CaveAtmosphereRenderer {
                     0f, d.vy * 0.15f,
                     0f, 0f, 0f,
                     0.06f, 0.07f, 0.03f,
-                    new Color(0.58f, 0.95f, 0.92f, 0.72f),
-                    new Color(0.58f, 0.95f, 0.92f, 0.0f),
+                    DRIP_START,
+                    DRIP_END,
                     false, ParticleSystem.Shape.STREAK
             );
             if (d.y <= d.targetY) {
@@ -228,12 +276,12 @@ public class CaveAtmosphereRenderer {
                             0f, -18.0f, 1.0f,
                             MathUtils.random(0.22f, 0.36f),
                             0.08f, 0.02f,
-                            new Color(0.65f, 0.98f, 0.92f, 0.85f),
-                            new Color(0.32f, 0.85f, 0.78f, 0.0f),
+                            SPLASH_START,
+                            SPLASH_END,
                             true, ParticleSystem.Shape.DIAMOND
                     );
                 }
-                it.remove();
+                d.inUse = false;
             }
         }
 
@@ -253,8 +301,8 @@ public class CaveAtmosphereRenderer {
                             MathUtils.random(-0.3f, 0.3f), MathUtils.random(0.4f, 1.1f),
                             MathUtils.random(0.07f, 0.13f),
                             MathUtils.random(0.45f, 0.85f),
-                            new Color(0.55f, 1.0f, 0.82f, 0.85f),
-                            new Color(1.0f, 0.86f, 0.38f, 0.0f),
+                            CRYS_SPARK_S,
+                            CRYS_SPARK_E,
                             false
                     );
                 }
@@ -275,17 +323,18 @@ public class CaveAtmosphereRenderer {
                         ? (stage.isLavaShaftOpen() ? MathUtils.random(-8.5f, 0.5f) : MathUtils.random(-0.2f, 2.5f))
                         : MathUtils.random(Math.max(-1.0f, bottom), 5.0f);
                 boolean crimson = MathUtils.randomBoolean(0.32f);
-                Color startCol = crimson
-                        ? new Color(1.0f, 0.32f, 0.14f, MathUtils.random(0.65f, 0.95f))
-                        : new Color(1.0f, 0.72f, 0.22f, MathUtils.random(0.60f, 0.90f));
-                Color endCol = new Color(1.0f, 0.25f, 0.05f, 0.0f);
+                if (crimson) {
+                    scratchStartCol.set(1.0f, 0.32f, 0.14f, MathUtils.random(0.65f, 0.95f));
+                } else {
+                    scratchStartCol.set(1.0f, 0.72f, 0.22f, MathUtils.random(0.60f, 0.90f));
+                }
                 particles.emitEmber(
                         ex, ey,
                         MathUtils.random(-0.6f, 0.6f),
                         inShaft ? MathUtils.random(2.0f, 4.4f) : MathUtils.random(0.9f, 2.2f),
                         MathUtils.random(0.08f, 0.17f),
                         MathUtils.random(1.4f, 2.9f),
-                        startCol, endCol
+                        scratchStartCol, EMBER_END
                 );
             }
         }
@@ -350,43 +399,47 @@ public class CaveAtmosphereRenderer {
             return;
         }
 
-        // 1a. Background bioluminescent cave spores (deep drifting teal/jade/crystal-cyan diamonds)
+        // 1a. Background bioluminescent cave spores
         bossBgSporeAccum += dt * 11.0f;
         while (bossBgSporeAccum >= 1.0f) {
             bossBgSporeAccum -= 1.0f;
             float sx = MathUtils.random(left, right);
             float sy = MathUtils.random(bottom, top);
             boolean teal = MathUtils.randomBoolean(0.70f);
-            Color col = teal
-                ? new Color(0.28f, 0.90f, 0.72f, MathUtils.random(0.26f, 0.48f))
-                : new Color(0.45f, 0.86f, 1.0f, MathUtils.random(0.24f, 0.44f));
+            if (teal) {
+                scratchStartCol.set(0.28f, 0.90f, 0.72f, MathUtils.random(0.26f, 0.48f));
+            } else {
+                scratchStartCol.set(0.45f, 0.86f, 1.0f, MathUtils.random(0.24f, 0.44f));
+            }
             bg.emitSpore(
                 sx, sy,
                 MathUtils.random(-0.28f, 0.28f),
                 MathUtils.random(0.20f, 0.58f),
                 MathUtils.random(0.06f, 0.12f),
                 MathUtils.random(2.4f, 4.0f),
-                col
+                scratchStartCol
             );
         }
 
-        // 1b. Foreground bioluminescent cave spores (closer drifting spores behind entities/UI)
+        // 1b. Foreground bioluminescent cave spores
         bossFgSporeAccum += dt * 7.5f;
         while (bossFgSporeAccum >= 1.0f) {
             bossFgSporeAccum -= 1.0f;
             float sx = MathUtils.random(left, right);
             float sy = MathUtils.random(bottom, top);
             boolean jade = MathUtils.randomBoolean(0.62f);
-            Color col = jade
-                ? new Color(0.32f, 0.94f, 0.68f, MathUtils.random(0.30f, 0.54f))
-                : new Color(0.55f, 0.96f, 0.52f, MathUtils.random(0.26f, 0.48f));
+            if (jade) {
+                scratchStartCol.set(0.32f, 0.94f, 0.68f, MathUtils.random(0.30f, 0.54f));
+            } else {
+                scratchStartCol.set(0.55f, 0.96f, 0.52f, MathUtils.random(0.26f, 0.48f));
+            }
             fg.emitSpore(
                 sx, sy,
                 MathUtils.random(-0.35f, 0.35f),
                 MathUtils.random(0.25f, 0.72f),
                 MathUtils.random(0.08f, 0.15f),
                 MathUtils.random(2.2f, 3.6f),
-                col
+                scratchStartCol
             );
         }
 
@@ -404,13 +457,14 @@ public class CaveAtmosphereRenderer {
                 if (mx >= left && mx <= right) {
                     float my = MathUtils.lerp(Math.min(arenaBounds.y + arenaBounds.height - 0.5f, top), bottom, tY);
                     ParticleSystem targetLayer = MathUtils.randomBoolean(0.65f) ? bg : fg;
+                    scratchStartCol.set(1.0f, 0.88f, 0.48f, MathUtils.random(0.26f, 0.48f));
                     targetLayer.emitSpore(
                         mx, my,
                         MathUtils.random(-0.22f, 0.30f),
                         MathUtils.random(-0.18f, 0.25f),
                         MathUtils.random(0.06f, 0.12f),
                         MathUtils.random(2.0f, 3.4f),
-                        new Color(1.0f, 0.88f, 0.48f, MathUtils.random(0.26f, 0.48f))
+                        scratchStartCol
                     );
                 }
             }
@@ -431,8 +485,8 @@ public class CaveAtmosphereRenderer {
                 MathUtils.random(0.40f, 1.15f),
                 MathUtils.random(0.07f, 0.13f),
                 MathUtils.random(0.45f, 0.88f),
-                new Color(0.55f, 1.0f, 0.84f, 0.78f),
-                new Color(1.0f, 0.86f, 0.38f, 0.0f),
+                CRYS_SPARK_S,
+                CRYS_SPARK_E,
                 false
             );
         }
@@ -450,8 +504,8 @@ public class CaveAtmosphereRenderer {
                     MathUtils.random(1.0f, 1.8f),
                     MathUtils.random(0.09f, 0.16f), 0.03f,
                     1.0f, 45f, 0f,
-                    new Color(0.42f, 0.94f, 0.84f, 0.32f),
-                    new Color(0.65f, 1.0f, 0.92f, 0.0f),
+                    BOSS_MIST_S,
+                    MIST_END,
                     0.28f, 2.5f, true, ParticleSystem.Shape.DIAMOND
                 );
             }
@@ -471,8 +525,8 @@ public class CaveAtmosphereRenderer {
                 MathUtils.random(1.1f, 2.1f),
                 MathUtils.random(0.08f, 0.14f), 0.03f,
                 1.0f, MathUtils.random(0f, 360f), MathUtils.random(-110f, 110f),
-                new Color(0.54f, 0.64f, 0.74f, 0.58f),
-                new Color(0.54f, 0.64f, 0.74f, 0.0f),
+                BOSS_ROCK_MOTE,
+                BOSS_ROCK_END,
                 0f, 0f, false, ParticleSystem.Shape.SQUARE
             );
         }
@@ -480,20 +534,24 @@ public class CaveAtmosphereRenderer {
         bossDripAccum += dt * 2.0f;
         while (bossDripAccum >= 1.0f) {
             bossDripAccum -= 1.0f;
-            CeilingDroplet d = new CeilingDroplet();
-            d.x = MathUtils.random(left, right);
-            d.y = Math.min(top, arenaBounds.y + arenaBounds.height - 0.5f);
-            d.vy = -1.4f;
-            d.targetY = arenaBounds.y + 1.55f;
-            d.foreground = MathUtils.randomBoolean(0.45f);
-            if (d.y > d.targetY + 2.0f) {
-                bossDroplets.add(d);
+            float dy = Math.min(top, arenaBounds.y + arenaBounds.height - 0.5f);
+            float targetY = arenaBounds.y + 1.55f;
+            if (dy > targetY + 2.0f) {
+                CeilingDroplet d = obtainDroplet(bossDroplets);
+                if (d != null) {
+                    d.inUse = true;
+                    d.x = MathUtils.random(left, right);
+                    d.y = dy;
+                    d.vy = -1.4f;
+                    d.targetY = targetY;
+                    d.foreground = MathUtils.randomBoolean(0.45f);
+                }
             }
         }
 
-        Iterator<CeilingDroplet> dripIt = bossDroplets.iterator();
-        while (dripIt.hasNext()) {
-            CeilingDroplet d = dripIt.next();
+        for (int i = 0; i < DROPLET_POOL_CAPACITY; i++) {
+            CeilingDroplet d = bossDroplets[i];
+            if (!d.inUse) continue;
             d.vy -= 18.0f * dt;
             d.y += d.vy * dt;
             ParticleSystem layer = d.foreground ? fg : bg;
@@ -502,8 +560,8 @@ public class CaveAtmosphereRenderer {
                 0f, d.vy * 0.15f,
                 0f, 0f, 0f,
                 0.06f, 0.07f, 0.03f,
-                new Color(0.58f, 0.95f, 0.92f, 0.65f),
-                new Color(0.58f, 0.95f, 0.92f, 0.0f),
+                DRIP_START,
+                DRIP_END,
                 false, ParticleSystem.Shape.STREAK
             );
             if (d.y <= d.targetY) {
@@ -516,12 +574,12 @@ public class CaveAtmosphereRenderer {
                         0f, -18.0f, 1.0f,
                         MathUtils.random(0.20f, 0.34f),
                         0.08f, 0.02f,
-                        new Color(0.65f, 0.98f, 0.92f, 0.78f),
-                        new Color(0.32f, 0.85f, 0.78f, 0.0f),
+                        SPLASH_START,
+                        SPLASH_END,
                         true, ParticleSystem.Shape.DIAMOND
                     );
                 }
-                dripIt.remove();
+                d.inUse = false;
             }
         }
 
@@ -532,10 +590,11 @@ public class CaveAtmosphereRenderer {
             float ex = MathUtils.random(left, right);
             float ey = MathUtils.random(bottom, Math.min(top, bottom + 6.5f));
             boolean crimson = MathUtils.randomBoolean(0.32f);
-            Color startCol = crimson
-                ? new Color(1.0f, 0.32f, 0.14f, MathUtils.random(0.52f, 0.78f))
-                : new Color(1.0f, 0.72f, 0.22f, MathUtils.random(0.50f, 0.76f));
-            Color endCol = new Color(1.0f, 0.25f, 0.05f, 0.0f);
+            if (crimson) {
+                scratchStartCol.set(1.0f, 0.32f, 0.14f, MathUtils.random(0.52f, 0.78f));
+            } else {
+                scratchStartCol.set(1.0f, 0.72f, 0.22f, MathUtils.random(0.50f, 0.76f));
+            }
             ParticleSystem targetLayer = MathUtils.randomBoolean(0.6f) ? bg : fg;
             targetLayer.emitEmber(
                 ex, ey,
@@ -543,15 +602,11 @@ public class CaveAtmosphereRenderer {
                 MathUtils.random(0.95f, 2.3f),
                 MathUtils.random(0.08f, 0.15f),
                 MathUtils.random(1.4f, 2.8f),
-                startCol, endCol
+                scratchStartCol, EMBER_END
             );
         }
     }
 
-    /**
-     * Volcanic Awakening atmosphere: hot rising magma embers, crimson heat sparks,
-     * and swirling volcanic ash across background and foreground ParticleSystem layers.
-     */
     private void updateVolcanicBossParticles(
         float dt,
         float left,
@@ -562,17 +617,17 @@ public class CaveAtmosphereRenderer {
         ParticleSystem bg,
         ParticleSystem fg
     ) {
-        // 1. Intense rising magma embers
         bossEmberAccum += dt * 22.0f;
         while (bossEmberAccum >= 1.0f) {
             bossEmberAccum -= 1.0f;
             float ex = MathUtils.random(left, right);
             float ey = MathUtils.random(bottom, Math.min(top, arenaBounds.y + 8.5f));
             boolean whiteHot = MathUtils.randomBoolean(0.24f);
-            Color startCol = whiteHot
-                ? new Color(1.0f, 0.88f, 0.35f, MathUtils.random(0.65f, 0.92f))
-                : new Color(1.0f, MathUtils.random(0.22f, 0.48f), 0.08f, MathUtils.random(0.60f, 0.92f));
-            Color endCol = new Color(0.85f, 0.10f, 0.04f, 0.0f);
+            if (whiteHot) {
+                scratchStartCol.set(1.0f, 0.88f, 0.35f, MathUtils.random(0.65f, 0.92f));
+            } else {
+                scratchStartCol.set(1.0f, MathUtils.random(0.22f, 0.48f), 0.08f, MathUtils.random(0.60f, 0.92f));
+            }
             ParticleSystem layer = MathUtils.randomBoolean(0.55f) ? bg : fg;
             layer.emitEmber(
                 ex, ey,
@@ -580,28 +635,27 @@ public class CaveAtmosphereRenderer {
                 MathUtils.random(1.8f, 4.8f),
                 MathUtils.random(0.09f, 0.18f),
                 MathUtils.random(1.4f, 3.0f),
-                startCol, endCol
+                scratchStartCol, VOLC_EMBER_END
             );
         }
 
-        // 2. Drifting scorched volcanic ash flakes
         bossBgSporeAccum += dt * 12.0f;
         while (bossBgSporeAccum >= 1.0f) {
             bossBgSporeAccum -= 1.0f;
             float ax = MathUtils.random(left, right);
             float ay = MathUtils.random(bottom, top);
             ParticleSystem layer = MathUtils.randomBoolean(0.6f) ? bg : fg;
+            scratchStartCol.set(0.55f, 0.24f, 0.16f, MathUtils.random(0.32f, 0.55f));
             layer.emitSpore(
                 ax, ay,
                 MathUtils.random(-0.65f, 0.45f),
                 MathUtils.random(-0.35f, 0.55f),
                 MathUtils.random(0.06f, 0.13f),
                 MathUtils.random(1.8f, 3.2f),
-                new Color(0.55f, 0.24f, 0.16f, MathUtils.random(0.32f, 0.55f))
+                scratchStartCol
             );
         }
 
-        // 3. Ceiling magma drips & glowing cinders
         bossRockMoteAccum += dt * 4.5f;
         while (bossRockMoteAccum >= 1.0f) {
             bossRockMoteAccum -= 1.0f;
@@ -614,8 +668,8 @@ public class CaveAtmosphereRenderer {
                 MathUtils.random(0.9f, 1.8f),
                 MathUtils.random(0.08f, 0.15f), 0.03f,
                 1.0f, 45f, MathUtils.random(-90f, 90f),
-                new Color(1.0f, 0.42f, 0.12f, 0.72f),
-                new Color(0.65f, 0.12f, 0.04f, 0.0f),
+                VOLC_CINDER_S,
+                VOLC_CINDER_E,
                 0f, 0f, true, ParticleSystem.Shape.DIAMOND
             );
         }
@@ -808,16 +862,15 @@ public class CaveAtmosphereRenderer {
             float pulse = 0.055f + 0.025f * MathUtils.sin(time * 0.9f + i * 1.4f);
 
             // Warm golden-amber light shaft quad (2 triangles)
-            Color topCol = new Color(1.0f, 0.86f, 0.45f, pulse * 1.4f);
-            Color botCol = new Color(0.95f, 0.78f, 0.35f, 0.0f);
+            scratchShaftTopCol.set(1.0f, 0.86f, 0.45f, pulse * 1.4f);
 
             float x1 = topX;
             float x2 = topX + topW;
             float x3 = topX + slant + topW * 1.75f;
             float x4 = topX + slant;
 
-            shapeRenderer.triangle(x1, topY, x2, topY, x3, botY, topCol, topCol, botCol);
-            shapeRenderer.triangle(x1, topY, x3, botY, x4, botY, topCol, botCol, botCol);
+            shapeRenderer.triangle(x1, topY, x2, topY, x3, botY, scratchShaftTopCol, scratchShaftTopCol, SHAFT_BOT_COL);
+            shapeRenderer.triangle(x1, topY, x3, botY, x4, botY, scratchShaftTopCol, SHAFT_BOT_COL, SHAFT_BOT_COL);
         }
 
         shapeRenderer.end();

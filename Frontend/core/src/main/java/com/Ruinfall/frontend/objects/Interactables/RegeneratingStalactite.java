@@ -153,7 +153,7 @@ public class RegeneratingStalactite extends Stalactite {
                 } else {
                     applyStandardGravity(delta);
                 }
-                if (y <= 0f || hitsPlatformTop()) {
+                if (y <= minFloorY || hitsPlatformTop()) {
                     onGroundHit();
                 }
                 break;

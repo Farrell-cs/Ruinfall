@@ -8,8 +8,8 @@ import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.objects.patterns.HeavyFallBehavior;
+import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
-import com.Ruinfall.frontend.systems.ItemFactory;
 
 /**
  * RockStalactite: Variant of Stalactite that plummets onto enemies and the player,
@@ -42,7 +42,7 @@ public class RockStalactite extends Stalactite {
             seg.takeDamage(30, FakeDragon.DamageSource.STALACTITE, x + width * 0.5f, y + height * 0.5f, 0f, -1f);
         }
 
-        Item drop = ItemFactory.createItem(x, y, ItemType.LIFE);
+        Item drop = EntityFactory.createItem(x, y, ItemType.LIFE);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.ROCK_SHATTERED, drop);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.STALACTITE_LANDED, this);
         destroy();
@@ -53,7 +53,7 @@ public class RockStalactite extends Stalactite {
         if (!active) return;
         System.out.println("[RockStalactite] Shattered upon hitting the ground!");
 
-        Item drop = ItemFactory.createItem(x, y, ItemType.BOMB);
+        Item drop = EntityFactory.createItem(x, y, ItemType.BOMB);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.ROCK_SHATTERED, drop);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.STALACTITE_LANDED, this);
         destroy();

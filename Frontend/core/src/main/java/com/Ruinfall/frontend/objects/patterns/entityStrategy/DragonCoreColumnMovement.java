@@ -7,12 +7,17 @@ import com.badlogic.gdx.math.Rectangle;
 
 /**
  * Stage 3 EntityMovementPattern for FakeDragon:
- * Aligns the elongated dragon into a vertical bullet-hell column, then periodically performs a
- * blink rush: a 0.60s spatial-rift telegraph is shown near the player's current position before
- * relocating, with 4.5s-6.5s cooldown windows between blinks so the player can hunt shield pillars.
+ * 1) On scripted Stage 2 -> Stage 3 release, keeps serpentine movement while diving swiftly away until
+ *    completely outside the player's camera view ({@link BlinkPhase#EXITING_VIEW_BEFORE_VERTICAL}).
+ * 2) Once off-screen, aligns the elongated dragon vertically and rises smoothly into the sanctum
+ *    ({@link BlinkPhase#EMERGING_VERTICAL}).
+ * 3) Once aligned, periodically performs a blink rush: a 0.60s spatial-rift telegraph near the player's
+ *    position before relocating when completely out of view.
  */
 public class DragonCoreColumnMovement implements EntityMovementPattern {
     public enum BlinkPhase {
+        EXITING_VIEW_BEFORE_VERTICAL,
+        EMERGING_VERTICAL,
         IDLE,
         TELEGRAPH
     }
@@ -25,6 +30,10 @@ public class DragonCoreColumnMovement implements EntityMovementPattern {
     public static final float OFFSET_MIN = 3.5f;
     public static final float OFFSET_MAX = 6.0f;
     public static final float MIN_SEPARATION = 3.0f;
+    public static final float EXIT_VIEW_SPEED = 78.0f;
+    public static final float EXIT_VIEW_TURN_RATE = 14.0f;
+    public static final float EMERGE_DURATION = 0.42f;
+    public static final float OUT_OF_VIEW_PAD = 0.5f;
     private static final float EDGE_MARGIN = 4.0f;
 
     private boolean aligned = false;
@@ -35,6 +44,9 @@ public class DragonCoreColumnMovement implements EntityMovementPattern {
     private float blinkCooldown = FIRST_BLINK_DELAY;
     private float telegraphTimer = 0f;
     private float telegraphDuration = 0.60f;
+    private float emergeTimer = 0f;
+    private float exitDirX = 0.58f;
+    private float exitDirY = -0.82f;
     private float destX = 0f;
     private float destY = 0f;
     private int blinkCount = 0;
@@ -45,12 +57,58 @@ public class DragonCoreColumnMovement implements EntityMovementPattern {
         phase = BlinkPhase.IDLE;
         blinkCooldown = FIRST_BLINK_DELAY;
         telegraphTimer = 0f;
+        emergeTimer = 0f;
+        exitDirX = 0.58f;
+        exitDirY = -0.82f;
         blinkCount = 0;
     }
 
     /**
+     * Enters continuous serpentine exit movement away from the player's view before converting
+     * FakeDragon into a Stage 3 vertical column.
+     */
+    public void beginExitBeforeVertical(FakeDragon dragon) {
+        this.aligned = false;
+        this.columnCenterX = Float.NaN;
+        this.phase = BlinkPhase.EXITING_VIEW_BEFORE_VERTICAL;
+        this.blinkCooldown = FIRST_BLINK_DELAY;
+        this.telegraphTimer = 0f;
+        this.emergeTimer = 0f;
+        if (dragon != null) {
+            Rectangle view = dragon.getEffectivePlayerViewBounds();
+            Rectangle bounds = dragon.getMapBounds();
+            float viewCx = view.x + view.width * 0.5f;
+            float arenaCx = bounds.x + bounds.width * 0.5f;
+            float signX = (Math.abs(dragon.getHeadCenterX() - viewCx) >= 1.0f)
+                ? (dragon.getHeadCenterX() >= viewCx ? 1f : -1f)
+                : (viewCx <= arenaCx ? 1f : -1f);
+            float dx = signX * 0.58f;
+            float dy = -0.82f;
+            float len = (float) Math.hypot(dx, dy);
+            this.exitDirX = dx / len;
+            this.exitDirY = dy / len;
+        }
+    }
+
+    /**
+     * Advances continuous serpentine exit motion away from camera view.
+     */
+    public void stepSerpentineExit(FakeDragon dragon, float delta) {
+        if (dragon == null) {
+            return;
+        }
+        dragon.steerWithTurnRate(
+            dragon.getHeadCenterX() + exitDirX * 60.0f,
+            dragon.getHeadCenterY() + exitDirY * 60.0f,
+            EXIT_VIEW_SPEED,
+            EXIT_VIEW_TURN_RATE,
+            delta
+        );
+    }
+
+    /**
      * Immediately marks the column aligned at {@code x} inside active arena bounds so
-     * Stage 3 entry/restart never starts off-bounds or collapsed.
+     * direct Stage 3 checkpoint respawns never start off-bounds or collapsed.
      */
     public void snapAlignedAt(float x) {
         this.columnCenterX = x;
@@ -58,6 +116,7 @@ public class DragonCoreColumnMovement implements EntityMovementPattern {
         this.phase = BlinkPhase.IDLE;
         this.blinkCooldown = FIRST_BLINK_DELAY;
         this.telegraphTimer = 0f;
+        this.emergeTimer = 0f;
     }
 
     @Override
@@ -66,11 +125,38 @@ public class DragonCoreColumnMovement implements EntityMovementPattern {
             return;
         }
         Rectangle bounds = dragon.getMapBounds();
+        float topY = computeColumnTopY(dragon, bounds);
+
+        if (phase == BlinkPhase.EXITING_VIEW_BEFORE_VERTICAL) {
+            if (!dragon.isCompletelyOutOfPlayerView(OUT_OF_VIEW_PAD)) {
+                stepSerpentineExit(dragon, delta);
+                return;
+            }
+            float targetX = bounds.x + bounds.width * 0.5f;
+            this.columnCenterX = targetX;
+            this.aligned = true;
+            this.emergeTimer = 0f;
+            this.phase = BlinkPhase.EMERGING_VERTICAL;
+            this.blinkCooldown = FIRST_BLINK_DELAY;
+            dragon.onStage3OffscreenVerticalAlign(targetX, topY);
+            return;
+        }
+
         float centerX = getColumnCenterX(bounds.x + bounds.width * 0.5f);
-        float maxSpan = Math.max(6.0f, bounds.height - 5.0f);
-        float effectiveSpacing = Math.min(dragon.getSegmentSpacing(), maxSpan / Math.max(1, dragon.getSegments().size()));
-        float columnHeight = dragon.getSegments().size() * effectiveSpacing;
-        float topY = Math.min(bounds.y + bounds.height - 1.5f, bounds.y + 2.0f + columnHeight);
+
+        if (phase == BlinkPhase.EMERGING_VERTICAL) {
+            emergeTimer += delta;
+            float t = MathUtils.clamp(emergeTimer / EMERGE_DURATION, 0f, 1f);
+            float u = t * t * (3f - 2f * t);
+            float emergedY = MathUtils.lerp(bounds.y + 2.5f, topY, u);
+            dragon.setCurrentHeadingRad(MathUtils.PI * 0.5f);
+            dragon.alignVerticalColumn(centerX, emergedY, t < 1f);
+            if (emergeTimer >= EMERGE_DURATION) {
+                phase = BlinkPhase.IDLE;
+                blinkCooldown = FIRST_BLINK_DELAY;
+            }
+            return;
+        }
 
         if (!aligned) {
             float dx = centerX - dragon.getHeadCenterX();
@@ -89,18 +175,32 @@ public class DragonCoreColumnMovement implements EntityMovementPattern {
 
         switch (phase) {
             case IDLE:
-                blinkCooldown -= delta;
-                if (blinkCooldown <= 0f) {
+                blinkCooldown = Math.max(0f, blinkCooldown - delta);
+                if (blinkCooldown <= 0f && dragon.isCompletelyOutOfPlayerView(OUT_OF_VIEW_PAD)) {
                     beginTelegraph(dragon, bounds);
                 }
                 break;
             case TELEGRAPH:
                 telegraphTimer -= delta;
                 if (telegraphTimer <= 0f) {
-                    executeBlink(dragon);
+                    if (dragon.isCompletelyOutOfPlayerView(OUT_OF_VIEW_PAD)) {
+                        executeBlink(dragon);
+                    } else {
+                        phase = BlinkPhase.IDLE;
+                        blinkCooldown = 0.4f;
+                    }
                 }
                 break;
+            default:
+                break;
         }
+    }
+
+    private float computeColumnTopY(FakeDragon dragon, Rectangle bounds) {
+        float maxSpan = Math.max(6.0f, bounds.height - 5.0f);
+        float effectiveSpacing = Math.min(dragon.getSegmentSpacing(), maxSpan / Math.max(1, dragon.getSegments().size()));
+        float columnHeight = dragon.getSegments().size() * effectiveSpacing;
+        return Math.min(bounds.y + bounds.height - 1.5f, bounds.y + 2.0f + columnHeight);
     }
 
     private void beginTelegraph(FakeDragon dragon, Rectangle bounds) {
@@ -160,6 +260,21 @@ public class DragonCoreColumnMovement implements EntityMovementPattern {
 
     public BlinkPhase getBlinkPhase() {
         return phase;
+    }
+
+    public boolean isExitingViewBeforeVertical() {
+        return phase == BlinkPhase.EXITING_VIEW_BEFORE_VERTICAL;
+    }
+
+    public boolean isEmergingVertical() {
+        return phase == BlinkPhase.EMERGING_VERTICAL;
+    }
+
+    public float getEmergeProgress() {
+        if (phase != BlinkPhase.EMERGING_VERTICAL || EMERGE_DURATION <= 0f) {
+            return phase == BlinkPhase.EXITING_VIEW_BEFORE_VERTICAL ? 0f : 1f;
+        }
+        return MathUtils.clamp(emergeTimer / EMERGE_DURATION, 0f, 1f);
     }
 
     public boolean isTelegraphing() {

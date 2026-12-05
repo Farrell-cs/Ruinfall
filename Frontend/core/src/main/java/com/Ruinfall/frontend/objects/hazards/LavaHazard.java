@@ -24,12 +24,13 @@ public class LavaHazard extends GameObject implements Collidable {
     @Override
     public Rectangle getCoreHitbox() {
         float insetX = Math.min(0.08f, width * 0.08f);
-        return new Rectangle(
+        cachedCoreHitbox.set(
             x + insetX,
             y,
             Math.max(0.2f, width - insetX * 2f),
             height
         );
+        return cachedCoreHitbox;
     }
 
     public boolean overlaps(PlayerController player) {

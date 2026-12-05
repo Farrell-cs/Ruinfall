@@ -10,8 +10,8 @@ import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.objects.patterns.BreakBehavior;
 import com.Ruinfall.frontend.objects.patterns.StandardBreakBehavior;
 import com.Ruinfall.frontend.states.SwingState;
+import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
-import com.Ruinfall.frontend.systems.ItemFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -120,7 +120,7 @@ public class Rock extends GameObject {
 
     protected void spawnDrops() {
         drops.clear();
-        Item item = ItemFactory.createItem(x, y, dropType != null ? dropType : ItemType.LIFE);
+        Item item = EntityFactory.createItem(x, y, dropType != null ? dropType : ItemType.LIFE);
         drops.add(item);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.ROCK_BROKEN, this);
         System.out.println("[Rock] Destroyed and dropped " + (dropType != null ? dropType : ItemType.LIFE));

@@ -20,8 +20,14 @@ import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.enemies.HomingOrb;
 import com.Ruinfall.frontend.objects.enemies.WormBoss;
 import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
+import com.Ruinfall.frontend.commands.Command;
+import com.Ruinfall.frontend.input.PlayerInputHandler;
+import com.Ruinfall.frontend.objects.patterns.entityStrategy.BossStageStrategy;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonCoreColumnMovement;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonDashSweepMovement;
+import com.Ruinfall.frontend.objects.patterns.entityStrategy.Stage1BurrowStrategy;
+import com.Ruinfall.frontend.objects.patterns.entityStrategy.Stage2CrystalBlitzStrategy;
+import com.Ruinfall.frontend.objects.patterns.entityStrategy.Stage3BulletHellStrategy;
 import com.Ruinfall.frontend.objects.patterns.bulletStrategy.TrackingBulletMovement;
 import com.Ruinfall.frontend.objects.patterns.projectile.BubbleBullet;
 import com.Ruinfall.frontend.objects.patterns.projectile.LinearBullet;
@@ -33,12 +39,15 @@ import com.Ruinfall.frontend.states.SwingState;
 import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.BossArenaSession;
 import com.Ruinfall.frontend.systems.BulletManager;
+import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.systems.GameSettings;
+import com.Ruinfall.frontend.systems.StalactitePool;
 import com.Ruinfall.frontend.visuals.CameraFollow;
 import com.Ruinfall.frontend.visuals.CameraShake;
 import com.Ruinfall.frontend.visuals.CaveAtmosphereRenderer;
 import com.Ruinfall.frontend.visuals.EffectManager;
+import com.Ruinfall.frontend.visuals.GameHUD;
 import com.Ruinfall.frontend.visuals.HitstopManager;
 import com.Ruinfall.frontend.visuals.ParticleSystem;
 import com.Ruinfall.frontend.visuals.VfxManager;
@@ -46,6 +55,7 @@ import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.OneWayPlatform;
 import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 
@@ -78,6 +88,9 @@ public class WormBossAndProjectileTests {
         testSettingsKeybindsVfxAndStage3ShieldBoundsFix();
         testPauseRestartStage2TeleportDartsAndShockwaveUltimate();
         testResolutionControlsLightningBlitzWallBreachVolcanicLavaAndCrystals();
+        testMultiLayoutTransitionsZeroAllocPoolingAndSixDesignPatterns();
+        testCrashSafetyNoCrystalStunStage2BarrelsAndOffscreenTeleports();
+        testBossArenaLayoutRedesignNoTallWallsAndStage3OffscreenVerticalEntry();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -224,6 +237,10 @@ public class WormBossAndProjectileTests {
         assertEqual(WormBoss.Stage.STAGE_2_SIDE_SWEEPS, boss.getCurrentStage(), "Transitions to Stage 2 at 60% HP");
         assertEqual(0, bm.getActiveBullets().size(), "Stage transition cleans up lingering bullets");
 
+        for (int i = 0; i < 120 && boss.isInBossTransition(); i++) {
+            boss.updateBoss(1f / 60f, player, bm);
+        }
+
         for (int i = 0; i < 120; i++) {
             boss.updateBoss(1f / 60f, player, bm);
             bm.update(1f / 60f);
@@ -248,6 +265,15 @@ public class WormBossAndProjectileTests {
         assertEqual(WormBoss.Stage.STAGE_3_BULLET_HELL_CORE, boss.getCurrentStage(), "Transitions to Stage 3 at 30% HP");
         assertEqual(0, boss.getSlimeHazards().size(), "Stage 3 transition cleans up SlimeHazard zones");
         assertEqual(0, bm.getActiveBullets().size(), "Stage 3 transition cleans up lingering bubbles/bullets");
+
+        for (int i = 0; i < 120 && boss.isInBossTransition(); i++) {
+            boss.updateBoss(1f / 60f, player, bm);
+        }
+        for (int i = 0; i < 120 && boss.isStage3ExitingView(); i++) {
+            boss.updateBoss(1f / 60f, player, bm);
+        }
+        assertEqual(FakeDragon.BossTransitionState.NONE, boss.getTransitionState(),
+            "Stage 3 physical boss-carry transition completes before bullet-hell cycling");
 
         boss.setStage3CycleDuration(0.3f);
         for (int i = 0; i < 24; i++) { // 0.4s -> cycles from 0 to 1
@@ -336,11 +362,11 @@ public class WormBossAndProjectileTests {
     private static void testTwoPlatformArenaOneWayAndDropThrough() {
         BoxRoom room = new BoxRoom(42L);
         List<OneWayPlatform> platforms = room.getPlatforms();
-        assertTrue(platforms.size() >= 6, "Expanded 3-tier BoxRoom has >= 6 wide platforms");
+        assertEqual(4, platforms.size(), "Stage 1 open cavern places 4 staggered mid-height platforms");
         assertTrue(platforms.get(0).getBounds().y >= BoxRoom.MIN_HIGH_PLATFORM_Y && platforms.get(0).getBounds().y <= 6.5f,
-            "Mid-tier stepping ledges sit in mid elevation band");
-        assertTrue(platforms.get(platforms.size() - 1).getBounds().y >= BoxRoom.MIN_UPPER_PLATFORM_Y,
-            "Upper tier crystal perches sit in upper cavern elevation band");
+            "Outer mid-tier stepping ledges sit in lower-mid elevation band");
+        assertTrue(platforms.get(1).getBounds().y >= 8.5f && platforms.get(1).getBounds().y <= 10.6f,
+            "Inner staggered ledges sit in upper-mid elevation band with open ceiling dome above");
 
         OneWayPlatform left = platforms.get(0);
         float platCenterX = left.getBounds().x + left.getBounds().width * 0.5f;
@@ -563,7 +589,7 @@ public class WormBossAndProjectileTests {
         BoxRoom roomB = new BoxRoom(202L);
         List<OneWayPlatform> platsA = roomA.getPlatforms();
         List<OneWayPlatform> platsB = roomB.getPlatforms();
-        assertTrue(platsA.size() >= 6 && platsB.size() >= 6, "Both randomized seeds generate >= 6 high platforms");
+        assertTrue(platsA.size() == 4 && platsB.size() == 4, "Both randomized seeds generate 4 staggered mid platforms");
 
         boolean anyDifferent = platsA.size() != platsB.size();
         for (int i = 0; i < Math.min(platsA.size(), platsB.size()) && !anyDifferent; i++) {
@@ -923,28 +949,26 @@ public class WormBossAndProjectileTests {
     private static void testVerticalPlatformingPillarsCrystalStalactiteAndTierSweeps() {
         BoxRoom room = new BoxRoom(303L);
 
-        // 1. 3 distinct vertical elevation layers & decluttered climbable pillars
+        // 1. Open cavern dome with low stepped plateaus, 4 staggered mid platforms & zero tall interior walls
         assertTrue(room.getFloorPlateaus().size() >= 3, "Layer 1: lower floor plateaus");
-        assertTrue(room.getClimbPillars().size() >= 2, "Cavern includes >= 2 flanking climbable stone pillars");
-        int midLayerCount = 0;
-        int upperLayerCount = 0;
+        assertTrue(room.getClimbPillars().isEmpty(), "Cavern removes all tall obstructive interior climb pillars");
+        int lowerMidCount = 0;
+        int upperMidCount = 0;
         for (OneWayPlatform p : room.getPlatforms()) {
             float py = p.getBounds().y;
-            if (py >= 4.6f && py <= 6.5f) midLayerCount++;
-            if (py >= BoxRoom.MIN_UPPER_PLATFORM_Y) upperLayerCount++;
+            if (py >= 4.6f && py <= 6.5f) lowerMidCount++;
+            if (py >= 8.5f && py <= 10.6f) upperMidCount++;
         }
-        assertTrue(midLayerCount >= 3, "Layer 2: >= 3 wide mid-height stepping ledges");
-        assertTrue(upperLayerCount >= 3, "Layer 3: >= 3 wide upper crystal perches");
+        assertEqual(2, lowerMidCount, "Layer 2a: 2 staggered outer mid-height stepping ledges");
+        assertEqual(2, upperMidCount, "Layer 2b: 2 staggered inner mid-height ledges leaving upper dome open");
 
-        // Verify ClimbState triggers on a climbable SolidBlock pillar
-        com.Ruinfall.frontend.world.SolidBlock pillar = room.getClimbPillars().get(0);
-        Rectangle pb = pillar.getBounds();
+        // Verify ClimbState wall detection triggers cleanly against the outer chamber perimeter wall
+        Rectangle arenaBounds = room.getArenaBounds();
         PlayerController player = new PlayerController();
         player.getMotor().setSolids(room.getBlocks());
-        // Position player right next to the left face of the pillar, facing right (+1)
-        player.getMotor().teleport(pb.x - player.getStats().normalColliderSize.x * 0.5f - 0.02f, pb.y + 1.0f);
+        player.getMotor().teleport(arenaBounds.x + arenaBounds.width - player.getStats().normalColliderSize.x * 0.5f - 0.02f, 4.0f);
         player.setFacing(1);
-        assertTrue(player.getMotor().checkWall(1, 0.08f), "Climbable pillar triggers motor wall detection");
+        assertTrue(player.getMotor().checkWall(1, 0.08f), "Outer chamber wall triggers motor wall detection");
 
         // 2. CrystalStalactite reflection & boss damage + SpikeHazard pogo dash refresh
         List<CrystalStalactite> crystals = room.createCrystalStalactites();
@@ -1084,6 +1108,13 @@ public class WormBossAndProjectileTests {
         dragon.takeDamage(210, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // HP = 90 -> Stage 3
         assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(), "Entered Stage 3");
 
+        for (int i = 0; i < 120 && dragon.isInBossTransition(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        for (int i = 0; i < 120 && (dragon.isStage3ExitingView() || dragon.getStage3Movement().isEmergingVertical()); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+
         int hpBeforeDrain = dragon.getHp();
         for (int i = 0; i < 120; i++) { // 2 seconds of survival drain
             dragon.updateBoss(1f / 60f, player, bm);
@@ -1198,6 +1229,13 @@ public class WormBossAndProjectileTests {
         dragon.takeDamage(210, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 90/300 -> Stage 3
         assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(), "Dragon entered Stage 3");
 
+        for (int i = 0; i < 120 && dragon.isInBossTransition(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        for (int i = 0; i < 120 && (dragon.isStage3ExitingView() || dragon.getStage3Movement().isEmergingVertical()); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+
         int peakStage3Orbs = 0;
         boolean sawTrackingInStage3 = false;
         boolean sawDanmakuInStage3 = false;
@@ -1311,6 +1349,9 @@ public class WormBossAndProjectileTests {
         session.recordStage(dragon.getCurrentStage());
         assertEqual(2, session.getHighestReachedBossStage(), "Checkpoint advances to Stage 2");
 
+        for (int i = 0; i < 120 && dragon.isInBossTransition(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm); // complete scripted GRAB_LATCH/TRAVERSE_AND_SMASH & transition invulnerability
+        }
         dragon.updateBoss(0.15f, player, bm); // advance past per-source EXPLOSION cooldown
         dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 80/300 -> Stage 3
         session.recordStage(dragon.getCurrentStage());
@@ -1318,6 +1359,7 @@ public class WormBossAndProjectileTests {
 
         // Player death halts boss combat; retry restores player & restarts dragon at highest reached stage
         player.setHitInvulnerabilityEnabled(true);
+        player.clearInvulnerability(); // clear Stage 3 transition safety i-frames before testing lethal hit
         player.takeDamage(player.getMaxHp());
         assertTrue(!player.isAlive(), "Player reaches 0 HP");
         session.onPlayerDeath();
@@ -1696,18 +1738,33 @@ public class WormBossAndProjectileTests {
         transDragon.setShieldPillarSupplier(room::createShieldPillars);
         transDragon.takeDamage(220, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 80/300 -> Stage 3
         assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, transDragon.getCurrentStage(), "Transitioned to Stage 3");
+        for (int i = 0; i < 120 && transDragon.isInBossTransition(); i++) {
+            transDragon.updateBoss(1f / 60f, player, bm);
+        }
+        for (int i = 0; i < 120 && (transDragon.isStage3ExitingView() || transDragon.getStage3Movement().isEmergingVertical()); i++) {
+            transDragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertTrue(transDragon.wasLastVerticalAlignOutOfView(),
+            "Stage 3 HP transition exits player camera view completely before aligning vertically");
         Rectangle transBody = transDragon.computeVisibleBodyBounds();
         assertTrue(transBody != null && transBody.height >= 12.0f && transBody.overlaps(bounds),
-            "Stage 3 HP transition immediately aligns visible body bounds inside arena on frame 0");
+            "Stage 3 HP transition aligns visible body bounds inside arena cleanly after off-screen exit");
 
-        // 4c. Reduced blink cooldown [4.5f, 6.5f] & valid post-blink body bounds
+        // 4c. Out-of-view Blink-Rush gate, reduced blink cooldown [4.5f, 6.5f] & valid post-blink body bounds
         DragonCoreColumnMovement col = transDragon.getStage3Movement();
-        player.getMotor().teleport(-12.0f, 5.0f);
+        player.getMotor().teleport(-8.0f, 5.0f);
+        for (int i = 0; i < 360; i++) {
+            transDragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+        }
+        assertEqual(0, col.getBlinkCount(), "Stage 3 defers blink teleport while visible inside player's view");
+
+        player.getMotor().teleport(-24.0f, 5.0f);
         for (int i = 0; i < 420 && col.getBlinkCount() < 1; i++) {
             transDragon.updateBoss(1f / 60f, player, bm);
             bm.update(1f / 60f);
         }
-        assertTrue(col.getBlinkCount() >= 1, "Stage 3 completes first blink after 4.5s delay + 0.6s telegraph");
+        assertTrue(col.getBlinkCount() >= 1, "Stage 3 completes first blink after 4.5s delay + 0.6s telegraph once out of view");
         assertTrue(col.getBlinkCooldown() >= 4.5f && col.getBlinkCooldown() <= 6.5f,
             "Next Stage 3 blink cooldown is within reduced [4.5s, 6.5s] window");
         Rectangle postBlinkBody = transDragon.computeVisibleBodyBounds();
@@ -1964,16 +2021,22 @@ public class WormBossAndProjectileTests {
         dragon.setArenaSolids(room.getBlocks());
         dragon.setShieldPillarSupplier(room::createShieldPillars);
 
-        // Deal damage pushing HP from 300 -> 180 (Stage 2 threshold) -> triggers WALL_BREACH
+        // Deal damage pushing HP from 300 -> 180 (Stage 2 threshold) -> triggers physical BossTransitionState.GRAB_LATCH
         dragon.takeDamage(120, FakeDragon.DamageSource.EXPLOSION, 32f, 12f, 1f, 0f);
         assertEqual(FakeDragon.Stage.STAGE_2_SIDE_SWEEPS, dragon.getCurrentStage(),
             "FakeDragon enters Stage 2 on reaching 60% HP");
-        assertEqual(FakeDragon.TransitionState.WALL_BREACH, dragon.getTransitionState(),
-            "Stage 1 -> Stage 2 initiates scripted WALL_BREACH surge transition");
+        assertEqual(FakeDragon.BossTransitionState.GRAB_LATCH, dragon.getTransitionState(),
+            "Stage 1 -> Stage 2 initiates physical GRAB_LATCH carry transition");
 
-        for (int i = 0; i < 90 && !dragon.hasBreachedWall(); i++) {
+        boolean sawTransitionInvuln = dragon.isTransitionInvulnerable();
+        boolean sawMouthLatch = dragon.isMouthGrabLatched();
+        for (int i = 0; i < 100 && !dragon.hasBreachedWall(); i++) {
             dragon.updateBoss(1f / 60f, player, bm);
+            if (dragon.isTransitionInvulnerable()) sawTransitionInvuln = true;
+            if (dragon.isMouthGrabLatched() && player.isGrabbedByBoss()) sawMouthLatch = true;
         }
+        assertTrue(sawTransitionInvuln, "Transition grants temporary invulnerability during Boss-Carry Drag");
+        assertTrue(sawMouthLatch, "FakeDragon latches jaws onto player and locks player controls before breaching wall");
         assertTrue(dragon.hasBreachedWall() && breachEvents[0] >= 1 && lastBreach[0] != null,
             "FakeDragon smashes into outer cavern wall and publishes BOSS_WALL_BREACH");
         assertTrue(fx.getParticles().getActiveParticleCount() > 0,
@@ -1989,11 +2052,15 @@ public class WormBossAndProjectileTests {
             "BoxRoom carves enclosed alcove walls so entities remain bounded");
 
         // Finish transition rollout
-        for (int i = 0; i < 60 && dragon.getTransitionState() != FakeDragon.TransitionState.NONE; i++) {
+        for (int i = 0; i < 90 && dragon.isInBossTransition(); i++) {
             dragon.updateBoss(1f / 60f, player, bm);
         }
-        assertEqual(FakeDragon.TransitionState.NONE, dragon.getTransitionState(),
-            "Wall-breach transition finishes smoothly into Stage 2 combat");
+        assertEqual(FakeDragon.BossTransitionState.NONE, dragon.getTransitionState(),
+            "Physical boss-carry wall-breach transition finishes smoothly into Stage 2 combat");
+        assertTrue(!dragon.isTransitionInvulnerable() && !player.isGrabbedByBoss(),
+            "Player controls and boss vulnerability restore cleanly after Boss-Carry Transition");
+        assertTrue(!dragon.isVolcanicForm(),
+            "Stage 2 keeps Eocaecilia in base Crystal Cave palette (volcanic form reserved strictly for Stage 3)");
 
         // 3. Stage 2 Lightning Speed (~2.0x-2.5x), Sub-Frame Spine Interpolation & Blitz Sub-Phase
         DragonDashSweepMovement s2Move = dragon.getStage2Movement();
@@ -2047,8 +2114,12 @@ public class WormBossAndProjectileTests {
         dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, 0f, 10f, 1f, 0f); // 80/300 -> Stage 3
         assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(),
             "FakeDragon transitions to Stage 3");
-        assertTrue(volcanicEvents[0] >= 1, "Stage 2 -> Stage 3 publishes BOSS_VOLCANIC_AWAKENING event");
-        assertTrue(dragon.isVolcanicForm(), "FakeDragon shifts into glowing molten crimson volcanic form");
+        for (int i = 0; i < 120 && dragon.isInBossTransition(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertTrue(dragon.hasBreachedFloor(), "Stage 2 -> Stage 3 performs physical downward floor smash");
+        assertTrue(volcanicEvents[0] >= 1, "Stage 2 -> Stage 3 publishes BOSS_VOLCANIC_AWAKENING on volcanic breach");
+        assertTrue(dragon.isVolcanicForm(), "FakeDragon shifts into glowing molten crimson volcanic form exclusively in Stage 3");
 
         fx.clearAll();
         for (int i = 0; i < 40; i++) {
@@ -2094,8 +2165,10 @@ public class WormBossAndProjectileTests {
         assertTrue(b.getVx() < 0f, "CrystalStalactite blocks & refracts incoming horizontal projectile");
 
         dragon.startAtStage(2);
+        int hpBeforeCrystal = dragon.getHp();
         testCrystal.onEntityHit(dragon);
-        assertTrue(dragon.isStunned(), "Knocking CrystalStalactite onto FakeDragon applies heavy stun");
+        assertTrue(dragon.getHp() < hpBeforeCrystal && !dragon.isStunned(),
+            "Knocking CrystalStalactite onto FakeDragon deals damage without stunning it");
 
         List<GrapplePoint> grapples = room.createGrappleNetwork();
         assertEqual(4, grapples.size(), "BoxRoom keeps trimmed 4-anchor GrapplePoint network");
@@ -2105,17 +2178,7 @@ public class WormBossAndProjectileTests {
         }
         assertEqual(2, highVisCount, "Pit-crossing GrapplePoint anchors are marked high-visibility above lava pits");
 
-        List<SolidBlock> pillars = room.getClimbPillars();
-        assertTrue(pillars.size() >= 4, "Arena places wall-jumpable stone pillars above lava pits alongside flanking pillars");
-        boolean hasPitPillar = false;
-        for (SolidBlock p : pillars) {
-            float pxCenter = p.getBounds().x + p.getBounds().width * 0.5f;
-            if (Math.abs(pxCenter) > 13.5f && Math.abs(pxCenter) < 22.5f && p.getBounds().y >= 2.0f) {
-                hasPitPillar = true;
-                break;
-            }
-        }
-        assertTrue(hasPitPillar, "Wall-jumpable stone pillars sit directly above sunken lava pit gaps");
+        assertNoTallInteriorWalls(room, "Stage 1 chamber");
 
         GameEventBus.getInstance().unsubscribe(GameEventBus.GameEvent.BOSS_WALL_BREACH, transitionListener);
         GameEventBus.getInstance().unsubscribe(GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING, transitionListener);
@@ -2123,6 +2186,769 @@ public class WormBossAndProjectileTests {
         bm.clearAll();
         fx.clearAll();
         settings.resetToDefaults();
+    }
+
+    private static void testMultiLayoutTransitionsZeroAllocPoolingAndSixDesignPatterns() {
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+        BulletManager bm = new BulletManager();
+
+        // 1. Connected 3-Chamber BoxRoom Configurations (Crystal Cave 1 & 2, Volcanic Core 3)
+        assertEqual(BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN, BoxRoom.ArenaLayout.forBossStage(1),
+            "Boss stage 1 maps to Crystal Cavern layout");
+        assertEqual(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER, BoxRoom.ArenaLayout.forBossStage(2),
+            "Boss stage 2 maps to Crystal Chamber layout");
+        assertEqual(BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM, BoxRoom.ArenaLayout.forBossStage(3),
+            "Boss stage 3 maps to Volcanic Sanctum layout");
+
+        BoxRoom room = new BoxRoom(4242L);
+        assertEqual(BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN, room.getCurrentLayout(),
+            "BoxRoom initializes at Stage 1 Crystal Cavern");
+        assertTrue(!room.createSpikeHazards(null, null).isEmpty() && !room.isVolcanicTheme(),
+            "Layout 1 uses Crystal Cave theme and recessed SpikeHazards");
+
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER);
+        assertTrue(room.getActiveArenaMinX() == BoxRoom.STAGE2_MIN_X
+                && room.getActiveArenaWidth() > BoxRoom.ARENA_WIDTH
+                && room.getActiveArenaHeight() > BoxRoom.ARENA_HEIGHT,
+            "Layout 2 Crystal Chamber connects east of Chamber 1 with expanded shaft dimensions");
+        assertTrue(!room.isVolcanicTheme() && !room.createSpikeHazards(null, null).isEmpty(),
+            "Layout 2 keeps unified Crystal Cave theme and regular floor SpikeHazards (no lava yet)");
+
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        assertEqual(4, room.createShieldPillars().size(),
+            "Layout 3 Volcanic Sanctum places 4 balanced ShieldPillars");
+        assertTrue(room.isVolcanicTheme()
+                && room.getActiveArenaMinY() == BoxRoom.STAGE3_MIN_Y
+                && room.createLavaHazards().size() == 2
+                && room.createSpikeHazards(null, null).isEmpty()
+                && room.createCrystalStalactites().size() >= 4,
+            "Layout 3 Volcanic Sanctum switches exclusively to obsidian lava theme with 2 LavaHazard pits & crystal overhangs");
+
+        // 2. Physical Boss-Carry Transition 1 -> 2 (GRAB_LATCH -> TRAVERSE_AND_SMASH -> RELEASE_AND_SEAL across breakable wall divider)
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN);
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(room.getPlayerSpawnX(), room.getPlayerSpawnY());
+        CameraFollow cam = new CameraFollow(24.89f, 14.0f, player);
+        cam.setWorldBounds(room.getOuterBounds(), null);
+
+        FakeDragon dragon = EntityFactory.createFakeDragon(10.0f, 12.0f, "Eocaecilia", 300, room.getArenaBounds());
+        dragon.setArenaSolids(room.getBlocks());
+        dragon.setShieldPillarSupplier(room::createShieldPillars);
+        assertTrue(dragon.getActiveStageStrategy() instanceof Stage1BurrowStrategy,
+            "FakeDragon begins in Stage1BurrowStrategy");
+
+        int[] mouthGrabCount = {0};
+        int[] wallBreachCount = {0};
+        int[] floorBreachCount = {0};
+        int[] volcanicCount = {0};
+        int[] transitionBeginCount = {0};
+        int[] transitionCompleteCount = {0};
+        Vector2 scratchRel = new Vector2();
+
+        GameEventBus bus = GameEventBus.getInstance();
+        GameEventBus.GameEventListener transitionListener = (ev, payload) -> {
+            if (ev == GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN && payload instanceof BoxRoom.ArenaLayout targetLayout) {
+                transitionBeginCount[0]++;
+                room.beginPhysicalTransition(targetLayout);
+                Rectangle src = room.getTransitionSourceArenaBounds();
+                Rectangle dest = room.getTransitionDestArenaBounds();
+                float bx = (targetLayout == BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER)
+                    ? (src.x + src.width)
+                    : (src.x + src.width * 0.5f);
+                float by = (targetLayout == BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER)
+                    ? 12.0f
+                    : src.y;
+                BoxRoom.getChamberReleasePoint(targetLayout, scratchRel);
+                dragon.configureChamberTransition(dest, bx, by, scratchRel.x, scratchRel.y);
+                player.getMotor().setSolids(room.getBlocks());
+                dragon.setArenaSolids(room.getBlocks());
+                cam.updateWorldBounds(room.getTransitionOuterBounds(), null);
+                cam.setBossCarryTracking(true);
+            } else if (ev == GameEventBus.GameEvent.BOSS_MOUTH_GRAB) {
+                mouthGrabCount[0]++;
+            } else if (ev == GameEventBus.GameEvent.BOSS_WALL_BREACH) {
+                wallBreachCount[0]++;
+            } else if (ev == GameEventBus.GameEvent.BOSS_FLOOR_BREACH) {
+                floorBreachCount[0]++;
+            } else if (ev == GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING) {
+                volcanicCount[0]++;
+            } else if (ev == GameEventBus.GameEvent.BOSS_TRANSITION_COMPLETE && payload instanceof BoxRoom.ArenaLayout targetLayout) {
+                transitionCompleteCount[0]++;
+                room.completePhysicalTransition();
+                player.getMotor().setSolids(room.getBlocks());
+                dragon.setMapBounds(room.getArenaBounds());
+                dragon.setArenaSolids(room.getBlocks());
+                cam.setBossCarryTracking(false);
+                cam.updateWorldBounds(room.getOuterBounds(), null);
+            }
+        };
+        bus.subscribe(GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN, transitionListener);
+        bus.subscribe(GameEventBus.GameEvent.BOSS_MOUTH_GRAB, transitionListener);
+        bus.subscribe(GameEventBus.GameEvent.BOSS_WALL_BREACH, transitionListener);
+        bus.subscribe(GameEventBus.GameEvent.BOSS_FLOOR_BREACH, transitionListener);
+        bus.subscribe(GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING, transitionListener);
+        bus.subscribe(GameEventBus.GameEvent.BOSS_TRANSITION_COMPLETE, transitionListener);
+
+        dragon.takeDamage(120, FakeDragon.DamageSource.EXPLOSION, 10f, 12f, 1f, 0f);
+        assertEqual(FakeDragon.BossTransitionState.GRAB_LATCH, dragon.getTransitionState(),
+            "Stage 1 -> Stage 2 enters GRAB_LATCH");
+        assertTrue(transitionBeginCount[0] == 1 && room.isTransitionOpen() && !room.getBreakawayBarrierTiles().isEmpty(),
+            "BOSS_TRANSITION_BEGIN opens physical Chamber 1 -> Chamber 2 corridor with breakaway SolidBlock divider tiles");
+        assertTrue(dragon.isTransitionInvulnerable(),
+            "FakeDragon is transition-invulnerable during GRAB_LATCH / carry");
+        assertTrue(!dragon.takeDamage(20, FakeDragon.DamageSource.MELEE_SWING, 10f, 12f, 1f, 0f),
+            "Blocked damage returns false while transition-invulnerable");
+
+        for (int i = 0; i < 45 && !dragon.isMouthGrabLatched(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+            cam.update(1f / 60f);
+        }
+        assertTrue(dragon.isMouthGrabLatched() && player.isGrabbedByBoss() && player.isInvulnerable(),
+            "Boss latches jaws onto player, locks controls and grants mutual invulnerability");
+
+        float latchedX = player.getPosition().x;
+        float latchedY = player.getPosition().y;
+        player.getInput().setMoveInputForTest(1, 0);
+        player.stepPhysics(1f / 60f);
+        assertNear(latchedX, player.getPosition().x, 0.01f, "Locked player X ignores movement input during boss carry");
+        assertNear(latchedY, player.getPosition().y, 0.01f, "Locked player Y ignores gravity during boss carry");
+
+        boolean sawShatteredWallTile = false;
+        boolean sawCameraAdvanceEast = false;
+        for (int i = 0; i < 120 && dragon.isInBossTransition(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+            if (room.isTransitionOpen() && dragon.getTransitionState() == FakeDragon.BossTransitionState.TRAVERSE_AND_SMASH) {
+                if (room.shatterBarrierTilesNear(dragon.getHeadCenterX(), dragon.getHeadCenterY(), 5.0f) > 0) {
+                    sawShatteredWallTile = true;
+                }
+            }
+            cam.update(1f / 60f);
+            if (cam.getCameraPos().x > 40.0f) {
+                sawCameraAdvanceEast = true;
+            }
+        }
+        assertEqual(FakeDragon.BossTransitionState.NONE, dragon.getTransitionState(),
+            "Stage 1 -> Stage 2 physical boss-carry transition completes cleanly");
+        assertTrue(mouthGrabCount[0] >= 1 && wallBreachCount[0] >= 1 && sawShatteredWallTile && transitionCompleteCount[0] == 1,
+            "Stage 1 -> Stage 2 smashes breakaway divider tiles physically without screen-flash cut");
+        assertTrue(sawCameraAdvanceEast && cam.getCameraPos().x > BoxRoom.STAGE2_MIN_X && !cam.isBossCarryTracking(),
+            "CameraFollow smoothly tracks carried player east across the breached wall into Chamber 2");
+        assertTrue(!room.isTransitionOpen() && room.getCurrentLayout() == BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER,
+            "BoxRoom seals entry barrier and commits Chamber 2 Crystal layout");
+        assertTrue(!room.isVolcanicTheme() && !dragon.isVolcanicForm() && volcanicCount[0] == 0,
+            "Stage 2 retains base Eocaecilia crystal palette & zero volcanic awakening");
+        assertTrue(!player.isGrabbedByBoss()
+                && player.getPosition().x > BoxRoom.STAGE2_MIN_X
+                && dragon.getActiveStageStrategy() instanceof Stage2CrystalBlitzStrategy,
+            "Stage 2 releases player safely inside Chamber 2 and activates Stage2CrystalBlitzStrategy");
+
+        // Verify Stage 2 combat ticks do NOT ignite volcanic particles
+        fx.clearAll();
+        for (int i = 0; i < 15; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertTrue(!dragon.isVolcanicForm(), "FakeDragon never enters volcanic form during Stage 2 combat");
+
+        // 3. Physical Boss-Carry Transition 2 -> 3 (Downward Floor Smash into Volcanic Sanctum + Molten Awakening)
+        dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, dragon.getHeadCenterX(), dragon.getHeadCenterY(), 1f, 0f);
+        assertEqual(FakeDragon.BossTransitionState.GRAB_LATCH, dragon.getTransitionState(),
+            "Stage 2 -> Stage 3 enters physical GRAB_LATCH before floor smash");
+        assertTrue(transitionBeginCount[0] == 2 && room.isTransitionOpen() && !room.getBreakawayBarrierTiles().isEmpty(),
+            "BOSS_TRANSITION_BEGIN opens Chamber 2 -> Chamber 3 downward breakaway floor shaft");
+        assertTrue(!dragon.isVolcanicForm(),
+            "FakeDragon remains non-volcanic until physically shattering into the Volcanic Sanctum");
+
+        boolean sawShatteredFloorTile = false;
+        boolean sawCameraDescend = false;
+        for (int i = 0; i < 140 && dragon.isInBossTransition(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+            if (room.isTransitionOpen() && dragon.getTransitionState() == FakeDragon.BossTransitionState.TRAVERSE_AND_SMASH) {
+                if (room.shatterBarrierTilesNear(dragon.getHeadCenterX(), dragon.getHeadCenterY(), 5.0f) > 0) {
+                    sawShatteredFloorTile = true;
+                }
+            }
+            cam.update(1f / 60f);
+            if (cam.getCameraPos().y < -10.0f) {
+                sawCameraDescend = true;
+            }
+        }
+        assertEqual(FakeDragon.BossTransitionState.NONE, dragon.getTransitionState(),
+            "Stage 2 -> Stage 3 downward floor-breach carry finishes cleanly");
+        assertTrue(dragon.hasBreachedFloor() && floorBreachCount[0] >= 1 && sawShatteredFloorTile && volcanicCount[0] >= 1,
+            "Stage 2 -> Stage 3 physically smashes floor tiles and ignites BOSS_VOLCANIC_AWAKENING mid-plunge");
+        assertTrue(dragon.isVolcanicForm() && fx.getParticles().getActiveParticleCount() > 0,
+            "FakeDragon transforms into crimson Volcanic Form and emits magma embers strictly upon Stage 3 entry");
+        assertTrue(sawCameraDescend && cam.getCameraPos().y < 0f && !room.isTransitionOpen()
+                && room.getCurrentLayout() == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM && room.isVolcanicTheme(),
+            "CameraFollow tracks plunge into sealed Stage 3 Volcanic Sanctum");
+        assertTrue(!player.isGrabbedByBoss()
+                && player.getPosition().y >= BoxRoom.STAGE3_MIN_Y
+                && player.getPosition().y < 0f,
+            "Player released safely inside Volcanic Sanctum");
+        List<LavaHazard> s3Lavas = room.createLavaHazards();
+        assertEqual(2, s3Lavas.size(), "Stage 3 spawns 2 insta-kill LavaHazard chasms");
+        for (LavaHazard lh : s3Lavas) {
+            assertTrue(!lh.overlaps(player), "Stage 3 release placement keeps player safely off LavaHazard chasms");
+        }
+        assertTrue(dragon.isStage3ExitingView()
+                && dragon.isUsingSegmentedHitboxes()
+                && dragon.getStage3VerticalAlignCount() == 0,
+            "Upon Stage 3 release, FakeDragon stays serpentine in EXITING_VIEW_BEFORE_VERTICAL instead of snapping on-screen");
+        for (int i = 0; i < 120 && dragon.isStage3ExitingView(); i++) {
+            float pvx = player.getMotor().getPosition().x;
+            float pvy = player.getMotor().getPosition().y + 1.0f;
+            dragon.setPlayerViewBounds(pvx - 15.0f, pvy - 7.25f, 30.0f, 17.5f);
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertTrue(!dragon.isStage3ExitingView()
+                && dragon.wasLastVerticalAlignOutOfView()
+                && dragon.getStage3VerticalAlignCount() == 1
+                && !dragon.isUsingSegmentedHitboxes(),
+            "FakeDragon turns vertical strictly once completely out of player's camera view");
+        for (int i = 0; i < 60 && dragon.getStage3Movement().isEmergingVertical(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        assertTrue(dragon.getActiveStageStrategy() instanceof Stage3BulletHellStrategy
+                && dragon.getShieldPillars().size() == 4
+                && dragon.isShieldActive(),
+            "Stage 3 switches to Stage3BulletHellStrategy and protects column with 4 ShieldPillars");
+
+        // 4. Broad-Phase AABB Culling & Object Pools (BulletManager, ParticleSystem, VfxManager, StalactitePool)
+        Rectangle farRect = new Rectangle(dragon.getHeadCenterX() + 180f, 180f, 1.0f, 1.0f);
+        Rectangle headProbe = new Rectangle(dragon.getHeadCenterX() - 0.5f, dragon.getHeadCenterY() - 0.5f, 1.0f, 1.0f);
+        assertTrue(!dragon.overlapsBroadPhase(farRect),
+            "Broad-phase AABB rejects distant hitboxes before narrow segment checks");
+        assertTrue(dragon.overlapsBroadPhase(headProbe),
+            "Broad-phase AABB matches intersecting boss region");
+
+        bm.clearAll();
+        int pooledBefore = bm.getPooledCount();
+        Bullet b1 = bm.obtain();
+        assertEqual(pooledBefore - 1, bm.getPooledCount(),
+            "BulletManager.obtain() draws directly from pre-warmed pool");
+        bm.free(b1);
+        assertEqual(pooledBefore, bm.getPooledCount(),
+            "BulletManager returns freed bullet into pool");
+        for (int i = 0; i < pooledBefore - 1; i++) {
+            bm.free(bm.obtain());
+        }
+        Bullet b2 = bm.obtain();
+        assertTrue(b1 == b2, "BulletManager.obtain() reuses pooled Bullet instance with zero new allocation");
+        bm.free(b2);
+
+        VfxManager vfx = new VfxManager();
+        vfx.triggerImpactRing(0f, 0f, Color.WHITE, 3.0f, 0.2f);
+        assertEqual(1, vfx.getActiveRingCount(), "VfxManager activates pooled ExpandingRing");
+        for (int i = 0; i < 20; i++) {
+            vfx.update(0.02f);
+        }
+        assertTrue(vfx.getActiveRingCount() == 0 && vfx.getPooledRingCount() >= 1,
+            "VfxManager recycles expired rings into ExpandingRing pool");
+
+        ParticleSystem ps = new ParticleSystem();
+        ps.emitSpark(0f, 0f, 1f, 0f, 0.12f, 0.12f, Color.WHITE, Color.GOLD, true);
+        ps.emitSpark(0f, 0f, -1f, 0f, 0.12f, 0.12f, Color.WHITE, Color.GOLD, true);
+        assertEqual(2, ps.getActiveParticleCount(), "ParticleSystem spawns active particles");
+        ps.update(0.20f);
+        int freeParticles = ps.getPooledParticleCount();
+        assertTrue(ps.getActiveParticleCount() == 0 && freeParticles >= 2,
+            "Expired particles recycle back into ParticleSystem pool");
+        ps.emitSpark(0f, 0f, 0f, 1f, 0.12f, 0.12f, Color.WHITE, Color.GOLD, true);
+        assertEqual(freeParticles - 1, ps.getPooledParticleCount(),
+            "Subsequent particle emission reuses existing pooled slot");
+
+        // 5. Six OOP Design Patterns Audit (Singleton, Factory, Object Pool, Strategy, Command, Observer)
+        assertTrue(AssetManager.getInstance() == AssetManager.getInstance()
+                && GameSettings.getInstance() == GameSettings.getInstance()
+                && GameEventBus.getInstance() == GameEventBus.getInstance()
+                && EffectManager.getInstance() == EffectManager.getInstance()
+                && StalactitePool.getInstance() == StalactitePool.getInstance(),
+            "Singleton pattern: core managers return single shared instances");
+
+        assertTrue(EntityFactory.createHomingOrb(0f, 5f, room.getArenaBounds()) != null
+                && EntityFactory.createBarrel(0f, 2f, true) != null
+                && EntityFactory.createCrystalStalactite(0f, 20f) != null
+                && EntityFactory.createShieldPillar(0f, 2f) != null
+                && EntityFactory.createLavaHazard(0f, 0f, 4f, 1f) != null
+                && EntityFactory.createSpikeHazard(0f, 0f, 4f, 0.5f, SpikeHazard.Orientation.UP) != null
+                && EntityFactory.createItem(0f, 2f, ItemType.SHIELD) != null,
+            "Factory pattern: EntityFactory instantiates enemies, interactables, hazards & items");
+
+        dragon.startAtStage(1);
+        BossStageStrategy s1 = dragon.getActiveStageStrategy();
+        dragon.startAtStage(2);
+        BossStageStrategy s2 = dragon.getActiveStageStrategy();
+        dragon.startAtStage(3);
+        BossStageStrategy s3 = dragon.getActiveStageStrategy();
+        assertTrue(s1 instanceof Stage1BurrowStrategy
+                && s2 instanceof Stage2CrystalBlitzStrategy
+                && s3 instanceof Stage3BulletHellStrategy,
+            "Strategy pattern: FakeDragon swaps BossStageStrategy implementations cleanly per stage");
+
+        PlayerInputHandler input = player.getInput();
+        assertTrue(input.getCommand(GameSettings.Action.MOVE_LEFT) != null
+                && input.getCommand(GameSettings.Action.MOVE_RIGHT) != null
+                && input.getCommand(GameSettings.Action.JUMP) != null
+                && input.getCommand(GameSettings.Action.DASH) != null
+                && input.getCommand(GameSettings.Action.SWING) != null
+                && input.getCommand(GameSettings.Action.GRAPPLE) != null
+                && input.getCommand(GameSettings.Action.DROP_BOMB) != null
+                && input.getCommand(GameSettings.Action.ULTIMATE) != null,
+            "Command pattern: PlayerInputHandler maps all 8 player actions to Command objects");
+        input.setMoveInputForTest(0, 0);
+        Command rightCmd = input.getCommand(GameSettings.Action.MOVE_RIGHT);
+        input.executeCommand(GameSettings.Action.MOVE_RIGHT);
+        assertEqual(1, input.getMoveX(), "MoveCommand.execute() sets right movement input");
+        rightCmd.undo();
+        assertEqual(0, input.getMoveX(), "MoveCommand.undo() restores movement input");
+        player.setVelocity(0f, 0f);
+        Command jumpCmd = input.getCommand(GameSettings.Action.JUMP);
+        input.executeCommand(GameSettings.Action.JUMP);
+        assertTrue(player.getVelocity().y > 0f && input.isJumpHeld(),
+            "JumpCommand.execute() launches jump and holds jump input");
+        jumpCmd.undo();
+        assertNear(0f, player.getVelocity().y, 0.001f, "JumpCommand.undo() restores vertical velocity");
+        assertTrue(!input.isJumpHeld() && !input.hasBufferedJump(),
+            "JumpCommand.undo() clears jump input");
+
+        GameHUD hud = new GameHUD();
+        int beforeHudNotifs = hud.getNotificationCount();
+        player.resetHealth();
+        player.activateShield();
+        player.setBombAmmo(4);
+        player.publishHudState(true, true, "R");
+        dragon.startAtStage(2);
+        dragon.publishBossHudState();
+        assertEqual(player.getHp(), hud.getObservedPlayerHp(), "Observer HUD receives Player HP event");
+        assertTrue(hud.isObservedShieldActive(), "Observer HUD receives Player Shield state");
+        assertEqual(4, hud.getObservedBombAmmo(), "Observer HUD receives Bomb Ammo count");
+        assertTrue(hud.isObservedBossAwake() && hud.getObservedBossHp() == dragon.getHp(),
+            "Observer HUD receives Boss HP & awake state");
+        assertEqual("Eocaecilia", hud.getObservedBossName(), "Observer HUD receives Boss name");
+        assertTrue(hud.getNotificationCount() >= beforeHudNotifs + 2,
+            "GameHUD increments notification counter on HUD_PLAYER_UPDATED & HUD_BOSS_UPDATED events");
+
+        hud.unsubscribe();
+        hud.dispose();
+        bus.unsubscribe(GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN, transitionListener);
+        bus.unsubscribe(GameEventBus.GameEvent.BOSS_MOUTH_GRAB, transitionListener);
+        bus.unsubscribe(GameEventBus.GameEvent.BOSS_WALL_BREACH, transitionListener);
+        bus.unsubscribe(GameEventBus.GameEvent.BOSS_FLOOR_BREACH, transitionListener);
+        bus.unsubscribe(GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING, transitionListener);
+        bus.unsubscribe(GameEventBus.GameEvent.BOSS_TRANSITION_COMPLETE, transitionListener);
+        bm.clearAll();
+        fx.clearAll();
+    }
+
+    private static void testCrashSafetyNoCrystalStunStage2BarrelsAndOffscreenTeleports() {
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+        GameEventBus bus = GameEventBus.getInstance();
+
+        // 1. Crash-safety when BOSS_TRANSITION_BEGIN mutates Stage 2 entity collections mid-frame
+        BoxRoom room = new BoxRoom(808L);
+        Rectangle s1Bounds = room.getArenaBounds();
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(0f, BoxRoom.PLAYER_SPAWN_Y);
+        BulletManager bm = new BulletManager();
+
+        final java.util.List<Rock> simBreakables = new java.util.ArrayList<>();
+        final java.util.List<com.Ruinfall.frontend.objects.Interactables.Stalactite> simStalactites = new java.util.ArrayList<>();
+        final java.util.List<PlayerBomb> simBombs = new java.util.ArrayList<>();
+        final int[] transitionClears = {0};
+
+        GameEventBus.GameEventListener clearListener = (ev, payload) -> {
+            if (ev == GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN) {
+                transitionClears[0]++;
+                simBreakables.clear();
+                simStalactites.clear();
+                simBombs.clear();
+                bm.clearAll();
+            }
+        };
+        bus.subscribe(GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN, clearListener);
+
+        // 1a. Trigger transition via Barrels.detonate while iterating simBreakables & bullets
+        FakeDragon dBarrel = EntityFactory.createFakeDragon(0f, 3.0f, "CrashBarrelDragon", 300, s1Bounds);
+        dBarrel.setArenaSolids(room.getBlocks());
+        dBarrel.setHp(199); // next hit <= 198 triggers Stage 1 -> Stage 2
+        Barrels trigBarrel = EntityFactory.createBarrel(0f, 1.5f, true);
+        simBreakables.add(trigBarrel);
+        simBreakables.add(EntityFactory.createRock(12f, 2f, ItemType.LIFE));
+        bm.spawnEnemyBullet(1f, 2f, 5f, 0f, 1);
+        trigBarrel.takeHit(3);
+        trigBarrel.detonate(dBarrel, bm);
+        assertEqual(1, transitionClears[0], "Barrels.detonate transitions & clears active lists without crashing");
+
+        // 1b. Trigger transition via CrystalStalactite.onEntityHit
+        FakeDragon dCrystal = EntityFactory.createFakeDragon(0f, 10f, "CrashCrystalDragon", 300, s1Bounds);
+        dCrystal.setHp(199);
+        CrystalStalactite trigCrystal = EntityFactory.createCrystalStalactite(0f, 12f);
+        simStalactites.add(trigCrystal);
+        trigCrystal.onEntityHit(dCrystal);
+        assertEqual(2, transitionClears[0], "CrystalStalactite.onEntityHit triggers transition safely without crashing");
+
+        // 1c. Trigger transition via PlayerBomb.detonate while iterating simBreakables & active bullets
+        FakeDragon dBomb = EntityFactory.createFakeDragon(0f, 5f, "CrashBombDragon", 300, s1Bounds);
+        dBomb.setHp(199);
+        PlayerBomb trigBomb = new PlayerBomb(0f, 5f, 0f, 0f);
+        simBombs.add(trigBomb);
+        simBreakables.add(EntityFactory.createBarrel(1f, 5f, true));
+        bm.spawnEnemyBullet(1f, 5f, 4f, 0f, 1);
+        trigBomb.detonate(dBomb, simBreakables, bm);
+        assertEqual(3, transitionClears[0], "PlayerBomb.detonate triggers transition & clears breakables without crashing");
+
+        // 1d. Trigger transition via player Bullet hit inside BulletManager list
+        FakeDragon dBullet = EntityFactory.createFakeDragon(0f, 10f, "CrashBulletDragon", 300, s1Bounds);
+        dBullet.setHp(199);
+        Bullet pBullet = bm.spawnPlayerBullet(dBullet.getHeadCenterX(), dBullet.getHeadCenterY(), 10f, 0f, 5);
+        dBullet.takeDamage(pBullet.getDamage(), FakeDragon.DamageSource.PROJECTILE,
+            pBullet.getX(), pBullet.getY(), pBullet.getVx(), pBullet.getVy());
+        pBullet.destroy();
+        assertEqual(4, transitionClears[0], "Player bullet boss-hit transition clears active bullets without crashing");
+        bus.unsubscribe(GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN, clearListener);
+
+        // 1e. Stage 2 -> Stage 3 shatterBarrierTilesNear index safety & Stage 3 negative-Y stalactite floor
+        room.beginPhysicalTransition(BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        int shatteredFloor = room.shatterBarrierTilesNear(BoxRoom.STAGE2_CENTER_X, BoxRoom.STAGE2_MIN_Y, 10.0f);
+        assertTrue(shatteredFloor > 0 && room.getBlocks().size() > 10,
+            "BoxRoom.shatterBarrierTilesNear cleanly removes floor barrier tiles without index corruption");
+        room.completePhysicalTransition();
+
+        RegeneratingStalactite s3Regen = EntityFactory.createRegeneratingStalactite(
+            BoxRoom.STAGE3_CENTER_X, BoxRoom.STAGE3_MIN_Y + BoxRoom.STAGE3_HEIGHT - 1.6f
+        );
+        s3Regen.setMinFloorY(BoxRoom.STAGE3_MIN_Y);
+        s3Regen.setSolids(room.getBlocks());
+        s3Regen.trigger();
+        float minReachedY = s3Regen.getY();
+        for (int i = 0; i < 180; i++) {
+            s3Regen.update(1f / 60f);
+            if (s3Regen.getState() == RegeneratingStalactite.State.FALLING) {
+                minReachedY = Math.min(minReachedY, s3Regen.getY());
+            }
+        }
+        assertTrue(minReachedY < -5.0f,
+            "Stage 3 stalactite with negative minFloorY falls deep into negative-Y sanctum cleanly");
+
+        // 2. No crystal stun on FakeDragon (head hit, segment hit, and direct applyStalactiteStun call)
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN);
+        FakeDragon noStunDragon = EntityFactory.createFakeDragon(0f, 12f, "UnstunnableDragon", 300, room.getArenaBounds());
+        noStunDragon.setArenaSolids(room.getBlocks());
+        CrystalStalactite crysHead = EntityFactory.createCrystalStalactite(0f, 14f);
+        int hpBeforeHead = noStunDragon.getHp();
+        crysHead.onEntityHit(noStunDragon);
+        assertTrue(noStunDragon.getHp() < hpBeforeHead && !noStunDragon.isStunned() && noStunDragon.getStunTimer() == 0f,
+            "CrystalStalactite head hit deals damage without stunning FakeDragon");
+
+        CrystalStalactite crysSeg = EntityFactory.createCrystalStalactite(-2f, 14f);
+        noStunDragon.updateBoss(0.20f, player, bm); // clear STALACTITE cooldown
+        int hpBeforeSeg = noStunDragon.getHp();
+        crysSeg.onEntityHit(noStunDragon.getSegments().get(0));
+        assertTrue(noStunDragon.getHp() < hpBeforeSeg && !noStunDragon.isStunned() && noStunDragon.getStunTimer() == 0f,
+            "CrystalStalactite segment hit deals damage without stunning FakeDragon");
+
+        noStunDragon.applyStalactiteStun(2.0f);
+        assertTrue(!noStunDragon.isStunned() && noStunDragon.getStunTimer() == 0f,
+            "Direct applyStalactiteStun leaves FakeDragon unstunned");
+        float hxBefore = noStunDragon.getHeadCenterX();
+        noStunDragon.updateBoss(1f / 60f, player, bm);
+        assertTrue(Math.abs(noStunDragon.getHeadCenterX() - hxBefore) > 0.01f,
+            "FakeDragon continues moving smoothly immediately after crystal impact");
+
+        // 3. Improved Stage 2 barrel placement & faster 3-5s respawn
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER);
+        List<Barrels> s2Barrels = room.createBarrels();
+        assertTrue(s2Barrels.size() >= 6, "Stage 2 Crystal Chamber places >= 6 explosive barrels across combat lanes");
+        boolean hasLowMid = false;
+        boolean hasHighMid = false;
+        boolean hasUpper = false;
+        Rectangle spawnCheck = new Rectangle(room.getPlayerSpawnX() - 0.5f, room.getPlayerSpawnY(), 1.0f, 1.5f);
+        for (int i = 0; i < s2Barrels.size(); i++) {
+            Barrels b = s2Barrels.get(i);
+            assertTrue(!b.getCoreHitbox().overlaps(spawnCheck), "Stage 2 barrel does not overlap player spawn");
+            assertNear(Barrels.STAGE2_MIN_RESPAWN_DELAY, b.getMinRespawnDelay(), 0.001f,
+                "Stage 2 barrel minimum respawn delay is 3.0s");
+            assertNear(Barrels.STAGE2_MAX_RESPAWN_DELAY, b.getMaxRespawnDelay(), 0.001f,
+                "Stage 2 barrel maximum respawn delay is 5.0s");
+            if (b.getY() >= BoxRoom.STAGE2_MIN_Y + 8.5f && b.getY() < BoxRoom.STAGE2_MIN_Y + 15.0f) hasLowMid = true;
+            if (b.getY() >= BoxRoom.STAGE2_MIN_Y + 16.5f && b.getY() < BoxRoom.STAGE2_MIN_Y + 23.0f) hasHighMid = true;
+            if (b.getY() >= BoxRoom.STAGE2_MIN_Y + 24.5f) hasUpper = true;
+        }
+        assertTrue(hasLowMid && hasHighMid && hasUpper,
+            "Stage 2 barrels span lower-mid, mid-upper, and upper flight lanes");
+        Barrels sampleS2Barrel = s2Barrels.get(0);
+        sampleS2Barrel.takeHit(3);
+        assertTrue(sampleS2Barrel.getRespawnTimer() >= Barrels.STAGE2_MIN_RESPAWN_DELAY
+                && sampleS2Barrel.getRespawnTimer() <= Barrels.STAGE2_MAX_RESPAWN_DELAY,
+            "Destroyed Stage 2 barrel starts faster 3s-5s respawn countdown");
+
+        // 4. Out-of-player-view teleport invariant (Stage 2 & Stage 3)
+        Rectangle s2Bounds = room.getArenaBounds();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(BoxRoom.STAGE2_CENTER_X, 2.05f);
+        FakeDragon viewDragon = EntityFactory.createFakeDragon(
+            BoxRoom.STAGE2_CENTER_X, BoxRoom.STAGE2_MIN_Y + 12f, "ViewGatedDragon", 300, s2Bounds
+        );
+        viewDragon.setArenaSolids(room.getBlocks());
+        viewDragon.setShieldPillarSupplier(room::createShieldPillars);
+        viewDragon.startAtStage(2);
+
+        int prevTpCount = viewDragon.getStage2TeleportCount();
+        boolean allDepartedOutOfView = true;
+        boolean allArrivedOutOfView = true;
+        for (int i = 0; i < 660; i++) {
+            if (i % 120 == 0) {
+                float tx = BoxRoom.STAGE2_CENTER_X + ((i / 120) % 2 == 0 ? 8.0f : -8.0f);
+                player.getMotor().teleport(tx, 9.5f);
+            }
+            float pvx = player.getMotor().getPosition().x;
+            float pvy = player.getMotor().getPosition().y + 1.0f;
+            viewDragon.setPlayerViewBounds(pvx - 15.0f, pvy - 7.25f, 30.0f, 17.5f);
+            viewDragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+
+            int nowTp = viewDragon.getStage2TeleportCount();
+            if (nowTp > prevTpCount) {
+                prevTpCount = nowTp;
+                if (!viewDragon.wasLastTeleportDepartedOutOfView()) allDepartedOutOfView = false;
+                if (!viewDragon.wasLastTeleportArrivedOutOfView()) allArrivedOutOfView = false;
+            }
+        }
+        assertTrue(prevTpCount >= 3, "Stage 2 completes >= 3 off-screen teleports across darts & blitzes (count=" + prevTpCount + ")");
+        assertTrue(allDepartedOutOfView, "Every Stage 2 teleport departs strictly after leaving player's camera view");
+        assertTrue(allArrivedOutOfView, "Every Stage 2 teleport arrives completely outside player's camera view");
+
+        // Stage 3 vertical column also refuses to blink while inside camera view
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        Rectangle s3Bounds = room.getArenaBounds();
+        viewDragon.setMapBounds(s3Bounds);
+        viewDragon.setArenaSolids(room.getBlocks());
+        viewDragon.startAtStage(3);
+        DragonCoreColumnMovement colMove = viewDragon.getStage3Movement();
+        player.getMotor().teleport(BoxRoom.STAGE3_CENTER_X - 6.0f, BoxRoom.STAGE3_MIN_Y + 2.0f);
+        viewDragon.setPlayerViewBounds(BoxRoom.STAGE3_CENTER_X - 15.0f, BoxRoom.STAGE3_MIN_Y, 30.0f, 17.5f);
+        for (int i = 0; i < 360; i++) {
+            viewDragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+        }
+        assertEqual(0, colMove.getBlinkCount(), "Stage 3 column never blinks while visible inside player's camera view");
+
+        player.getMotor().teleport(BoxRoom.STAGE3_MIN_X + 6.0f, BoxRoom.STAGE3_MIN_Y + 2.0f);
+        viewDragon.setPlayerViewBounds(BoxRoom.STAGE3_MIN_X, BoxRoom.STAGE3_MIN_Y, 30.0f, 17.5f);
+        for (int i = 0; i < 420 && colMove.getBlinkCount() < 1; i++) {
+            viewDragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+        }
+        assertTrue(colMove.getBlinkCount() >= 1,
+            "Stage 3 column blinks once player moves camera view completely away");
+
+        bm.clearAll();
+        fx.clearAll();
+    }
+
+    private static void testBossArenaLayoutRedesignNoTallWallsAndStage3OffscreenVerticalEntry() {
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+
+        // 1. Verify ZERO tall obstructive interior SolidBlock walls across all 3 chambers (and transitions)
+        BoxRoom room = new BoxRoom(1337L);
+        for (BoxRoom.ArenaLayout layout : BoxRoom.ArenaLayout.values()) {
+            room.loadLayout(layout);
+            assertNoTallInteriorWalls(room, layout.name());
+        }
+
+        // Also check physical transition configurations keep interior obstacle-free
+        BoxRoom.ArenaLayout[] transTargets = {
+            BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER,
+            BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM
+        };
+        for (BoxRoom.ArenaLayout target : transTargets) {
+            room.beginPhysicalTransition(target);
+            assertTrue(room.getClimbPillars().isEmpty(),
+                "Transition to " + target + " has zero tall interior climb pillars");
+        }
+
+        // 2. Verify Distinct Attack-Complementary Layout Specs Per Stage
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN);
+        assertEqual(4, room.getPlatforms().size(),
+            "Stage 1 places 4 staggered mid-height platforms leaving upper dome open for burrow arcs");
+        for (OneWayPlatform p : room.getPlatforms()) {
+            assertTrue(p.getBounds().y < 11.0f, "Stage 1 keeps upper cavern dome unobstructed above y=11");
+        }
+        assertEqual(2, room.getSpikePitRects().size(), "Stage 1 places 2 shallow spike pits");
+        assertEqual(4, room.createCrystalStalactites().size(), "Stage 1 places 4 crystal stalactites above platform lanes");
+        assertEqual(3, room.createBarrels().size(), "Stage 1 places 3 barrels cleanly on terraces/platforms");
+
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER);
+        assertEqual(9, room.getPlatforms().size(),
+            "Stage 2 places 9 isolated floating shelves across 3 flight rows");
+        assertEqual(7, room.createBarrels().size(),
+            "Stage 2 places 7 explosive barrels along central & elevated blitz lanes");
+        List<GrapplePoint> s2Grapples = room.createGrappleNetwork();
+        assertEqual(4, s2Grapples.size(), "Stage 2 provides 4 high-leverage aerial grapple points");
+        for (GrapplePoint gp : s2Grapples) {
+            assertTrue(gp.isHighVisibility(), "Stage 2 aerial grapple points are high visibility");
+        }
+
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        assertEqual(3, room.getFloorPlateaus().size(), "Stage 3 builds 3 symmetrical stone bridge islands");
+        assertEqual(8, room.getPlatforms().size(), "Stage 3 places 8 symmetrical low/mid/upper platforms");
+        assertEqual(2, room.createLavaHazards().size(), "Stage 3 builds 2 recessed insta-kill LavaHazard chasms");
+        List<ShieldPillar> s3Pillars = room.createShieldPillars();
+        assertEqual(4, s3Pillars.size(), "Stage 3 places 4 ShieldPillars on outer/upper ledges");
+        for (ShieldPillar pillar : s3Pillars) {
+            assertTrue(!pillar.getCoreHitbox().overlaps(new Rectangle(room.getPlayerSpawnX() - 1f, room.getPlayerSpawnY(), 2f, 2f)),
+                "Stage 3 ShieldPillars sit clear of player spawn with open weaving lanes");
+        }
+        List<GrapplePoint> s3Grapples = room.createGrappleNetwork();
+        assertEqual(4, s3Grapples.size(), "Stage 3 provides 4 high-vis grapple beacons spanning lava & upper tiers");
+        for (GrapplePoint gp : s3Grapples) {
+            assertTrue(gp.isHighVisibility(), "Stage 3 grapple beacons are high visibility");
+        }
+
+        // 3. Stage 3 Off-Screen Exit Before Turning Vertical (full simulation with PlayerController + CameraFollow)
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER);
+        Rectangle s2Bounds = room.getArenaBounds();
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(room.getPlayerSpawnX(), room.getPlayerSpawnY());
+        BulletManager bm = new BulletManager();
+
+        FakeDragon dragon = EntityFactory.createFakeDragon(
+            BoxRoom.STAGE2_CENTER_X, BoxRoom.STAGE2_MIN_Y + 12f, "OffscreenEntryDragon", 300, s2Bounds
+        );
+        dragon.setArenaSolids(room.getBlocks());
+        dragon.setShieldPillarSupplier(room::createShieldPillars);
+        dragon.startAtStage(2);
+        for (int i = 0; i < 15; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+
+        Vector2 scratchRel = new Vector2();
+        GameEventBus bus = GameEventBus.getInstance();
+        GameEventBus.GameEventListener entryListener = (ev, payload) -> {
+            if (ev == GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN && payload instanceof BoxRoom.ArenaLayout targetLayout) {
+                room.beginPhysicalTransition(targetLayout);
+                Rectangle src = room.getTransitionSourceArenaBounds();
+                Rectangle dest = room.getTransitionDestArenaBounds();
+                BoxRoom.getChamberReleasePoint(targetLayout, scratchRel);
+                dragon.configureChamberTransition(dest, src.x + src.width * 0.5f, src.y, scratchRel.x, scratchRel.y);
+                player.getMotor().setSolids(room.getBlocks());
+                dragon.setArenaSolids(room.getBlocks());
+            } else if (ev == GameEventBus.GameEvent.BOSS_TRANSITION_COMPLETE) {
+                room.completePhysicalTransition();
+                player.getMotor().setSolids(room.getBlocks());
+                dragon.setMapBounds(room.getArenaBounds());
+                dragon.setArenaSolids(room.getBlocks());
+            }
+        };
+        bus.subscribe(GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN, entryListener);
+        bus.subscribe(GameEventBus.GameEvent.BOSS_TRANSITION_COMPLETE, entryListener);
+
+        dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, dragon.getHeadCenterX(), dragon.getHeadCenterY(), 1f, 0f);
+        assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(),
+            "Drops to Stage 3 HP threshold");
+
+        for (int i = 0; i < 140 && dragon.isInBossTransition(); i++) {
+            float pvx = player.getMotor().getPosition().x;
+            float pvy = player.getMotor().getPosition().y + 1.0f;
+            dragon.setPlayerViewBounds(pvx - 15.0f, pvy - 7.25f, 30.0f, 17.5f);
+            dragon.updateBoss(1f / 60f, player, bm);
+            // Verify zero premature vertical align while still inside GRAB/TRAVERSE/RELEASE
+            assertEqual(0, dragon.getStage3VerticalAlignCount(),
+                "Never snaps to vertical column during carry/release transition");
+            assertTrue(dragon.isUsingSegmentedHitboxes(),
+                "Remains segmented during carry & release");
+        }
+
+        // Now in EXITING_VIEW_BEFORE_VERTICAL: verify serpentine exit while visible, and alignment ONLY once out of view
+        assertTrue(dragon.isStage3ExitingView(),
+            "Enters EXITING_VIEW_BEFORE_VERTICAL after RELEASE_AND_SEAL ends");
+        assertEqual(DragonCoreColumnMovement.BlinkPhase.EXITING_VIEW_BEFORE_VERTICAL,
+            dragon.getStage3Movement().getBlinkPhase(),
+            "DragonCoreColumnMovement reports EXITING_VIEW_BEFORE_VERTICAL phase");
+
+        int exitFrames = 0;
+        boolean alignedWhileVisible = false;
+        for (int i = 0; i < 120; i++) {
+            float pvx = player.getMotor().getPosition().x;
+            float pvy = player.getMotor().getPosition().y + 1.0f;
+            dragon.setPlayerViewBounds(pvx - 15.0f, pvy - 7.25f, 30.0f, 17.5f);
+            boolean outBeforeStep = dragon.isCompletelyOutOfPlayerView(DragonCoreColumnMovement.OUT_OF_VIEW_PAD);
+            dragon.updateBoss(1f / 60f, player, bm);
+            exitFrames++;
+            if (dragon.getStage3VerticalAlignCount() > 0 && !outBeforeStep) {
+                alignedWhileVisible = true;
+            }
+            if (!dragon.isStage3ExitingView()) {
+                break;
+            }
+        }
+        assertTrue(exitFrames >= 2, "Spent multiple frames steering serpens out of camera view before turning vertical");
+        assertTrue(!alignedWhileVisible, "NEVER aligned vertically while any part of dragon remained inside player view");
+        assertTrue(dragon.wasLastVerticalAlignOutOfView() && dragon.getStage3VerticalAlignCount() == 1,
+            "Aligned vertically strictly once isCompletelyOutOfPlayerView(0.5f) evaluated true");
+        assertEqual(DragonCoreColumnMovement.BlinkPhase.EMERGING_VERTICAL,
+            dragon.getStage3Movement().getBlinkPhase(),
+            "Transitions directly into smooth EMERGING_VERTICAL rise once off-screen");
+        assertEqual(4, dragon.getShieldPillars().size(), "Shield pillars activate upon vertical emergence");
+        assertTrue(dragon.isShieldActive(), "Stage 3 barrier activates cleanly as dragon emerges");
+
+        Rectangle emergingBounds = dragon.computeVisibleBodyBounds();
+        assertTrue(emergingBounds != null && emergingBounds.height >= 12.0f && emergingBounds.overlaps(room.getArenaBounds()),
+            "Emerging Stage 3 vertical bounds are non-squished and overlap Sanctum (prevents squished shield)");
+
+        for (int i = 0; i < 45 && dragon.getStage3Movement().isEmergingVertical(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+        }
+        assertEqual(DragonCoreColumnMovement.BlinkPhase.IDLE,
+            dragon.getStage3Movement().getBlinkPhase(),
+            "Smooth vertical emergence finishes into IDLE Stage 3 combat");
+        assertTrue(!bm.getActiveBullets().isEmpty(), "Stage 3 fires bullet-hell patterns cleanly after emergence");
+
+        // 4. Verify startAtStage(3) checkpoint start still works cleanly outside initial spawn view
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        FakeDragon checkpointDragon = EntityFactory.createFakeDragon(
+            room.getPlayerSpawnX(), room.getPlayerSpawnY(), "CheckpointStage3", 300, room.getArenaBounds()
+        );
+        checkpointDragon.setArenaSolids(room.getBlocks());
+        checkpointDragon.setShieldPillarSupplier(room::createShieldPillars);
+        checkpointDragon.startAtStage(3);
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(room.getPlayerSpawnX(), room.getPlayerSpawnY());
+        checkpointDragon.setPlayerViewBounds(room.getPlayerSpawnX() - 15.0f, room.getPlayerSpawnY() - 7.25f, 30.0f, 17.5f);
+        assertTrue(checkpointDragon.isCompletelyOutOfPlayerView(0.5f),
+            "Direct Stage 3 checkpoint respawn places vertical column clear of initial player spawn view");
+        assertTrue(checkpointDragon.isShieldActive() && checkpointDragon.computeVisibleBodyBounds().height >= 12.0f,
+            "Direct Stage 3 checkpoint starts shielded with valid non-squished bounds");
+
+        bus.unsubscribe(GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN, entryListener);
+        bus.unsubscribe(GameEventBus.GameEvent.BOSS_TRANSITION_COMPLETE, entryListener);
+        bm.clearAll();
+        fx.clearAll();
+    }
+
+    private static void assertNoTallInteriorWalls(BoxRoom room, String label) {
+        assertTrue(room.getClimbPillars().isEmpty(),
+            label + " has empty climbPillars list (zero tall interior walls)");
+        Rectangle bounds = room.getArenaBounds();
+        for (SolidBlock blk : room.getBlocks()) {
+            if (blk instanceof OneWayPlatform || blk.isBreakable()) continue;
+            Rectangle rb = blk.getBounds();
+            boolean insidePlayable = rb.x + rb.width > bounds.x + 0.05f
+                && rb.x < bounds.x + bounds.width - 0.05f
+                && rb.y + rb.height > bounds.y + 0.05f
+                && rb.y < bounds.y + bounds.height - 0.05f;
+            if (insidePlayable) {
+                assertTrue(rb.height <= BoxRoom.MAX_INTERIOR_BLOCK_HEIGHT,
+                    label + " keeps all interior solid blocks low-profile (h=" + rb.height + ")");
+            }
+        }
     }
 
     private static void assertTrue(boolean cond, String msg) {

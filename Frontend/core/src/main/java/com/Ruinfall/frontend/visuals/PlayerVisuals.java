@@ -23,11 +23,33 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
     private static final Color ONE_DASH_COLOR = new Color(0.92f, 0.23f, 0.23f, 1.0f);
     private static final Color ZERO_DASH_COLOR = new Color(0.18f, 0.68f, 1.00f, 1.0f);
     private static final Color TWO_DASH_COLOR = new Color(1.00f, 0.46f, 0.72f, 1.0f);
+    private static final Color TRAIL_DASH_INVULN = new Color(0.70f, 0.96f, 1.0f, 0.72f);
+    private static final Color TRAIL_TWO_DASH = new Color(1.0f, 0.46f, 0.72f, 0.55f);
+    private static final Color TRAIL_ONE_DASH = new Color(0.18f, 0.72f, 1.0f, 0.55f);
+    private static final Color RUN_DUST_COLOR = new Color(0.68f, 0.86f, 0.76f, 0.65f);
+    private static final Color WALL_LOW_STAM_COLOR = new Color(1.0f, 0.55f, 0.45f, 0.78f);
+    private static final Color WALL_DUST_COLOR = new Color(0.55f, 0.82f, 0.66f, 0.65f);
+    private static final Color SPARK_TWO_DASH = new Color(1.0f, 0.52f, 0.80f, 0.95f);
+    private static final Color SPARK_ONE_DASH = new Color(0.32f, 0.94f, 1.0f, 0.95f);
+    private static final Color SPARK_WHITE_END = new Color(1.0f, 1.0f, 1.0f, 0.0f);
+    private static final Color TINT_ZERO_DASH = new Color(0.62f, 0.88f, 1.0f, 1.0f);
+    private static final Color TINT_TWO_DASH = new Color(1.0f, 0.78f, 0.90f, 1.0f);
+    private static final Color TINT_SLIME = new Color(0.30f, 0.90f, 0.28f, 1.0f);
+    private static final Color TINT_LOW_STAM = new Color(1.0f, 0.45f, 0.45f, 1.0f);
+    private static final Color JUMP_SPARK_BOOST = new Color(0.45f, 0.96f, 1.0f, 0.9f);
+    private static final Color JUMP_DUST_COLOR = new Color(0.78f, 0.92f, 0.84f, 0.72f);
+    private static final Color DASH_BURST_TWO = new Color(1.0f, 0.52f, 0.80f, 1.0f);
+    private static final Color DASH_BURST_ONE = new Color(0.32f, 0.95f, 1.0f, 1.0f);
+    private static final Color LAND_DUST_COLOR = new Color(0.75f, 0.90f, 0.80f, 0.75f);
+    private static final Color RESPAWN_SPARK_COL = new Color(0.45f, 0.98f, 0.90f, 0.95f);
 
     private final PlayerController player;
     private final GhostTrailEmitter ghostTrail = new GhostTrailEmitter();
     private final Vector2 currentScale = new Vector2(1.0f, 1.0f);
     private final float scaleReturnSpeed = 12.0f;
+    private final Rectangle scratchRenderBounds = new Rectangle();
+    private final Color scratchTint = new Color();
+    private final Color prevBatchColor = new Color();
 
     private ParticleSystem particles;
     private float runDustTimer = 0f;
@@ -67,10 +89,10 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         boolean emitTrail = inDash || Math.abs(player.getVelocity().x) > 24.0f;
 
         Color trailColor = dashInvuln
-            ? new Color(0.70f, 0.96f, 1.0f, 0.72f)
+            ? TRAIL_DASH_INVULN
             : (player.getDashes().getMaxDashes() >= 2 && player.getDashes().getCurrentDashes() >= 1
-                ? new Color(1.0f, 0.46f, 0.72f, 0.55f)
-                : new Color(0.18f, 0.72f, 1.0f, 0.55f));
+                ? TRAIL_TWO_DASH
+                : TRAIL_ONE_DASH);
 
         Rectangle bounds = computeCurrentRenderBounds();
         ghostTrail.update(emitTrail, bounds, trailColor, dashInvuln, dt);
@@ -111,7 +133,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                     pos.x - dir * 0.25f, pos.y + 0.06f,
                     -dir * MathUtils.random(1.0f, 2.6f), MathUtils.random(0.6f, 1.6f),
                     MathUtils.random(0.12f, 0.20f), MathUtils.random(0.22f, 0.36f),
-                    new Color(0.68f, 0.86f, 0.76f, 0.65f)
+                    RUN_DUST_COLOR
                 );
             }
         } else {
@@ -129,9 +151,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                 int wallDir = inClimb ? player.getFacingDirection() : player.getInput().getMoveX();
                 float wx = pos.x + wallDir * (bounds.width * 0.48f);
                 float wy = pos.y + bounds.height * MathUtils.random(0.25f, 0.75f);
-                Color col = player.getStamina().isLowStamina()
-                    ? new Color(1.0f, 0.55f, 0.45f, 0.78f)
-                    : new Color(0.55f, 0.82f, 0.66f, 0.65f);
+                Color col = player.getStamina().isLowStamina() ? WALL_LOW_STAM_COLOR : WALL_DUST_COLOR;
                 particles.emitDust(
                     wx, wy,
                     -wallDir * MathUtils.random(0.8f, 2.0f), MathUtils.random(0.4f, 1.4f),
@@ -149,10 +169,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             if (dashTrailTimer <= 0f) {
                 dashTrailTimer = 0.018f;
                 boolean twoDash = player.getDashes().getMaxDashes() >= 2;
-                Color startCol = twoDash
-                    ? new Color(1.0f, 0.52f, 0.80f, 0.95f)
-                    : new Color(0.32f, 0.94f, 1.0f, 0.95f);
-                Color endCol = new Color(1.0f, 1.0f, 1.0f, 0.0f);
+                Color startCol = twoDash ? SPARK_TWO_DASH : SPARK_ONE_DASH;
                 for (int i = 0; i < 2; i++) {
                     particles.emitSpark(
                         pos.x + MathUtils.random(-0.28f, 0.28f),
@@ -161,7 +178,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                         -vel.y * 0.12f + MathUtils.random(-1.5f, 1.5f),
                         MathUtils.random(0.10f, 0.17f),
                         MathUtils.random(0.18f, 0.30f),
-                        startCol, endCol, false
+                        startCol, SPARK_WHITE_END, false
                     );
                 }
             }
@@ -189,7 +206,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         ghostTrail.render(batch, blockTexture);
 
         Rectangle bounds = computeCurrentRenderBounds();
-        Color prev = batch.getColor();
+        prevBatchColor.set(batch.getColor());
         float alpha = 1.0f;
         if (player.getInvulnerabilityTimer() > 0.0f) {
             boolean blink = ((int) (flashTimer * 24.0f)) % 2 == 0;
@@ -270,7 +287,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             batch.draw(blockTexture, pipX, indicatorY, pipW, pipH);
         }
 
-        batch.setColor(prev);
+        batch.setColor(prevBatchColor);
     }
 
     private void renderShieldBubble(SpriteBatch batch, Texture tex, Rectangle bounds) {
@@ -306,43 +323,44 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         float x = pos.x - width * 0.5f;
         float y = pos.y;
 
-        return new Rectangle(x, y, width, height);
+        return scratchRenderBounds.set(x, y, width, height);
     }
 
     private Color resolveSpriteTint() {
-        Color base = Color.WHITE;
         int dashes = player.getDashes().getCurrentDashes();
         if (dashes == 0) {
-            base = new Color(0.62f, 0.88f, 1.0f, 1.0f);
+            scratchTint.set(TINT_ZERO_DASH);
         } else if (dashes >= 2) {
-            base = new Color(1.0f, 0.78f, 0.90f, 1.0f);
+            scratchTint.set(TINT_TWO_DASH);
+        } else {
+            scratchTint.set(Color.WHITE);
         }
 
         if (!player.isCanDash()) {
-            base = new Color(base).lerp(new Color(0.30f, 0.90f, 0.28f, 1.0f), 0.55f);
+            scratchTint.lerp(TINT_SLIME, 0.55f);
         }
 
         if (player.getStamina().isLowStamina()) {
             boolean flashOn = ((int) (flashTimer * 14.0f)) % 2 == 0;
-            if (flashOn) return new Color(1.0f, 0.45f, 0.45f, 1.0f);
+            if (flashOn) return TINT_LOW_STAM;
         }
-        return base;
+        return scratchTint;
     }
 
     private Color resolveBlockColor() {
         int dashes = player.getDashes().getCurrentDashes();
-        Color base = dashes >= 2 ? TWO_DASH_COLOR : (dashes == 1 ? ONE_DASH_COLOR : ZERO_DASH_COLOR);
+        scratchTint.set(dashes >= 2 ? TWO_DASH_COLOR : (dashes == 1 ? ONE_DASH_COLOR : ZERO_DASH_COLOR));
 
         if (!player.isCanDash()) {
-            base = new Color(base).lerp(new Color(0.30f, 0.90f, 0.28f, 1.0f), 0.55f);
+            scratchTint.lerp(TINT_SLIME, 0.55f);
         }
 
         if (player.getStamina().isLowStamina()) {
             boolean flashOn = ((int) (flashTimer * 14.0f)) % 2 == 0;
-            return flashOn ? new Color(1.0f, 0.45f, 0.45f, 1.0f) : base;
+            return flashOn ? TINT_LOW_STAM : scratchTint;
         }
 
-        return base;
+        return scratchTint;
     }
 
     @Override
@@ -367,8 +385,8 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                     pos.x + MathUtils.random(-0.25f, 0.25f), pos.y + 0.08f,
                     vx * 1.4f, vy * 1.2f,
                     MathUtils.random(0.11f, 0.18f), MathUtils.random(0.22f, 0.36f),
-                    new Color(0.45f, 0.96f, 1.0f, 0.9f),
-                    new Color(1.0f, 1.0f, 1.0f, 0.0f),
+                    JUMP_SPARK_BOOST,
+                    SPARK_WHITE_END,
                     false
                 );
             } else {
@@ -376,7 +394,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                     pos.x + MathUtils.random(-0.25f, 0.25f), pos.y + 0.05f,
                     vx, vy,
                     MathUtils.random(0.14f, 0.24f), MathUtils.random(0.22f, 0.36f),
-                    new Color(0.78f, 0.92f, 0.84f, 0.72f)
+                    JUMP_DUST_COLOR
                 );
             }
         }
@@ -397,8 +415,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         float cy = pos.y + player.getStats().normalColliderSize.y * 0.5f;
         float baseAngle = MathUtils.atan2(-dir.y, -dir.x);
         boolean twoDash = player.getDashes().getMaxDashes() >= 2;
-        Color startCol = twoDash ? new Color(1.0f, 0.52f, 0.80f, 1.0f) : new Color(0.32f, 0.95f, 1.0f, 1.0f);
-        Color endCol = new Color(1.0f, 1.0f, 1.0f, 0.0f);
+        Color startCol = twoDash ? DASH_BURST_TWO : DASH_BURST_ONE;
 
         for (int i = 0; i < 16; i++) {
             float angle = baseAngle + MathUtils.random(-0.85f, 0.85f);
@@ -408,7 +425,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                 MathUtils.cos(angle) * spd, MathUtils.sin(angle) * spd,
                 MathUtils.random(0.11f, 0.20f),
                 MathUtils.random(0.20f, 0.38f),
-                startCol, endCol,
+                startCol, SPARK_WHITE_END,
                 i % 2 == 0
             );
         }
@@ -433,7 +450,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                 vx, vy,
                 MathUtils.random(0.14f, MathUtils.lerp(0.22f, 0.32f, t)),
                 MathUtils.random(0.20f, 0.38f),
-                new Color(0.75f, 0.90f, 0.80f, 0.75f)
+                LAND_DUST_COLOR
             );
         }
     }
@@ -454,8 +471,8 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                 MathUtils.cos(angle) * spd, MathUtils.sin(angle) * spd,
                 MathUtils.random(0.14f, 0.24f),
                 MathUtils.random(0.28f, 0.45f),
-                new Color(0.45f, 0.98f, 0.90f, 0.95f),
-                new Color(1.0f, 1.0f, 1.0f, 0.0f),
+                RESPAWN_SPARK_COL,
+                SPARK_WHITE_END,
                 false
             );
         }

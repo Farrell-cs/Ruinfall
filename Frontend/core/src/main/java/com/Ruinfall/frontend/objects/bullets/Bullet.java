@@ -202,7 +202,8 @@ public class Bullet extends GameObject {
         float scaledH = height * scale;
         float offsetX = (width - scaledW) * 0.5f;
         float offsetY = (height - scaledH) * 0.5f;
-        return new com.badlogic.gdx.math.Rectangle(x + offsetX, y + offsetY, scaledW, scaledH);
+        cachedCoreHitbox.set(x + offsetX, y + offsetY, scaledW, scaledH);
+        return cachedCoreHitbox;
     }
 
     public float getAngle() {

@@ -10,7 +10,7 @@ import com.badlogic.gdx.math.MathUtils;
 /**
  * Pooled, zero-allocation-per-frame procedural LibGDX particle engine.
  * Renders crisp squares, 45-degree diamonds, and velocity-aligned streaks
- * using {@link ProceduralTextures#getWhitePixel()} (zero external image assets).
+ * using {@link com.Ruinfall.frontend.systems.AssetManager#getWhitePixel()} (zero external image assets).
  */
 public class ParticleSystem {
 
@@ -34,29 +34,56 @@ public class ParticleSystem {
         float wobbleAmp, wobbleFreq, wobblePhase;
         boolean additive;
         Shape shape = Shape.SQUARE;
+
+        void reset() {
+            x = y = vx = vy = ax = ay = drag = life = maxLife = 0f;
+            startSize = endSize = 0f;
+            streakLengthMult = 1.0f;
+            rotation = rotSpeed = 0f;
+            startR = startG = startB = startA = 0f;
+            endR = endG = endB = endA = 0f;
+            wobbleAmp = wobbleFreq = wobblePhase = 0f;
+            additive = false;
+            shape = Shape.SQUARE;
+        }
     }
 
     public static final int MAX_PARTICLES = 1024;
+    private static final int MAX_RINGS = 64;
+
     private final Particle[] pool = new Particle[MAX_PARTICLES];
     private int activeCount = 0;
     private int overwriteCursor = 0;
-    private int activeRingCount = 0;
 
     private static final class SimpleRing {
+        boolean inUse;
         float life;
     }
-    private final java.util.List<SimpleRing> simpleRings = new java.util.ArrayList<>();
+
+    private final SimpleRing[] ringPool = new SimpleRing[MAX_RINGS];
+    private int activeRingCount = 0;
+    private final Color scratchEndColor = new Color();
+    private final Color prevBatchColor = new Color();
 
     public ParticleSystem() {
         for (int i = 0; i < MAX_PARTICLES; i++) {
             pool[i] = new Particle();
         }
+        for (int i = 0; i < MAX_RINGS; i++) {
+            ringPool[i] = new SimpleRing();
+        }
     }
 
     public void clear() {
+        for (int i = 0; i < activeCount; i++) {
+            pool[i].reset();
+        }
         activeCount = 0;
         overwriteCursor = 0;
-        simpleRings.clear();
+        for (int i = 0; i < MAX_RINGS; i++) {
+            ringPool[i].inUse = false;
+            ringPool[i].life = 0f;
+        }
         activeRingCount = 0;
     }
 
@@ -80,7 +107,7 @@ public class ParticleSystem {
                           float drag, float gravity, float minLife, float maxLife,
                           float minSize, float maxSize, Color color) {
         Color c = (color != null) ? color : Color.WHITE;
-        Color endC = new Color(c.r, c.g, c.b, 0f);
+        scratchEndColor.set(c.r, c.g, c.b, 0f);
         for (int i = 0; i < count; i++) {
             float angle = MathUtils.random(0f, MathUtils.PI2);
             float spd = MathUtils.random(minSpeed, maxSpeed);
@@ -90,7 +117,7 @@ public class ParticleSystem {
                 MathUtils.cos(angle) * spd, MathUtils.sin(angle) * spd,
                 0f, -gravity, drag, life,
                 size, size * 0.2f,
-                c, endC, false, Shape.SQUARE);
+                c, scratchEndColor, false, Shape.SQUARE);
         }
     }
 
@@ -98,7 +125,7 @@ public class ParticleSystem {
                                 float minSpeed, float maxSpeed, float drag, float gravity,
                                 float minLife, float maxLife, Color color) {
         Color c = (color != null) ? color : Color.WHITE;
-        Color endC = new Color(c.r, c.g, c.b, 0f);
+        scratchEndColor.set(c.r, c.g, c.b, 0f);
         for (int i = 0; i < count; i++) {
             float angleRad = (centerAngleDeg + MathUtils.random(-spreadDeg * 0.5f, spreadDeg * 0.5f)) * MathUtils.degreesToRadians;
             float spd = MathUtils.random(minSpeed, maxSpeed);
@@ -107,18 +134,23 @@ public class ParticleSystem {
                 MathUtils.cos(angleRad) * spd, MathUtils.sin(angleRad) * spd,
                 0f, -gravity, drag, life,
                 0.14f, 0.03f,
-                c, endC, false, Shape.STREAK);
+                c, scratchEndColor, false, Shape.STREAK);
         }
     }
 
     public void emitRing(float x, float y, float startRadius, float maxRadius, float life, float thickness, Color color) {
-        SimpleRing r = new SimpleRing();
-        r.life = Math.max(0.05f, life);
-        simpleRings.add(r);
-        activeRingCount = simpleRings.size();
+        float clampedLife = Math.max(0.05f, life);
+        for (int i = 0; i < MAX_RINGS; i++) {
+            if (!ringPool[i].inUse) {
+                ringPool[i].inUse = true;
+                ringPool[i].life = clampedLife;
+                activeRingCount++;
+                break;
+            }
+        }
         int sparks = 14;
         Color c = (color != null) ? color : Color.WHITE;
-        Color endC = new Color(c.r, c.g, c.b, 0f);
+        scratchEndColor.set(c.r, c.g, c.b, 0f);
         float speed = (maxRadius - startRadius) / Math.max(0.08f, life);
         for (int i = 0; i < sparks; i++) {
             float a = (i / (float) sparks) * MathUtils.PI2;
@@ -126,7 +158,7 @@ public class ParticleSystem {
                 MathUtils.cos(a) * speed, MathUtils.sin(a) * speed,
                 0f, 0f, 2.5f, life,
                 Math.max(0.10f, thickness), 0.02f,
-                c, endC, true, Shape.DIAMOND);
+                c, scratchEndColor, true, Shape.DIAMOND);
         }
     }
 
@@ -137,18 +169,28 @@ public class ParticleSystem {
     public void emit(float x, float y, float vx, float vy, float drag, float gravity,
                      float size, float endScale, float life, Color color) {
         Color c = (color != null) ? color : Color.WHITE;
-        Color endC = new Color(c.r, c.g, c.b, 0f);
-        spawn(x, y, vx, vy, 0f, -gravity, drag, life, size, size * Math.max(0.05f, endScale), c, endC, false, Shape.SQUARE);
+        scratchEndColor.set(c.r, c.g, c.b, 0f);
+        spawn(x, y, vx, vy, 0f, -gravity, drag, life, size, size * Math.max(0.05f, endScale), c, scratchEndColor, false, Shape.SQUARE);
     }
 
-    private Particle alloc() {
+    private Particle obtain() {
         if (activeCount < MAX_PARTICLES) {
             return pool[activeCount++];
         }
-        // Ring overwrite cursor so saturated bursts overwrite older slots evenly
         Particle recycled = pool[overwriteCursor];
         overwriteCursor = (overwriteCursor + 1) % MAX_PARTICLES;
+        recycled.reset();
         return recycled;
+    }
+
+    private void free(int index) {
+        activeCount--;
+        if (index < activeCount) {
+            Particle dead = pool[index];
+            pool[index] = pool[activeCount];
+            pool[activeCount] = dead;
+        }
+        pool[activeCount].reset();
     }
 
     public void spawn(
@@ -181,7 +223,7 @@ public class ParticleSystem {
             Shape shape
     ) {
         if (life <= 0f) return;
-        Particle p = alloc();
+        Particle p = obtain();
         p.x = x;
         p.y = y;
         p.vx = vx;
@@ -212,12 +254,13 @@ public class ParticleSystem {
     }
 
     public void emitDust(float x, float y, float vx, float vy, float size, float life, Color color) {
+        scratchEndColor.set(color.r, color.g, color.b, 0f);
         spawnFull(
                 x, y, vx, vy,
                 0f, 1.8f, 4.5f,
                 life, size, size * 0.25f,
                 1.0f, MathUtils.random(0f, 360f), MathUtils.random(-90f, 90f),
-                color, new Color(color.r, color.g, color.b, 0f),
+                color, scratchEndColor,
                 0f, 0f, false, Shape.SQUARE
         );
     }
@@ -236,23 +279,25 @@ public class ParticleSystem {
     }
 
     public void emitDebris(float x, float y, float vx, float vy, float size, float life, Color color) {
+        scratchEndColor.set(color.r, color.g, color.b, 0f);
         spawnFull(
                 x, y, vx, vy,
                 0f, -34.0f, 0.8f,
                 life, size, size * 0.6f,
                 1.0f, MathUtils.random(0f, 360f), MathUtils.random(-320f, 320f),
-                color, new Color(color.r, color.g, color.b, 0f),
+                color, scratchEndColor,
                 0f, 0f, false, Shape.SQUARE
         );
     }
 
     public void emitSpore(float x, float y, float vx, float vy, float size, float life, Color color) {
+        scratchEndColor.set(color.r, color.g, color.b, 0f);
         spawnFull(
                 x, y, vx, vy,
                 0f, 0.12f, 0.2f,
                 life, size * 0.7f, size,
                 1.0f, 45f, MathUtils.random(-35f, 35f),
-                color, new Color(color.r, color.g, color.b, 0f),
+                color, scratchEndColor,
                 MathUtils.random(0.25f, 0.65f), MathUtils.random(1.8f, 3.4f),
                 true, Shape.DIAMOND
         );
@@ -272,24 +317,25 @@ public class ParticleSystem {
 
     public void update(float dt) {
         if (dt <= 0f) return;
-        for (int i = simpleRings.size() - 1; i >= 0; i--) {
-            simpleRings.get(i).life -= dt;
-            if (simpleRings.get(i).life <= 0f) {
-                simpleRings.remove(i);
+        int ringAlive = 0;
+        for (int i = 0; i < MAX_RINGS; i++) {
+            SimpleRing r = ringPool[i];
+            if (!r.inUse) continue;
+            r.life -= dt;
+            if (r.life <= 0f) {
+                r.inUse = false;
+                r.life = 0f;
+            } else {
+                ringAlive++;
             }
         }
-        activeRingCount = simpleRings.size();
+        activeRingCount = ringAlive;
         int i = 0;
         while (i < activeCount) {
             Particle p = pool[i];
             p.life -= dt;
             if (p.life <= 0f) {
-                activeCount--;
-                if (i < activeCount) {
-                    Particle dead = pool[i];
-                    pool[i] = pool[activeCount];
-                    pool[activeCount] = dead;
-                }
+                free(i);
                 continue;
             }
 
@@ -325,7 +371,7 @@ public class ParticleSystem {
         float minY = camera.position.y - halfH;
         float maxY = camera.position.y + halfH;
 
-        Color prev = batch.getColor();
+        prevBatchColor.set(batch.getColor());
 
         // Pass 1: Standard alpha-blended particles (dust, stone chips, water droplets)
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -337,7 +383,7 @@ public class ParticleSystem {
 
         // Restore default blend state
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        batch.setColor(prev);
+        batch.setColor(prevBatchColor);
     }
 
     private void drawPass(SpriteBatch batch, Texture tex, boolean additivePass,

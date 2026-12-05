@@ -5,7 +5,7 @@ import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.items.ItemType;
-import com.Ruinfall.frontend.systems.StalactiteFactory;
+import com.Ruinfall.frontend.systems.EntityFactory;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -233,20 +233,20 @@ public class LushCaveStage {
 
     private void buildInteractables() {
         // Grapple points across the Reflection Lake chasm
-        grapplePoints.add(new GrapplePoint(42.0f, 8.5f, 0.55f, 0.55f, 5.5f));
-        grapplePoints.add(new GrapplePoint(53.8f, 7.2f, 0.55f, 0.55f, 7.5f));
+        grapplePoints.add(EntityFactory.createGrapplePoint(42.0f, 8.5f, 0.55f, 0.55f, 5.5f, false));
+        grapplePoints.add(EntityFactory.createGrapplePoint(53.8f, 7.2f, 0.55f, 0.55f, 7.5f, false));
 
         // Breakables in Room 4 grotto (elevated alcove + lower floor)
-        breakables.add(new Rock(61.0f, 2.2f, ItemType.LIFE));
-        breakables.add(new Barrels(66.5f, 0.0f));
+        breakables.add(EntityFactory.createRock(61.0f, 2.2f, ItemType.LIFE));
+        breakables.add(EntityFactory.createBarrel(66.5f, 0.0f, false));
 
         // Tutorial stalactite in Room 4 (anchored to sculpted ceiling overhang at y = 11.4)
-        stalactites.add(StalactiteFactory.createRock(69.5f, 10.2f));
+        stalactites.add(EntityFactory.createRockStalactite(69.5f, 10.2f));
 
         // Boss arena stalactites (3 ceiling stalactites that can be dropped on dazed Wave Mantis)
-        stalactites.add(StalactiteFactory.createRock(80.5f, 12.6f));
-        stalactites.add(StalactiteFactory.createRock(88.5f, 12.6f));
-        stalactites.add(StalactiteFactory.createRock(95.5f, 12.6f));
+        stalactites.add(EntityFactory.createRockStalactite(80.5f, 12.6f));
+        stalactites.add(EntityFactory.createRockStalactite(88.5f, 12.6f));
+        stalactites.add(EntityFactory.createRockStalactite(95.5f, 12.6f));
     }
 
     private void buildHints() {

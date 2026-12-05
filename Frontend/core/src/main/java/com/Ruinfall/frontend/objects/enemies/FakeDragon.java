@@ -8,10 +8,13 @@ import com.Ruinfall.frontend.objects.Interactables.ShieldPillar;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.Player;
 import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
+import com.Ruinfall.frontend.objects.patterns.entityStrategy.BossStageStrategy;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonBurrowMovement;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonCoreColumnMovement;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonDashSweepMovement;
-import com.Ruinfall.frontend.objects.patterns.entityStrategy.EntityMovementPattern;
+import com.Ruinfall.frontend.objects.patterns.entityStrategy.Stage1BurrowStrategy;
+import com.Ruinfall.frontend.objects.patterns.entityStrategy.Stage2CrystalBlitzStrategy;
+import com.Ruinfall.frontend.objects.patterns.entityStrategy.Stage3BulletHellStrategy;
 import com.Ruinfall.frontend.objects.patterns.projectile.BubbleBullet;
 import com.Ruinfall.frontend.objects.patterns.projectile.IBulletBehavior;
 import com.Ruinfall.frontend.objects.patterns.projectile.IShootingPattern;
@@ -21,8 +24,10 @@ import com.Ruinfall.frontend.objects.patterns.projectile.SingleShot;
 import com.Ruinfall.frontend.objects.patterns.projectile.SpiralStream;
 import com.Ruinfall.frontend.objects.patterns.projectile.SpreadShot;
 import com.Ruinfall.frontend.systems.BulletManager;
+import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
+import com.Ruinfall.frontend.visuals.GameHUD;
 import com.Ruinfall.frontend.world.BoxRoom;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -61,9 +66,11 @@ public class FakeDragon extends Boss {
         }
     }
 
-    public enum TransitionState {
+    public enum BossTransitionState {
         NONE,
-        WALL_BREACH
+        GRAB_LATCH,
+        TRAVERSE_AND_SMASH,
+        RELEASE_AND_SEAL
     }
 
     public enum DamageSource {
@@ -81,21 +88,19 @@ public class FakeDragon extends Boss {
         }
     }
 
-    private static final class HistorySample {
-        final float x;
-        final float y;
-        final float headingDeg;
-
-        HistorySample(float x, float y, float headingDeg) {
-            this.x = x;
-            this.y = y;
-            this.headingDeg = headingDeg;
-        }
-    }
-
     public static final int DEFAULT_SEGMENT_COUNT = 60;
     public static final float DEFAULT_SEGMENT_SPACING = 0.62f;
     public static final float STAGE_3_SURVIVAL_DURATION = 30.0f;
+    private static final int HISTORY_CAPACITY = 2048;
+
+    private static final Color VOLCANIC_EYE_COLOR = new Color(1.0f, 0.95f, 0.72f, 1f);
+    private static final Color NORMAL_EYE_COLOR = new Color(1.0f, 0.88f, 0.35f, 1f);
+    private static final Color EVEN_SEG_COLOR = new Color(0.48f, 0.16f, 0.26f, 1.0f);
+    private static final Color ODD_SEG_COLOR = new Color(0.36f, 0.13f, 0.22f, 1.0f);
+    private static final Color HUD_BAR_STAGE1 = new Color(0.95f, 0.28f, 0.36f, 0.96f);
+    private static final Color HUD_BAR_STAGE2 = new Color(0.42f, 0.78f, 1.0f, 0.98f);
+    private static final Color HUD_BAR_STAGE3 = new Color(1.0f, 0.28f, 0.16f, 0.98f);
+    private static final Color HUD_BAR_SHIELDED = new Color(0.45f, 0.86f, 1.0f, 1.0f);
 
     // HomingOrb turrets act as occasional pressure rather than constant spam
     public static final int STAGE_2_MAX_ORBS = 1;
@@ -111,8 +116,25 @@ public class FakeDragon extends Boss {
     private static final float PILLAR_BREAK_ACCEL_SECONDS = 2.0f;
 
     private final Rectangle mapBounds;
+    private final Rectangle scratchReturnMapBounds = new Rectangle();
+    public static final float DEFAULT_PLAYER_VIEW_W = 30.0f;
+    public static final float DEFAULT_PLAYER_VIEW_H = 17.5f;
+    private final Rectangle playerViewBounds = new Rectangle();
+    private final Rectangle scratchEffectiveViewBounds = new Rectangle();
+    private final Rectangle scratchPaddedViewBounds = new Rectangle();
+    private boolean hasExplicitPlayerViewBounds = false;
+    private int stage2TeleportCount = 0;
+    private boolean lastTeleportDepartedOutOfView = true;
+    private boolean lastTeleportArrivedOutOfView = true;
+    private int stage3VerticalAlignCount = 0;
+    private boolean lastVerticalAlignWasOutOfView = true;
     private final List<DragonSegment> segments = new ArrayList<>();
-    private final List<HistorySample> history = new ArrayList<>();
+    private final float[] historyX = new float[HISTORY_CAPACITY];
+    private final float[] historyY = new float[HISTORY_CAPACITY];
+    private final float[] historyDeg = new float[HISTORY_CAPACITY];
+    private int historyStart = 0;
+    private int historyCount = 0;
+
     private final List<SlimeHazard> slimeHazards = new ArrayList<>();
     private final List<HomingOrb> homingOrbs = new ArrayList<>();
     private final EnumMap<DamageSource, Float> sourceCooldowns = new EnumMap<>(DamageSource.class);
@@ -129,15 +151,30 @@ public class FakeDragon extends Boss {
     private boolean useSegmentedHitboxes = true;
     private boolean wasInsideBounds;
     private final Rectangle coreColumnHitbox = new Rectangle();
+    private final Rectangle broadPhaseBounds = new Rectangle();
+    private final Rectangle cachedVisibleBounds = new Rectangle();
+    private final List<Rectangle> cachedHitboxes = new ArrayList<>(DEFAULT_SEGMENT_COUNT + 1);
+    private final List<Rectangle> cachedHitboxesView = Collections.unmodifiableList(cachedHitboxes);
+    private final List<Rectangle> singleColumnHitboxView = Collections.singletonList(coreColumnHitbox);
+    private boolean hitboxCacheDirty = true;
+    private final Color prevBatchColor = new Color();
 
     // Hit-flash & Stage 2 telegraph state
     private float hitFlashTimer = 0f;
     private boolean telegraphing = false;
 
-    // Stage movement strategies (EntityMovementPattern)
+    // Swappable BossStageStrategy & EntityMovementPattern strategies
+    private final Stage1BurrowStrategy stage1Strategy = new Stage1BurrowStrategy();
+    private final Stage2CrystalBlitzStrategy stage2Strategy = new Stage2CrystalBlitzStrategy();
+    private final Stage3BulletHellStrategy stage3Strategy = new Stage3BulletHellStrategy();
+    private BossStageStrategy activeStageStrategy = stage1Strategy;
+
     private final DragonBurrowMovement stage1Movement = new DragonBurrowMovement();
     private final DragonDashSweepMovement stage2Movement = new DragonDashSweepMovement();
     private final DragonCoreColumnMovement stage3Movement = new DragonCoreColumnMovement();
+
+    // Observer HUD telemetry payload (zero allocation)
+    private final GameHUD.BossHudState bossHudPayload = new GameHUD.BossHudState();
 
     // Mucus drop, HomingOrb spawner & trailing burst state (Stages 1 & 2)
     private float slimeDropInterval = 0.48f;
@@ -155,14 +192,25 @@ public class FakeDragon extends Boss {
     private float volcanicParticleTimer = 0f;
     private float stunTimer = 0f;
 
-    // Dramatic scripted transition state (Stage 1 -> Stage 2 Wall Breach)
-    private TransitionState transitionState = TransitionState.NONE;
-    private float transitionTimer = 0f;
-    private int wallBreachSide = 1;
-    private float wallBreachX = 0f;
-    private float wallBreachY = 12f;
-    private boolean wallBreachImpacted = false;
+    // Physical Boss-Carry stage transition state (Stage 1 -> 2 Crystal Chamber, Stage 2 -> 3 Volcanic Core)
+    private BossTransitionState transitionState = BossTransitionState.NONE;
+    private BoxRoom.ArenaLayout transitionTargetLayout = BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER;
+    private float transitionPhaseTimer = 0f;
+    private float transitionTraverseDuration = 1.25f;
+    private boolean mouthGrabLatched = false;
+    private boolean barrierBreachPublished = false;
     private boolean hasBreachedWall = false;
+    private boolean hasBreachedFloor = false;
+    private boolean volcanicAwakened = false;
+    private boolean externalChamberTransitionBound = false;
+    private final Rectangle transitionDestBounds = new Rectangle();
+    private float dragStartX = 0f;
+    private float dragStartY = 12f;
+    private float transitionBreachX = 48.0f;
+    private float transitionBreachY = 12.0f;
+    private float transitionReleaseX = 0f;
+    private float transitionReleaseY = 8.5f;
+    private float carryRumbleTimer = 0f;
     private final float tierSweepInterval = 2.15f;
     private int tierSweepIndex = 0;
 
@@ -265,9 +313,7 @@ public class FakeDragon extends Boss {
             float segSize = MathUtils.lerp(1.70f, 0.80f, t);
             float cx = getHeadCenterX() - (i + 1) * segmentSpacing;
             float cy = getHeadCenterY();
-            Color segColor = (i % 2 == 0)
-                ? new Color(0.48f, 0.16f, 0.26f, 1.0f)
-                : new Color(0.36f, 0.13f, 0.22f, 1.0f);
+            Color segColor = (i % 2 == 0) ? EVEN_SEG_COLOR : ODD_SEG_COLOR;
             boolean hasLimbs = (count >= 8)
                 && ((i >= frontStart && i <= frontEnd) || (i >= hindStart && i <= hindEnd));
 
@@ -283,12 +329,30 @@ public class FakeDragon extends Boss {
             );
             segments.add(seg);
         }
+        hitboxCacheDirty = true;
+    }
+
+    private void pushHistorySample(float x, float y, float headingDeg) {
+        if (historyCount == HISTORY_CAPACITY) {
+            historyStart = (historyStart + 1) % HISTORY_CAPACITY;
+            historyCount--;
+        }
+        int writeIdx = (historyStart + historyCount) % HISTORY_CAPACITY;
+        historyX[writeIdx] = x;
+        historyY[writeIdx] = y;
+        historyDeg[writeIdx] = headingDeg;
+        historyCount++;
+    }
+
+    private int historyPhysicalIndex(int logicalIndex) {
+        return (historyStart + logicalIndex) % HISTORY_CAPACITY;
     }
 
     private void initHistoryBuffer() {
-        history.clear();
+        historyStart = 0;
+        historyCount = 0;
         float totalLen = (segments.size() + 10) * segmentSpacing;
-        int steps = Math.max(128, (int) Math.ceil(totalLen / 0.04f));
+        int steps = Math.min(HISTORY_CAPACITY - 1, Math.max(128, (int) Math.ceil(totalLen / 0.04f)));
         float stepDist = totalLen / steps;
         float hx = getHeadCenterX();
         float hy = getHeadCenterY();
@@ -296,9 +360,23 @@ public class FakeDragon extends Boss {
         for (int i = steps; i >= 0; i--) {
             float sx = hx - MathUtils.cos(currentHeadingRad) * (i * stepDist);
             float sy = hy - MathUtils.sin(currentHeadingRad) * (i * stepDist);
-            history.add(new HistorySample(sx, sy, deg));
+            pushHistorySample(sx, sy, deg);
         }
         updateSegmentsFromHistory();
+    }
+
+    public void setMapBounds(Rectangle newBounds) {
+        if (newBounds == null) {
+            return;
+        }
+        this.mapBounds.set(newBounds);
+        this.stage1Behavior = new LinearBullet(this.mapBounds, 4.0f);
+        this.stage2Behavior = new BubbleBullet(1.1f, 2.3f, 8.5f, false, this.mapBounds);
+        this.stage3Behavior = new LinearBullet(this.mapBounds, 4.0f);
+    }
+
+    public BossStageStrategy getActiveStageStrategy() {
+        return activeStageStrategy;
     }
 
     private void initDefaultStrategies() {
@@ -377,28 +455,21 @@ public class FakeDragon extends Boss {
 
         evaluateStageTransition();
 
-        if (transitionState == TransitionState.WALL_BREACH) {
-            updateWallBreachTransition(dt);
+        if (transitionState != BossTransitionState.NONE) {
+            updatePhysicalCarryTransition(dt, player);
             updateSlimeHazards(dt, player);
+            publishBossHudState();
             return;
         }
 
         // Delegates movement to the active EntityMovementPattern strategy
         super.update(dt);
 
-        switch (currentStage) {
-            case STAGE_1_BURROW_RUSH:
-                updateStage1Combat(dt, bulletManager);
-                break;
-            case STAGE_2_SIDE_SWEEPS:
-                updateStage2Combat(dt, bulletManager);
-                break;
-            case STAGE_3_BULLET_HELL_CORE:
-                updateStage3Combat(dt, bulletManager);
-                break;
-        }
+        // Delegates combat update to the swappable BossStageStrategy
+        activeStageStrategy.updateCombat(this, dt, bulletManager);
 
         updateSlimeHazards(dt, player);
+        publishBossHudState();
 
         boolean insideNow = isInsideMapBounds();
         if (insideNow != wasInsideBounds) {
@@ -431,6 +502,18 @@ public class FakeDragon extends Boss {
                 sourceCooldowns.put(src, Math.max(0f, rem - dt));
             }
         }
+    }
+
+    public void stepStage1Combat(float dt, BulletManager bulletManager) {
+        updateStage1Combat(dt, bulletManager);
+    }
+
+    public void stepStage2Combat(float dt, BulletManager bulletManager) {
+        updateStage2Combat(dt, bulletManager);
+    }
+
+    public void stepStage3Combat(float dt, BulletManager bulletManager) {
+        updateStage3Combat(dt, bulletManager);
     }
 
     private void updateStage1Combat(float dt, BulletManager bulletManager) {
@@ -481,8 +564,8 @@ public class FakeDragon extends Boss {
     }
 
     private void fireTierSweepVolley(BulletManager bulletManager) {
-        float[] tierHeights = {2.5f, 5.8f, 13.0f};
-        float sweepY = tierHeights[tierSweepIndex % tierHeights.length];
+        float[] tierOffsets = {2.5f, 5.8f, 13.0f};
+        float sweepY = mapBounds.y + tierOffsets[tierSweepIndex % tierOffsets.length];
         tierSweepIndex++;
 
         float hx = getHeadCenterX();
@@ -503,7 +586,7 @@ public class FakeDragon extends Boss {
     private void updateStage2Combat(float dt, BulletManager bulletManager) {
         recordHistoryAndSyncSegments();
 
-        // 1. Fire sweeping BubbleBullet clusters during passes
+        // 1. Fire sweeping BubbleBullet clusters during passes (Crystal Cave palette & zero fire embers)
         if (stage2Pattern != null && bulletManager != null && isInsideMapBounds()) {
             stage2Pattern.update(
                 dt,
@@ -523,16 +606,26 @@ public class FakeDragon extends Boss {
             : dt;
         slimeDropTimer += slimeStep;
         if (slimeDropTimer >= slimeDropInterval && !segments.isEmpty()) {
-            slimeDropTimer = 0f;
-            DragonSegment seg = segments.get(nextSlimeSegmentIndex % segments.size());
-            nextSlimeSegmentIndex = (nextSlimeSegmentIndex + 1) % segments.size();
-            float sx = seg.getCenterX();
-            float sy = seg.getCenterY();
-            if (mapBounds.contains(sx, sy)) {
-                float slimeLifetime = Math.max(4.5f, (mapBounds.width / 18.0f) * 1.4f);
-                SlimeHazard glob = new SlimeHazard(sx - 0.45f, sy - 0.35f, 0.90f, 0.70f, 0.45f, slimeLifetime);
-                glob.setSolids(arenaSolids);
-                slimeHazards.add(glob);
+            int segCount = segments.size();
+            boolean dropped = false;
+            for (int attempt = 0; attempt < segCount; attempt++) {
+                int idx = (nextSlimeSegmentIndex + attempt) % segCount;
+                DragonSegment seg = segments.get(idx);
+                float sx = seg.getCenterX();
+                float sy = seg.getCenterY();
+                if (seg.isActive() && mapBounds.contains(sx, sy)) {
+                    float slimeLifetime = Math.max(4.5f, (mapBounds.width / 18.0f) * 1.4f);
+                    SlimeHazard glob = EntityFactory.createSlimeHazard(sx - 0.45f, sy - 0.35f, 0.90f, 0.70f, 0.45f, slimeLifetime);
+                    glob.setSolids(arenaSolids);
+                    slimeHazards.add(glob);
+                    nextSlimeSegmentIndex = (idx + 1) % segCount;
+                    slimeDropTimer = 0f;
+                    dropped = true;
+                    break;
+                }
+            }
+            if (!dropped) {
+                slimeDropTimer = slimeDropInterval;
             }
         }
 
@@ -570,32 +663,23 @@ public class FakeDragon extends Boss {
             orbSpawnTimer = orbSpawnInterval;
             float ox = MathUtils.clamp(getHeadCenterX() + MathUtils.random(-8f, 8f), mapBounds.x + 6f, mapBounds.x + mapBounds.width - 6f);
             float oy = MathUtils.clamp(getHeadCenterY() + MathUtils.random(-2f, 3f), mapBounds.y + 5f, mapBounds.y + mapBounds.height - 6f);
-            homingOrbs.add(new HomingOrb(ox, oy, mapBounds));
+            homingOrbs.add(EntityFactory.createHomingOrb(ox, oy, mapBounds));
         }
     }
 
     /**
      * Called by {@link DragonDashSweepMovement} when spontaneously teleporting to a peripheral
      * arena anchor in Stage 2: resets segment history behind the rift so segments coil cleanly
-     * along the dart vector and emits departure/arrival rift VFX.
+     * along the dart vector once completely outside the player's camera view.
      */
     public void onStage2TeleportToAnchor(float anchorX, float anchorY, float riftX, float riftY, float aimAngleRad) {
-        float prevX = MathUtils.clamp(getHeadCenterX(), mapBounds.x, mapBounds.x + mapBounds.width);
-        float prevY = MathUtils.clamp(getHeadCenterY(), mapBounds.y, mapBounds.y + mapBounds.height);
-        GameEventBus.getInstance().publish(
-            GameEventBus.GameEvent.BOSS_BLINK,
-            new EffectManager.BlinkPayload(prevX, prevY, false)
-        );
-
+        lastTeleportDepartedOutOfView = isCompletelyOutOfPlayerView(0.25f);
         setHeadCenter(anchorX, anchorY);
         this.currentHeadingRad = aimAngleRad;
         this.stage2DartBurstTimer = 0f;
         initHistoryBuffer();
-
-        GameEventBus.getInstance().publish(
-            GameEventBus.GameEvent.BOSS_BLINK,
-            new EffectManager.BlinkPayload(riftX, riftY, true)
-        );
+        lastTeleportArrivedOutOfView = isCompletelyOutOfPlayerView(0.25f);
+        stage2TeleportCount++;
     }
 
     /**
@@ -687,60 +771,281 @@ public class FakeDragon extends Boss {
         }
     }
 
-    private void updateWallBreachTransition(float dt) {
-        stateTime += dt;
-        transitionTimer += dt;
-        float surgeX = wallBreachImpacted
-            ? (wallBreachX + wallBreachSide * 5.2f)
-            : wallBreachX;
-        float hx = getHeadCenterX();
-        float hy = getHeadCenterY();
-        float dx = surgeX - hx;
-        float dy = wallBreachY - hy;
-        float dist = (float) Math.hypot(dx, dy);
-        float surgeSpeed = Math.max(58.0f, dist / 0.35f);
-        steerWithTurnRate(surgeX, wallBreachY, surgeSpeed, 14.0f, dt);
-        recordHistoryAndSyncSegments();
-
-        boolean crossedWall = (wallBreachSide < 0 && getHeadCenterX() <= wallBreachX)
-            || (wallBreachSide > 0 && getHeadCenterX() >= wallBreachX)
-            || transitionTimer >= 0.45f;
-        if (!wallBreachImpacted && crossedWall) {
-            wallBreachImpacted = true;
-            hasBreachedWall = true;
-            GameEventBus.getInstance().publish(
-                GameEventBus.GameEvent.BOSS_WALL_BREACH,
-                new EffectManager.WallBreachPayload(wallBreachX, wallBreachY, wallBreachSide)
-            );
+    /**
+     * Binds multi-chamber destination waypoints for the physical Boss-Carry transition.
+     * Called by Main (or multi-chamber tests) on {@link GameEventBus.GameEvent#BOSS_TRANSITION_BEGIN}.
+     */
+    public void configureChamberTransition(
+        Rectangle destBounds,
+        float breachX,
+        float breachY,
+        float releaseX,
+        float releaseY
+    ) {
+        if (destBounds != null) {
+            this.transitionDestBounds.set(destBounds);
+        } else {
+            this.transitionDestBounds.set(mapBounds);
         }
+        this.transitionBreachX = breachX;
+        this.transitionBreachY = breachY;
+        this.transitionReleaseX = releaseX;
+        this.transitionReleaseY = releaseY;
+        this.externalChamberTransitionBound = true;
+    }
 
-        if (wallBreachImpacted && transitionTimer >= 0.72f) {
-            transitionState = TransitionState.NONE;
-            stage2Movement.reset();
+    /**
+     * Unified Physical Boss-Carry / Breach Transition (Stage 1 -> Stage 2 wall smash, Stage 2 -> Stage 3 floor smash):
+     * 1) GRAB_LATCH: lunge & clamp jaws onto PlayerController (inputs locked, mutual invulnerability).
+     * 2) TRAVERSE_AND_SMASH: continuous camera-tracked carry across the divider barrier (~1.2s-1.3s),
+     *    smashing wall/floor blocks and igniting Stage 3 volcanic form on floor breach.
+     * 3) RELEASE_AND_SEAL: fling player safely inside the destination arena, seal entry behind them,
+     *    and start the new stage's patterns cleanly.
+     */
+    private void updatePhysicalCarryTransition(float dt, PlayerController player) {
+        stateTime += dt;
+        transitionPhaseTimer += dt;
+        boolean stage3Carry = (transitionTargetLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+
+        switch (transitionState) {
+            case GRAB_LATCH: {
+                float destX = player != null ? player.getPosition().x : (mapBounds.x + mapBounds.width * 0.5f);
+                float destY = player != null ? (player.getPosition().y + 0.7f) : (mapBounds.y + mapBounds.height * 0.5f);
+                float dx = destX - getHeadCenterX();
+                float dy = destY - getHeadCenterY();
+                float dist = (float) Math.hypot(dx, dy);
+                steerWithTurnRate(destX, destY, Math.max(70.0f, dist / 0.14f), 22.0f, dt);
+                recordHistoryAndSyncSegments();
+
+                float newDist = (float) Math.hypot(destX - getHeadCenterX(), destY - getHeadCenterY());
+                if (newDist <= 2.4f || transitionPhaseTimer >= 0.22f) {
+                    mouthGrabLatched = true;
+                    if (player != null) {
+                        player.setGrabbedByBoss(true);
+                        player.snapToBossMouth(getMouthX(), getMouthY());
+                        player.triggerInvulnerability(2.2f);
+                    }
+                    GameEventBus.getInstance().publish(
+                        GameEventBus.GameEvent.BOSS_MOUTH_GRAB,
+                        new EffectManager.PointPayload(getMouthX(), getMouthY())
+                    );
+                    dragStartX = getHeadCenterX();
+                    dragStartY = getHeadCenterY();
+                    carryRumbleTimer = 0f;
+                    transitionPhaseTimer = 0f;
+                    transitionState = BossTransitionState.TRAVERSE_AND_SMASH;
+                }
+                break;
+            }
+
+            case TRAVERSE_AND_SMASH: {
+                float t = MathUtils.clamp(transitionPhaseTimer / transitionTraverseDuration, 0f, 1f);
+                float u = t * t * (3f - 2f * t);
+                float nextX;
+                float nextY;
+                float breachRatio = stage3Carry ? 0.44f : 0.45f;
+
+                if (!stage3Carry) {
+                    float dirSign = (transitionBreachX >= dragStartX) ? 1f : -1f;
+                    float breachOvershootX = transitionBreachX + dirSign * 1.6f;
+                    if (u < breachRatio) {
+                        float s = u / breachRatio;
+                        nextX = MathUtils.lerp(dragStartX, breachOvershootX, s);
+                        nextY = MathUtils.lerp(dragStartY, transitionBreachY, s) + MathUtils.sin(s * MathUtils.PI) * 1.2f;
+                    } else {
+                        float s = (u - breachRatio) / (1.0f - breachRatio);
+                        nextX = MathUtils.lerp(breachOvershootX, transitionReleaseX, s);
+                        nextY = MathUtils.lerp(transitionBreachY, transitionReleaseY, s) + MathUtils.sin(s * MathUtils.PI) * 1.6f;
+                    }
+                } else {
+                    float breachDiveY = transitionBreachY - 1.6f;
+                    if (u < breachRatio) {
+                        float s = u / breachRatio;
+                        nextX = MathUtils.lerp(dragStartX, transitionBreachX, s);
+                        nextY = MathUtils.lerp(dragStartY, breachDiveY, s * s) + MathUtils.sin(s * MathUtils.PI) * 3.6f;
+                    } else {
+                        float s = (u - breachRatio) / (1.0f - breachRatio);
+                        float sweepFrac = MathUtils.clamp((s - 0.12f) / 0.88f, 0f, 1f);
+                        float sweepEased = sweepFrac * sweepFrac * (3f - 2f * sweepFrac);
+                        nextX = MathUtils.lerp(transitionBreachX, transitionReleaseX, sweepEased);
+                        nextY = MathUtils.lerp(breachDiveY, transitionReleaseY, s) - MathUtils.sin(s * MathUtils.PI) * 4.5f;
+                    }
+                }
+
+                float dx = nextX - getHeadCenterX();
+                float dy = nextY - getHeadCenterY();
+                if (dx * dx + dy * dy > 0.0001f) {
+                    currentHeadingRad = normalizeAngleRad(MathUtils.atan2(dy, dx));
+                }
+                setHeadCenter(nextX, nextY);
+                recordHistoryAndSyncSegments();
+
+                if (player != null) {
+                    player.snapToBossMouth(getMouthX(), getMouthY());
+                }
+
+                carryRumbleTimer += dt;
+                if (carryRumbleTimer >= 0.055f) {
+                    carryRumbleTimer = 0f;
+                    EffectManager.getInstance().onBossCarryRumbleTick(getHeadCenterX(), getHeadCenterY(), volcanicAwakened);
+                    if (volcanicAwakened) {
+                        emitVolcanicDragonSparks(6);
+                    }
+                }
+
+                if (!barrierBreachPublished) {
+                    if (!stage3Carry) {
+                        float dirSign = (transitionBreachX >= mapBounds.x + mapBounds.width * 0.5f) ? 1f : -1f;
+                        boolean crossedWall = (dirSign > 0 && getHeadCenterX() >= transitionBreachX)
+                            || (dirSign < 0 && getHeadCenterX() <= transitionBreachX)
+                            || u >= breachRatio;
+                        if (crossedWall) {
+                            barrierBreachPublished = true;
+                            hasBreachedWall = true;
+                            GameEventBus.getInstance().publish(
+                                GameEventBus.GameEvent.BOSS_WALL_BREACH,
+                                new EffectManager.WallBreachPayload(transitionBreachX, transitionBreachY, (int) dirSign)
+                            );
+                        }
+                    } else {
+                        boolean crossedFloor = getHeadCenterY() <= transitionBreachY + 1.2f || u >= breachRatio;
+                        if (crossedFloor) {
+                            barrierBreachPublished = true;
+                            hasBreachedFloor = true;
+                            volcanicAwakened = true;
+                            GameEventBus.getInstance().publish(
+                                GameEventBus.GameEvent.BOSS_FLOOR_BREACH,
+                                new EffectManager.PointPayload(transitionBreachX, transitionBreachY)
+                            );
+                            GameEventBus.getInstance().publish(
+                                GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING,
+                                new EffectManager.PointPayload(transitionBreachX, transitionBreachY)
+                            );
+                        }
+                    }
+                }
+
+                if (transitionPhaseTimer >= transitionTraverseDuration) {
+                    mouthGrabLatched = false;
+                    if (player != null) {
+                        player.setGrabbedByBoss(false);
+                        float flingVx = stage3Carry ? -2.2f : 2.5f;
+                        player.setVelocity(flingVx, 5.2f);
+                        player.triggerInvulnerability(1.25f);
+                    }
+                    if (externalChamberTransitionBound
+                        && transitionDestBounds.width > 0f
+                        && transitionDestBounds.height > 0f) {
+                        setMapBounds(transitionDestBounds);
+                    }
+                    GameEventBus.getInstance().publish(
+                        GameEventBus.GameEvent.BOSS_TRANSITION_COMPLETE,
+                        transitionTargetLayout
+                    );
+                    GameEventBus.getInstance().publish(
+                        GameEventBus.GameEvent.BOSS_LAYOUT_SWAP,
+                        transitionTargetLayout
+                    );
+                    if (stage3Carry) {
+                        useSegmentedHitboxes = true;
+                        hitboxCacheDirty = true;
+                        stage3Movement.beginExitBeforeVertical(this);
+                    }
+                    transitionPhaseTimer = 0f;
+                    transitionState = BossTransitionState.RELEASE_AND_SEAL;
+                }
+                break;
+            }
+
+            case RELEASE_AND_SEAL: {
+                if (stage3Carry) {
+                    stage3Movement.stepSerpentineExit(this, dt);
+                    recordHistoryAndSyncSegments();
+                    tickVolcanicParticles(dt, 6);
+                } else {
+                    recordHistoryAndSyncSegments();
+                }
+
+                if (transitionPhaseTimer >= 0.12f) {
+                    transitionState = BossTransitionState.NONE;
+                    transitionPhaseTimer = 0f;
+                    if (currentStage == Stage.STAGE_2_SIDE_SWEEPS) {
+                        stage2Movement.reset();
+                    }
+                }
+                break;
+            }
+
+            default:
+                break;
         }
     }
 
+    private void emitVolcanicDragonSparks(int segmentStride) {
+        EffectManager fx = EffectManager.getInstance();
+        fx.onVolcanicDragonTick(getHeadCenterX(), getHeadCenterY(), true);
+        int stride = Math.max(1, segmentStride);
+        for (int i = 0; i < segments.size(); i += stride) {
+            DragonSegment seg = segments.get(i);
+            if (seg.isActive()) {
+                fx.onVolcanicDragonTick(seg.getCenterX(), seg.getCenterY(), seg.hasLimbs());
+            }
+        }
+    }
+
+    private void tickVolcanicParticles(float dt, int segmentStride) {
+        volcanicParticleTimer += dt;
+        if (volcanicParticleTimer >= 0.048f) {
+            volcanicParticleTimer = 0f;
+            emitVolcanicDragonSparks(segmentStride);
+        }
+    }
+
+    public float getMouthX() {
+        return getHeadCenterX() + MathUtils.cos(currentHeadingRad) * 1.15f;
+    }
+
+    public float getMouthY() {
+        return getHeadCenterY() + MathUtils.sin(currentHeadingRad) * 1.15f - 0.55f;
+    }
+
+    public boolean isMouthGrabLatched() {
+        return mouthGrabLatched;
+    }
+
+    /**
+     * Called by {@link DragonCoreColumnMovement} once the serpentine body has exited the player's
+     * camera view: snaps cleanly to the vertical Sanctum column X and rises smoothly from the floor.
+     */
+    public void onStage3OffscreenVerticalAlign(float columnX, float topAirY) {
+        lastVerticalAlignWasOutOfView = isCompletelyOutOfPlayerView(DragonCoreColumnMovement.OUT_OF_VIEW_PAD);
+        volcanicAwakened = true;
+        for (int i = 0; i < segments.size(); i++) {
+            segments.get(i).setActive(true);
+        }
+        currentHeadingRad = MathUtils.PI * 0.5f;
+        alignVerticalColumn(columnX, mapBounds.y + 2.5f, true);
+        spawnShieldPillars();
+        publishBossHudState();
+    }
+
     private void updateStage3Combat(float dt, BulletManager bulletManager) {
-        float centerX = stage3Movement.getColumnCenterX(mapBounds.x + mapBounds.width * 0.5f);
-        alignVerticalColumn(centerX, getHeadCenterY());
+        if (stage3Movement.isExitingViewBeforeVertical()) {
+            recordHistoryAndSyncSegments();
+            tickVolcanicParticles(dt, 5);
+            return;
+        }
+
+        if (!stage3Movement.isEmergingVertical()) {
+            float centerX = stage3Movement.getColumnCenterX(mapBounds.x + mapBounds.width * 0.5f);
+            alignVerticalColumn(centerX, getHeadCenterY(), false);
+        }
 
         // Pillar destruction accelerates the survival timer; last pillar shatters the barrier field
         pollShieldPillars();
 
-        // Continuous volcanic fire & ember emitters along molten head, articulated limbs & spine
-        volcanicParticleTimer += dt;
-        if (volcanicParticleTimer >= 0.048f) {
-            volcanicParticleTimer = 0f;
-            EffectManager fx = EffectManager.getInstance();
-            fx.onVolcanicDragonTick(getHeadCenterX(), getHeadCenterY(), true);
-            for (int i = 0; i < segments.size(); i++) {
-                DragonSegment seg = segments.get(i);
-                if (!seg.isActive()) continue;
-                if (seg.hasLimbs() || (i % 5 == 0)) {
-                    fx.onVolcanicDragonTick(seg.getCenterX(), seg.getCenterY(), seg.hasLimbs());
-                }
-            }
-        }
+        // Continuous volcanic fire & ember emitters along molten head & spine
+        tickVolcanicParticles(dt, 5);
 
         // 30-second survival auto-drain clamped at 1 HP (finisher lock)
         if (hp > 1) {
@@ -831,7 +1136,7 @@ public class FakeDragon extends Boss {
                 mapBounds.x + edgePadX,
                 mapBounds.x + mapBounds.width - edgePadX
             );
-            HomingOrb orb = new HomingOrb(ox, oy, mapBounds);
+            HomingOrb orb = EntityFactory.createHomingOrb(ox, oy, mapBounds);
             orb.setFireTimer(0.85f + i * 0.35f);
             homingOrbs.add(orb);
         }
@@ -841,10 +1146,6 @@ public class FakeDragon extends Boss {
     //  Stage 3 shield pillars & barrier field
     // ------------------------------------------------------------------ //
 
-    /**
-     * Supplies the breakable pillar set (positioned by the arena builder) spawned at the start of Stage 3.
-     * When no supplier is set, evenly spaced floor pillars are generated inside the map bounds.
-     */
     public void setShieldPillarSupplier(Supplier<List<ShieldPillar>> supplier) {
         this.shieldPillarSupplier = supplier;
     }
@@ -865,7 +1166,7 @@ public class FakeDragon extends Boss {
         float baseY = mapBounds.y + 1.6f;
         for (float f : fractions) {
             float px = mapBounds.x + mapBounds.width * f - ShieldPillar.DEFAULT_WIDTH * 0.5f;
-            list.add(new ShieldPillar(px, baseY));
+            list.add(EntityFactory.createShieldPillar(px, baseY));
         }
         return list;
     }
@@ -931,12 +1232,22 @@ public class FakeDragon extends Boss {
      * True while Stage 3 is running and at least one support pillar remains intact.
      * The barrier field blocks all incoming player damage and the 1 HP melee finisher.
      */
+    public boolean isTransitionInvulnerable() {
+        return transitionState != BossTransitionState.NONE;
+    }
+
+    public boolean isStage3ExitingView() {
+        return currentStage == Stage.STAGE_3_BULLET_HELL_CORE
+            && transitionState == BossTransitionState.NONE
+            && stage3Movement.isExitingViewBeforeVertical();
+    }
+
     public boolean isShieldActive() {
         return currentStage == Stage.STAGE_3_BULLET_HELL_CORE && !dying && getActiveShieldPillarCount() > 0;
     }
 
     public boolean isInvulnerable() {
-        return isShieldActive();
+        return isShieldActive() || isTransitionInvulnerable() || isStage3ExitingView();
     }
 
     private void deflectShieldHit(float hitX, float hitY) {
@@ -1020,6 +1331,12 @@ public class FakeDragon extends Boss {
     public void accelerateStage3Phase(float bonusSeconds) {
         if (currentStage == Stage.STAGE_3_BULLET_HELL_CORE && bonusSeconds > 0f) {
             stage3CycleTimer += bonusSeconds;
+            if (!stage3Patterns.isEmpty()) {
+                while (stage3CycleTimer >= stage3CycleDuration) {
+                    stage3CycleTimer -= stage3CycleDuration;
+                    stage3PatternIndex = (stage3PatternIndex + 1) % stage3Patterns.size();
+                }
+            }
             if (hp > 1) {
                 float drainPerSec = Math.max(1.0f, (stage3HpAtEntry - 1.0f) / STAGE_3_SURVIVAL_DURATION);
                 int bonusDrain = Math.max(1, Math.round(bonusSeconds * drainPerSec));
@@ -1062,15 +1379,21 @@ public class FakeDragon extends Boss {
     }
 
     private void alignVerticalColumn(float centerX, float headCenterY) {
+        alignVerticalColumn(centerX, headCenterY, false);
+    }
+
+    public void alignVerticalColumn(float centerX, float headCenterY, boolean emerging) {
+        if (useSegmentedHitboxes) {
+            stage3VerticalAlignCount++;
+        }
         useSegmentedHitboxes = false;
         // Compact vertical spacing inside the cavern so even 60+ segments stay accessible above the spawn plateau
         float maxSpan = Math.max(6.0f, mapBounds.height - 5.0f);
         float effectiveSpacing = Math.min(segmentSpacing, maxSpan / Math.max(1, segments.size()));
-        float clampedHeadY = MathUtils.clamp(
-            headCenterY,
-            mapBounds.y + 2.0f + segments.size() * effectiveSpacing,
-            mapBounds.y + mapBounds.height - 1.5f
-        );
+        float maxHeadY = mapBounds.y + mapBounds.height - 1.5f;
+        float fullMinHeadY = Math.min(maxHeadY, mapBounds.y + 2.0f + segments.size() * effectiveSpacing);
+        float minHeadY = emerging ? Math.min(maxHeadY, mapBounds.y + 2.5f) : fullMinHeadY;
+        float clampedHeadY = MathUtils.clamp(headCenterY, minHeadY, maxHeadY);
         setHeadCenter(centerX, clampedHeadY);
 
         for (int i = 0; i < segments.size(); i++) {
@@ -1083,7 +1406,9 @@ public class FakeDragon extends Boss {
         float bottomY = Math.max(mapBounds.y + 1.5f, clampedHeadY - segments.size() * effectiveSpacing - height * 0.5f);
         float topEdge = clampedHeadY + height * 0.5f;
         float colWidth = Math.max(width, 1.85f);
-        coreColumnHitbox.set(centerX - colWidth * 0.5f, bottomY, colWidth, topEdge - bottomY);
+        coreColumnHitbox.set(centerX - colWidth * 0.5f, bottomY, colWidth, Math.max(height, topEdge - bottomY));
+        broadPhaseBounds.set(coreColumnHitbox);
+        hitboxCacheDirty = false;
     }
 
     /**
@@ -1115,27 +1440,29 @@ public class FakeDragon extends Boss {
         float hy = getHeadCenterY();
         float deg = currentHeadingRad * MathUtils.radiansToDegrees;
 
-        if (history.isEmpty()) {
-            history.add(new HistorySample(hx, hy, deg));
+        if (historyCount == 0) {
+            pushHistorySample(hx, hy, deg);
         } else {
-            HistorySample last = history.get(history.size() - 1);
-            float dist = (float) Math.hypot(hx - last.x, hy - last.y);
+            int lastIdx = historyPhysicalIndex(historyCount - 1);
+            float lastX = historyX[lastIdx];
+            float lastY = historyY[lastIdx];
+            float lastDeg = historyDeg[lastIdx];
+            float dist = (float) Math.hypot(hx - lastX, hy - lastY);
             if (dist > 0.10f) {
-                // High-frequency sub-frame interpolation so segments never tear apart at lightning speed
                 int steps = Math.min(48, Math.max(2, (int) Math.ceil(dist / 0.10f)));
-                float angleDelta = deg - last.headingDeg;
+                float angleDelta = deg - lastDeg;
                 while (angleDelta > 180f) angleDelta -= 360f;
                 while (angleDelta < -180f) angleDelta += 360f;
                 for (int i = 1; i <= steps; i++) {
                     float t = i / (float) steps;
-                    history.add(new HistorySample(
-                        MathUtils.lerp(last.x, hx, t),
-                        MathUtils.lerp(last.y, hy, t),
-                        last.headingDeg + angleDelta * t
-                    ));
+                    pushHistorySample(
+                        MathUtils.lerp(lastX, hx, t),
+                        MathUtils.lerp(lastY, hy, t),
+                        lastDeg + angleDelta * t
+                    );
                 }
             } else if (dist >= 0.015f) {
-                history.add(new HistorySample(hx, hy, deg));
+                pushHistorySample(hx, hy, deg);
             }
         }
 
@@ -1144,7 +1471,7 @@ public class FakeDragon extends Boss {
     }
 
     private void updateSegmentsFromHistory() {
-        if (history.size() < 2) {
+        if (historyCount < 2) {
             return;
         }
         for (int s = 0; s < segments.size(); s++) {
@@ -1152,19 +1479,24 @@ public class FakeDragon extends Boss {
             float accumulated = 0f;
             boolean placed = false;
 
-            for (int i = history.size() - 1; i > 0; i--) {
-                HistorySample a = history.get(i);
-                HistorySample b = history.get(i - 1);
-                float segLen = (float) Math.hypot(b.x - a.x, b.y - a.y);
+            for (int i = historyCount - 1; i > 0; i--) {
+                int idxA = historyPhysicalIndex(i);
+                int idxB = historyPhysicalIndex(i - 1);
+                float ax = historyX[idxA];
+                float ay = historyY[idxA];
+                float bx = historyX[idxB];
+                float by = historyY[idxB];
+                float segLen = (float) Math.hypot(bx - ax, by - ay);
                 if (segLen <= 0.00001f) {
                     continue;
                 }
                 if (accumulated + segLen >= targetDist) {
                     float t = (targetDist - accumulated) / segLen;
-                    float ix = MathUtils.lerp(a.x, b.x, t);
-                    float iy = MathUtils.lerp(a.y, b.y, t);
-                    segments.get(s).setCenter(ix, iy);
-                    segments.get(s).setRotationDeg(a.headingDeg);
+                    float ix = MathUtils.lerp(ax, bx, t);
+                    float iy = MathUtils.lerp(ay, by, t);
+                    DragonSegment seg = segments.get(s);
+                    seg.setCenter(ix, iy);
+                    seg.setRotationDeg(historyDeg[idxA]);
                     placed = true;
                     break;
                 }
@@ -1172,28 +1504,31 @@ public class FakeDragon extends Boss {
             }
 
             if (!placed) {
-                HistorySample oldest = history.get(0);
-                segments.get(s).setCenter(oldest.x, oldest.y);
-                segments.get(s).setRotationDeg(oldest.headingDeg);
+                int oldestIdx = historyPhysicalIndex(0);
+                DragonSegment seg = segments.get(s);
+                seg.setCenter(historyX[oldestIdx], historyY[oldestIdx]);
+                seg.setRotationDeg(historyDeg[oldestIdx]);
             }
         }
+        hitboxCacheDirty = true;
     }
 
     private void trimHistoryBuffer() {
         float maxDist = (segments.size() + 10) * segmentSpacing;
         float accumulated = 0f;
         int keepFrom = 0;
-        for (int i = history.size() - 1; i > 0; i--) {
-            HistorySample a = history.get(i);
-            HistorySample b = history.get(i - 1);
-            accumulated += (float) Math.hypot(b.x - a.x, b.y - a.y);
+        for (int i = historyCount - 1; i > 0; i--) {
+            int idxA = historyPhysicalIndex(i);
+            int idxB = historyPhysicalIndex(i - 1);
+            accumulated += (float) Math.hypot(historyX[idxB] - historyX[idxA], historyY[idxB] - historyY[idxA]);
             if (accumulated >= maxDist) {
                 keepFrom = i - 1;
                 break;
             }
         }
         if (keepFrom > 0) {
-            history.subList(0, keepFrom).clear();
+            historyStart = (historyStart + keepFrom) % HISTORY_CAPACITY;
+            historyCount -= keepFrom;
         }
     }
 
@@ -1275,10 +1610,22 @@ public class FakeDragon extends Boss {
         shieldFlashTimer = 0f;
         shieldDeflectCooldown = 0f;
         telegraphing = false;
-        transitionState = TransitionState.NONE;
-        transitionTimer = 0f;
-        wallBreachImpacted = false;
+        transitionState = BossTransitionState.NONE;
+        transitionPhaseTimer = 0f;
+        mouthGrabLatched = false;
+        barrierBreachPublished = false;
         hasBreachedWall = false;
+        hasBreachedFloor = false;
+        externalChamberTransitionBound = false;
+        volcanicAwakened = (target == Stage.STAGE_3_BULLET_HELL_CORE);
+        stage2TeleportCount = 0;
+        lastTeleportDepartedOutOfView = true;
+        lastTeleportArrivedOutOfView = true;
+        stage3VerticalAlignCount = 0;
+        lastVerticalAlignWasOutOfView = true;
+        if (lastPlayer != null) {
+            lastPlayer.setGrabbedByBoss(false);
+        }
         stunTimer = 0f;
         volcanicParticleTimer = 0f;
         slimeDropTimer = 0f;
@@ -1291,11 +1638,13 @@ public class FakeDragon extends Boss {
             seg.setActive(true);
         }
         this.active = true;
+        hitboxCacheDirty = true;
 
         this.hp = checkpointHpForStage(target);
         resetStagePatterns();
         currentStage = target;
         beginStage(target, false);
+        publishBossHudState();
     }
 
     private void resetStagePatterns() {
@@ -1312,66 +1661,134 @@ public class FakeDragon extends Boss {
         resetStagePatterns();
         if (from == Stage.STAGE_1_BURROW_RUSH && to == Stage.STAGE_2_SIDE_SWEEPS) {
             float centerX = mapBounds.x + mapBounds.width * 0.5f;
-            wallBreachSide = (getHeadCenterX() < centerX) ? -1 : 1;
-            wallBreachX = wallBreachSide < 0 ? mapBounds.x : (mapBounds.x + mapBounds.width);
-            wallBreachY = MathUtils.clamp(getHeadCenterY(), mapBounds.y + 6.0f, mapBounds.y + mapBounds.height - 6.0f);
-            transitionState = TransitionState.WALL_BREACH;
-            transitionTimer = 0f;
-            wallBreachImpacted = false;
+            int wallSide = (getHeadCenterX() < centerX) ? -1 : 1;
+            transitionTargetLayout = BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER;
+            transitionTraverseDuration = 1.20f;
+            transitionBreachX = wallSide < 0 ? mapBounds.x : (mapBounds.x + mapBounds.width);
+            transitionBreachY = MathUtils.clamp(getHeadCenterY(), mapBounds.y + 6.0f, mapBounds.y + mapBounds.height - 6.0f);
+            transitionReleaseX = centerX;
+            transitionReleaseY = mapBounds.y + 8.5f;
+            transitionDestBounds.set(mapBounds);
+            externalChamberTransitionBound = false;
+            transitionState = BossTransitionState.GRAB_LATCH;
+            transitionPhaseTimer = 0f;
+            mouthGrabLatched = false;
+            barrierBreachPublished = false;
+            hasBreachedWall = false;
+            volcanicAwakened = false;
+            useSegmentedHitboxes = true;
+            if (lastPlayer != null) {
+                lastPlayer.triggerInvulnerability(2.20f);
+            }
+        } else if (to == Stage.STAGE_3_BULLET_HELL_CORE) {
+            float centerX = mapBounds.x + mapBounds.width * 0.5f;
+            transitionTargetLayout = BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM;
+            transitionTraverseDuration = 1.30f;
+            transitionBreachX = centerX;
+            transitionBreachY = mapBounds.y;
+            transitionReleaseX = mapBounds.x + mapBounds.width * 0.25f;
+            transitionReleaseY = mapBounds.y + 7.5f;
+            transitionDestBounds.set(mapBounds);
+            externalChamberTransitionBound = false;
+            transitionState = BossTransitionState.GRAB_LATCH;
+            transitionPhaseTimer = 0f;
+            mouthGrabLatched = false;
+            barrierBreachPublished = false;
+            hasBreachedFloor = false;
+            volcanicAwakened = false;
+            useSegmentedHitboxes = true;
+            if (lastPlayer != null) {
+                lastPlayer.setGrabbedByBoss(false);
+                lastPlayer.triggerInvulnerability(2.35f);
+            }
         }
         beginStage(to, true);
+        if (transitionState != BossTransitionState.NONE) {
+            GameEventBus.getInstance().publish(
+                GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN,
+                transitionTargetLayout
+            );
+        }
     }
 
     private void beginStage(Stage to, boolean announce) {
         if (to == Stage.STAGE_2_SIDE_SWEEPS) {
-            stage2Movement.reset();
-            setMovementPattern(stage2Movement);
-            slimeDropTimer = 0f;
-            orbSpawnTimer = STAGE_2_FIRST_ORB_DELAY - 1.0f;
-            useSegmentedHitboxes = true;
-            if (announce) {
-                GameEventBus.getInstance().publish(
-                    GameEventBus.GameEvent.BOSS_STAGE_CHANGED,
-                    new EffectManager.StageChangePayload(getHeadCenterX(), getHeadCenterY(), 2)
-                );
-            }
+            activeStageStrategy = stage2Strategy;
         } else if (to == Stage.STAGE_3_BULLET_HELL_CORE) {
-            transitionState = TransitionState.NONE;
-            stage3Movement.reset();
-            setMovementPattern(stage3Movement);
-            stage3CycleTimer = 0f;
-            stage3PatternIndex = 0;
-            stage3OrbSpawnTimer = STAGE_3_FIRST_ORB_DELAY;
-            stage3OrbWaveCounter = 0;
-            stage3HpAtEntry = Math.max(1f, hp);
-            stage3DrainAccumulator = 0f;
-            waitingForFinisher = false;
-            useSegmentedHitboxes = false;
+            activeStageStrategy = stage3Strategy;
+        } else {
+            activeStageStrategy = stage1Strategy;
+        }
+        activeStageStrategy.reset();
+        activeStageStrategy.onEnter(this, announce);
+        publishBossHudState();
+    }
+
+    public void prepareStage1Entry() {
+        stage1Movement.rerollSurge();
+        setMovementPattern(stage1Movement);
+        useSegmentedHitboxes = true;
+        hitboxCacheDirty = true;
+    }
+
+    public void prepareStage2Entry(boolean announce) {
+        stage2Movement.reset();
+        setMovementPattern(stage2Movement);
+        slimeDropTimer = 0f;
+        orbSpawnTimer = STAGE_2_FIRST_ORB_DELAY - 1.0f;
+        useSegmentedHitboxes = true;
+        hitboxCacheDirty = true;
+        if (announce) {
+            GameEventBus.getInstance().publish(
+                GameEventBus.GameEvent.BOSS_STAGE_CHANGED,
+                new EffectManager.StageChangePayload(getHeadCenterX(), getHeadCenterY(), 2)
+            );
+        }
+    }
+
+    public void prepareStage3Entry(boolean announce) {
+        stage3Movement.reset();
+        setMovementPattern(stage3Movement);
+        stage3CycleTimer = 0f;
+        stage3PatternIndex = 0;
+        stage3OrbSpawnTimer = STAGE_3_FIRST_ORB_DELAY;
+        stage3OrbWaveCounter = 0;
+        stage3HpAtEntry = Math.max(1f, hp);
+        stage3DrainAccumulator = 0f;
+        stage3VerticalAlignCount = 0;
+        lastVerticalAlignWasOutOfView = true;
+        waitingForFinisher = false;
+
+        if (isInBossTransition()) {
+            useSegmentedHitboxes = true;
+            hitboxCacheDirty = true;
+        } else {
+            volcanicAwakened = true;
+            lastVerticalAlignWasOutOfView = true;
             for (DragonSegment seg : segments) {
                 seg.setActive(true);
             }
             float centerX = mapBounds.x + mapBounds.width * 0.5f;
             float topAirY = mapBounds.y + mapBounds.height - 2.0f;
             stage3Movement.snapAlignedAt(centerX);
-            alignVerticalColumn(centerX, topAirY);
+            useSegmentedHitboxes = true;
+            alignVerticalColumn(centerX, topAirY, false);
             spawnShieldPillars();
-            if (hp <= 1) {
-                enterStage3FinisherLock(lastBulletManager);
-            }
-            if (announce) {
-                GameEventBus.getInstance().publish(
-                    GameEventBus.GameEvent.BOSS_STAGE_CHANGED,
-                    new EffectManager.StageChangePayload(getHeadCenterX(), getHeadCenterY(), 3)
-                );
+        }
+        if (hp <= 1) {
+            enterStage3FinisherLock(lastBulletManager);
+        }
+        if (announce) {
+            GameEventBus.getInstance().publish(
+                GameEventBus.GameEvent.BOSS_STAGE_CHANGED,
+                new EffectManager.StageChangePayload(getHeadCenterX(), getHeadCenterY(), 3)
+            );
+            if (!isInBossTransition()) {
                 GameEventBus.getInstance().publish(
                     GameEventBus.GameEvent.BOSS_VOLCANIC_AWAKENING,
-                    new EffectManager.PointPayload(centerX, mapBounds.y + mapBounds.height * 0.5f)
+                    new EffectManager.PointPayload(mapBounds.x + mapBounds.width * 0.5f, mapBounds.y + mapBounds.height * 0.5f)
                 );
             }
-        } else {
-            stage1Movement.rerollSurge();
-            setMovementPattern(stage1Movement);
-            useSegmentedHitboxes = true;
         }
     }
 
@@ -1420,7 +1837,7 @@ public class FakeDragon extends Boss {
         float dirX,
         float dirY
     ) {
-        if (!active || !isAlive() || dying || damage <= 0) {
+        if (!active || !isAlive() || dying || damage <= 0 || isTransitionInvulnerable() || isStage3ExitingView()) {
             return false;
         }
         // Stage 3 barrier field: every incoming hit (swing, bomb, stalactite, bullet) is deflected
@@ -1477,6 +1894,7 @@ public class FakeDragon extends Boss {
                 enterStage3FinisherLock(lastBulletManager);
             }
         }
+        publishBossHudState();
         return defeated;
     }
 
@@ -1496,6 +1914,7 @@ public class FakeDragon extends Boss {
             GameEventBus.GameEvent.BOSS_DEATH_STARTED,
             new EffectManager.PointPayload(getHeadCenterX(), getHeadCenterY())
         );
+        publishBossHudState();
     }
 
     @Override
@@ -1508,19 +1927,74 @@ public class FakeDragon extends Boss {
         for (DragonSegment seg : segments) {
             seg.destroy();
         }
+        hitboxCacheDirty = true;
+        publishBossHudState();
+    }
+
+    private void refreshHitboxCache() {
+        if (!useSegmentedHitboxes) {
+            broadPhaseBounds.set(coreColumnHitbox);
+            hitboxCacheDirty = false;
+            return;
+        }
+        cachedHitboxes.clear();
+        Rectangle head = super.getCoreHitbox();
+        cachedHitboxes.add(head);
+        float minX = head.x;
+        float minY = head.y;
+        float maxX = head.x + head.width;
+        float maxY = head.y + head.height;
+
+        for (int i = 0; i < segments.size(); i++) {
+            DragonSegment seg = segments.get(i);
+            if (!seg.isActive()) continue;
+            Rectangle sb = seg.getCoreHitbox();
+            cachedHitboxes.add(sb);
+            if (sb.x < minX) minX = sb.x;
+            if (sb.y < minY) minY = sb.y;
+            if (sb.x + sb.width > maxX) maxX = sb.x + sb.width;
+            if (sb.y + sb.height > maxY) maxY = sb.y + sb.height;
+        }
+        broadPhaseBounds.set(minX, minY, maxX - minX, maxY - minY);
+        hitboxCacheDirty = false;
+    }
+
+    /**
+     * Returns the broad-phase enclosing AABB over FakeDragon's active head & all active segments
+     * without allocating memory.
+     */
+    public Rectangle getBroadPhaseBounds() {
+        if (hitboxCacheDirty) {
+            refreshHitboxCache();
+        }
+        return broadPhaseBounds;
+    }
+
+    /**
+     * Fast O(1) broad-phase AABB overlap pre-check to cull narrow 60-segment checks.
+     */
+    public boolean overlapsBroadPhase(Rectangle other) {
+        if (!active || other == null) {
+            return false;
+        }
+        if (hitboxCacheDirty) {
+            refreshHitboxCache();
+        }
+        return broadPhaseBounds.overlaps(other);
     }
 
     @Override
     public Rectangle getCoreHitbox() {
         if (!useSegmentedHitboxes) {
-            return new Rectangle(coreColumnHitbox);
+            cachedCoreHitbox.set(coreColumnHitbox);
+            return cachedCoreHitbox;
         }
         return super.getCoreHitbox();
     }
 
     /**
-     * Returns all active hitboxes for collision checks:
-     * - Stages 1 & 2: head hitbox + all segment hitboxes.
+     * Returns a zero-allocation cached list of all active hitboxes for collision checks:
+     * - Stages 1 & 2: head hitbox + all active segment hitboxes.
      * - Stage 3: single central vertical rectangle hitbox.
      */
     public List<Rectangle> getActiveHitboxes() {
@@ -1528,21 +2002,17 @@ public class FakeDragon extends Boss {
             return Collections.emptyList();
         }
         if (!useSegmentedHitboxes) {
-            return Collections.singletonList(new Rectangle(coreColumnHitbox));
+            return singleColumnHitboxView;
         }
-        List<Rectangle> boxes = new ArrayList<>(segments.size() + 1);
-        boxes.add(super.getCoreHitbox());
-        for (DragonSegment seg : segments) {
-            if (seg.isActive()) {
-                boxes.add(seg.getCoreHitbox());
-            }
+        if (hitboxCacheDirty) {
+            refreshHitboxCache();
         }
-        return boxes;
+        return cachedHitboxesView;
     }
 
     @Override
     public void onCollision(Collidable other) {
-        if (!active || dying || !isAlive()) {
+        if (!active || dying || !isAlive() || isTransitionInvulnerable() || isStage3ExitingView()) {
             return;
         }
         if (other instanceof Player player) {
@@ -1554,7 +2024,7 @@ public class FakeDragon extends Boss {
     }
 
     public void onSegmentCollision(DragonSegment segment, Player player) {
-        if (player != null && active && !dying && isAlive()) {
+        if (player != null && active && !dying && isAlive() && !isTransitionInvulnerable() && !isStage3ExitingView()) {
             if (player instanceof PlayerController pc && pc.isInvulnerable()) {
                 return;
             }
@@ -1566,7 +2036,7 @@ public class FakeDragon extends Boss {
         if (!active || batch == null || blockTexture == null) {
             return;
         }
-        Color prev = batch.getColor();
+        prevBatchColor.set(batch.getColor());
         float telegraphPulse = telegraphing ? (0.5f + 0.5f * MathUtils.sin(stateTime * 28f)) : 0f;
 
         for (SlimeHazard hazard : slimeHazards) {
@@ -1592,7 +2062,7 @@ public class FakeDragon extends Boss {
             segments.get(i).render(batch, blockTexture, effectiveFlash, telegraphPulse, volcanicForm);
         }
 
-        // Eocaecilia head with crest & eye accents (molten crimson-red in Stage 3 Volcanic Form)
+        // Eocaecilia head with crest & eye accents (molten crimson-red in Stage 2/3 Volcanic Form)
         float headDeg = currentHeadingRad * MathUtils.radiansToDegrees;
         float magmaPulse = volcanicForm ? (0.5f + 0.5f * MathUtils.sin(stateTime * 11f)) : 0f;
         if (hitFlashTimer > 0f) {
@@ -1600,8 +2070,7 @@ public class FakeDragon extends Boss {
         } else if (volcanicForm) {
             batch.setColor(1.0f, 0.22f + 0.16f * magmaPulse, 0.10f, 1.0f);
         } else if (telegraphing) {
-            boolean blitz = stage2Movement.isBlitzTelegraph();
-            batch.setColor(1.0f, blitz ? (0.36f + 0.45f * telegraphPulse) : (0.55f + 0.35f * telegraphPulse), blitz ? 0.12f : 0.20f, 1.0f);
+            batch.setColor(0.55f + 0.40f * telegraphPulse, 0.88f + 0.12f * telegraphPulse, 1.0f, 1.0f);
         } else {
             batch.setColor(color);
         }
@@ -1626,19 +2095,19 @@ public class FakeDragon extends Boss {
         batch.setColor(hitFlashTimer > 0f
             ? Color.WHITE
             : (volcanicForm
-                ? new Color(1.0f, 0.95f, 0.72f, 1f)
-                : (telegraphing ? Color.YELLOW : new Color(1.0f, 0.88f, 0.35f, 1f))));
+                ? VOLCANIC_EYE_COLOR
+                : (telegraphing ? Color.YELLOW : NORMAL_EYE_COLOR)));
         batch.draw(blockTexture, eyeX - 0.14f, eyeY - 0.14f, 0.28f, 0.28f);
 
         if (isShieldActive()) {
             renderShieldField(batch, blockTexture);
         }
-        batch.setColor(prev);
+        batch.setColor(prevBatchColor);
     }
 
     /**
-     * Computes tight world-space bounds over the active head and active body segments.
-     * Returns {@code null} if no visible body exists or if dimensions collapse below 0.25u.
+     * Computes tight world-space bounds over the active head and active body segments
+     * without heap allocations. Returns {@code null} if dimensions collapse below 0.25u.
      */
     public Rectangle computeVisibleBodyBounds() {
         if (!active || width < 0.25f || height < 0.25f) {
@@ -1648,19 +2117,22 @@ public class FakeDragon extends Boss {
         float minY = y;
         float maxX = x + width;
         float maxY = y + height;
-        for (DragonSegment seg : segments) {
+        for (int i = 0; i < segments.size(); i++) {
+            DragonSegment seg = segments.get(i);
             if (!seg.isActive()) continue;
-            minX = Math.min(minX, seg.getX());
-            minY = Math.min(minY, seg.getY());
-            maxX = Math.max(maxX, seg.getX() + seg.getWidth());
-            maxY = Math.max(maxY, seg.getY() + seg.getHeight());
+            float sx = seg.getX();
+            float sy = seg.getY();
+            if (sx < minX) minX = sx;
+            if (sy < minY) minY = sy;
+            if (sx + seg.getWidth() > maxX) maxX = sx + seg.getWidth();
+            if (sy + seg.getHeight() > maxY) maxY = sy + seg.getHeight();
         }
         float bw = maxX - minX;
         float bh = maxY - minY;
         if (bw < 0.25f || bh < 0.25f) {
             return null;
         }
-        return new Rectangle(minX, minY, bw, bh);
+        return cachedVisibleBounds.set(minX, minY, bw, bh);
     }
 
     /**
@@ -1682,9 +2154,13 @@ public class FakeDragon extends Boss {
 
         float pad = 0.55f + 0.12f * pulse;
         float fx = body.x - pad;
-        float fy = body.y - pad;
+        float fy = Math.max(mapBounds.y, body.y - pad);
+        float fTop = body.y + body.height + pad;
         float fw = body.width + pad * 2f;
-        float fh = body.height + pad * 2f;
+        float fh = fTop - fy;
+        if (fh < 0.5f) {
+            return;
+        }
         float baseAlpha = (0.12f + 0.10f * pulse) * (0.40f + 0.60f * strength) + 0.30f * flash;
 
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
@@ -1790,32 +2266,32 @@ public class FakeDragon extends Boss {
         float endX = rx + dx * lineLen;
         float endY = ry + dy * lineLen;
         float outerThickness = MathUtils.lerp(0.50f, 0.22f, progress);
-        batch.setColor(1.0f, 0.28f + 0.20f * progress, 0.16f, 0.16f + 0.26f * progress);
+        batch.setColor(0.38f, 0.72f + 0.20f * progress, 1.0f, 0.16f + 0.26f * progress);
         drawBeam(batch, tex, rx, ry, endX, endY, outerThickness);
 
         float coreThickness = MathUtils.lerp(0.08f, 0.16f, progress);
         boolean blitz = stage2Movement.isBlitzTelegraph();
         batch.setColor(
+            blitz ? (0.72f + 0.25f * pulse) : 0.65f,
+            0.88f + 0.12f * pulse,
             1.0f,
-            blitz ? (0.45f + 0.50f * pulse) : (0.82f + 0.16f * pulse),
-            blitz ? (0.16f + 0.35f * progress) : (0.36f + 0.50f * progress),
             0.48f + 0.45f * progress
         );
         drawBeam(batch, tex, rx, ry, endX, endY, coreThickness);
 
         // Locked target crosshair ring on the player's locked coordinates
         float retRadius = MathUtils.lerp(1.45f, 0.55f, progress);
-        batch.setColor(1.0f, 0.65f, 0.25f, 0.40f + 0.45f * progress);
+        batch.setColor(0.65f, 0.92f, 1.0f, 0.40f + 0.45f * progress);
         drawBeam(batch, tex, tx - retRadius, ty, tx + retRadius, ty, 0.08f);
         drawBeam(batch, tex, tx, ty - retRadius, tx, ty + retRadius, 0.08f);
 
         // Spatial rift core & brackets at peripheral anchor edge
         float rRadius = MathUtils.lerp(1.9f, 0.85f, progress);
-        batch.setColor(1.0f, 0.55f + 0.35f * pulse, 0.32f, 0.55f + 0.40f * progress);
+        batch.setColor(0.62f, 0.88f + 0.12f * pulse, 1.0f, 0.55f + 0.40f * progress);
         drawContractingRiftBrackets(batch, tex, rx, ry, rRadius, 0.45f);
 
         float coreSize = 0.55f + 0.45f * progress;
-        batch.setColor(1.0f, 0.90f, 0.55f, 0.65f + 0.32f * pulse);
+        batch.setColor(0.85f, 0.96f, 1.0f, 0.65f + 0.32f * pulse);
         batch.draw(
             tex,
             rx - coreSize * 0.5f, ry - coreSize * 0.5f,
@@ -1904,6 +2380,7 @@ public class FakeDragon extends Boss {
     public void setHeadCenter(float cx, float cy) {
         this.x = cx - width * 0.5f;
         this.y = cy - height * 0.5f;
+        hitboxCacheDirty = true;
     }
 
     private static float normalizeAngleRad(float angleRad) {
@@ -1961,7 +2438,63 @@ public class FakeDragon extends Boss {
     }
 
     public Rectangle getMapBounds() {
-        return new Rectangle(mapBounds);
+        return scratchReturnMapBounds.set(mapBounds);
+    }
+
+    public void setPlayerViewBounds(float x, float y, float width, float height) {
+        this.playerViewBounds.set(x, y, Math.max(1f, width), Math.max(1f, height));
+        this.hasExplicitPlayerViewBounds = true;
+    }
+
+    public void clearPlayerViewBounds() {
+        this.hasExplicitPlayerViewBounds = false;
+    }
+
+    public Rectangle getEffectivePlayerViewBounds() {
+        if (hasExplicitPlayerViewBounds) {
+            return playerViewBounds;
+        }
+        return scratchEffectiveViewBounds.set(
+            targetX - DEFAULT_PLAYER_VIEW_W * 0.5f,
+            targetY - DEFAULT_PLAYER_VIEW_H * 0.5f + 1.5f,
+            DEFAULT_PLAYER_VIEW_W,
+            DEFAULT_PLAYER_VIEW_H
+        );
+    }
+
+    public boolean isCompletelyOutOfPlayerView(float pad) {
+        Rectangle body = computeVisibleBodyBounds();
+        if (body == null) {
+            return true;
+        }
+        Rectangle view = getEffectivePlayerViewBounds();
+        scratchPaddedViewBounds.set(
+            view.x - pad,
+            view.y - pad,
+            view.width + pad * 2.0f,
+            view.height + pad * 2.0f
+        );
+        return !scratchPaddedViewBounds.overlaps(body);
+    }
+
+    public int getStage2TeleportCount() {
+        return stage2TeleportCount;
+    }
+
+    public boolean wasLastTeleportDepartedOutOfView() {
+        return lastTeleportDepartedOutOfView;
+    }
+
+    public boolean wasLastTeleportArrivedOutOfView() {
+        return lastTeleportArrivedOutOfView;
+    }
+
+    public int getStage3VerticalAlignCount() {
+        return stage3VerticalAlignCount;
+    }
+
+    public boolean wasLastVerticalAlignOutOfView() {
+        return lastVerticalAlignWasOutOfView;
     }
 
     public int getStage3PatternIndex() {
@@ -2001,14 +2534,41 @@ public class FakeDragon extends Boss {
     }
 
     public boolean isVolcanicForm() {
-        return currentStage == Stage.STAGE_3_BULLET_HELL_CORE && !dying;
+        return currentStage == Stage.STAGE_3_BULLET_HELL_CORE
+            && !dying
+            && (transitionState == BossTransitionState.NONE || volcanicAwakened);
+    }
+
+    /**
+     * Publishes updated boss telemetry to Observer HUD listeners via {@link GameEventBus.GameEvent#HUD_BOSS_UPDATED}
+     * without heap allocations.
+     */
+    public void publishBossHudState() {
+        boolean awake = active && isAlive();
+        boolean shielded = awake && isShieldActive();
+        bossHudPayload.bossAwake = awake;
+        bossHudPayload.bossHp = awake ? hp : 0;
+        bossHudPayload.bossMaxHp = awake ? maxHP : 1;
+        bossHudPayload.bossName = name != null ? name : "Eocaecilia";
+        bossHudPayload.bossShielded = shielded;
+        bossHudPayload.remainingPillars = shielded ? getActiveShieldPillarCount() : 0;
+        bossHudPayload.bossFinisherLocked = awake && waitingForFinisher && !shielded;
+        if (!awake) {
+            bossHudPayload.bossBarColor.set(HUD_BAR_STAGE1);
+        } else if (shielded) {
+            bossHudPayload.bossBarColor.set(HUD_BAR_SHIELDED);
+        } else if (currentStage == Stage.STAGE_2_SIDE_SWEEPS) {
+            bossHudPayload.bossBarColor.set(HUD_BAR_STAGE2);
+        } else if (currentStage == Stage.STAGE_3_BULLET_HELL_CORE) {
+            bossHudPayload.bossBarColor.set(HUD_BAR_STAGE3);
+        } else {
+            bossHudPayload.bossBarColor.set(HUD_BAR_STAGE1);
+        }
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.HUD_BOSS_UPDATED, bossHudPayload);
     }
 
     public void applyStalactiteStun(float seconds) {
-        if (!active || dying || !isAlive() || seconds <= 0f) {
-            return;
-        }
-        stunTimer = Math.max(stunTimer, seconds);
+        stunTimer = 0f;
     }
 
     public boolean isStunned() {
@@ -2019,12 +2579,24 @@ public class FakeDragon extends Boss {
         return stunTimer;
     }
 
-    public TransitionState getTransitionState() {
+    public BossTransitionState getTransitionState() {
         return transitionState;
+    }
+
+    public boolean isInBossTransition() {
+        return transitionState != BossTransitionState.NONE;
     }
 
     public boolean hasBreachedWall() {
         return hasBreachedWall;
+    }
+
+    public boolean hasBreachedFloor() {
+        return hasBreachedFloor;
+    }
+
+    public BoxRoom.ArenaLayout getTransitionTargetLayout() {
+        return transitionTargetLayout;
     }
 
     public DragonDashSweepMovement getStage2Movement() {

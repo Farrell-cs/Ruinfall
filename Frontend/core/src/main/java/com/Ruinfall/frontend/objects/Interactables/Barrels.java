@@ -35,6 +35,13 @@ public class Barrels extends Rock {
     private static final float HIT_SHAKE_DURATION = 0.10f;
     public static final float MIN_RESPAWN_DELAY = 8.0f;
     public static final float MAX_RESPAWN_DELAY = 12.0f;
+    public static final float STAGE2_MIN_RESPAWN_DELAY = 3.0f;
+    public static final float STAGE2_MAX_RESPAWN_DELAY = 5.0f;
+
+    private static final Color FLASH_BAND_COLOR = new Color(1.0f, 0.96f, 0.85f, 1.0f);
+    private static final Color IRON_BAND_COLOR = new Color(0.22f, 0.24f, 0.28f, 1.0f);
+    private static final Color EMBER_CRACK_COLOR = new Color(1.0f, 0.52f, 0.12f, 0.95f);
+    private static final Color DARK_CRACK_COLOR = new Color(0.14f, 0.08f, 0.04f, 0.92f);
 
     private float initialX;
     private float initialY;
@@ -47,6 +54,8 @@ public class Barrels extends Rock {
     private float hitShakeTimer = 0f;
     private boolean respawnPending = false;
     private float respawnTimer = 0f;
+    private float minRespawnDelay = MIN_RESPAWN_DELAY;
+    private float maxRespawnDelay = MAX_RESPAWN_DELAY;
     private boolean bossStage = false;
 
     // ------------------------------------------------------------------ //
@@ -128,6 +137,19 @@ public class Barrels extends Rock {
         this.respawnTimer = Math.max(0f, seconds);
     }
 
+    public void setRespawnDelayRange(float minDelay, float maxDelay) {
+        this.minRespawnDelay = Math.max(0.5f, minDelay);
+        this.maxRespawnDelay = Math.max(this.minRespawnDelay, maxDelay);
+    }
+
+    public float getMinRespawnDelay() {
+        return minRespawnDelay;
+    }
+
+    public float getMaxRespawnDelay() {
+        return maxRespawnDelay;
+    }
+
     @Override
     public void update(float delta) {
         stateTime += delta;
@@ -181,7 +203,7 @@ public class Barrels extends Rock {
             );
         } else if (!active && !respawnPending) {
             respawnPending = true;
-            respawnTimer = MathUtils.random(MIN_RESPAWN_DELAY, MAX_RESPAWN_DELAY);
+            respawnTimer = MathUtils.random(minRespawnDelay, maxRespawnDelay);
         }
     }
 
@@ -236,20 +258,14 @@ public class Barrels extends Rock {
         batch.draw(blockTexture, drawX, drawY, width, height);
 
         // 2. Iron reinforcement bands (top & bottom hoops)
-        Color bandColor = hitFlashTimer > 0f
-            ? new Color(1.0f, 0.96f, 0.85f, 1.0f)
-            : new Color(0.22f, 0.24f, 0.28f, 1.0f);
-        batch.setColor(bandColor);
+        batch.setColor(hitFlashTimer > 0f ? FLASH_BAND_COLOR : IRON_BAND_COLOR);
         float bandH = height * 0.11f;
         batch.draw(blockTexture, drawX - 0.03f, drawY + height * 0.16f, width + 0.06f, bandH);
         batch.draw(blockTexture, drawX - 0.03f, drawY + height * 0.73f, width + 0.06f, bandH);
 
         // 3. Visual crack overlays based on damage stage
         if (damageStage >= 1) {
-            Color crackColor = (damageStage == 2)
-                ? new Color(1.0f, 0.52f, 0.12f, 0.95f)  // glowing ember cracks at 1 HP
-                : new Color(0.14f, 0.08f, 0.04f, 0.92f); // dark split wood cracks at 2 HP
-            batch.setColor(crackColor);
+            batch.setColor(damageStage == 2 ? EMBER_CRACK_COLOR : DARK_CRACK_COLOR);
 
             // Primary diagonal crack across center
             drawCrackLine(batch, blockTexture, drawX + width * 0.25f, drawY + height * 0.72f, width * 0.48f, 0.07f, -38f);
@@ -309,22 +325,35 @@ public class Barrels extends Rock {
         float radiusSq = explosionRadius * explosionRadius;
 
         if (boss != null && boss.isActive() && boss.isAlive()) {
-            for (Rectangle box : boss.getActiveHitboxes()) {
-                float bx = box.x + box.width * 0.5f;
-                float by = box.y + box.height * 0.5f;
-                float dx = bx - cx;
-                float dy = by - cy;
-                if (dx * dx + dy * dy <= radiusSq) {
-                    float dist = (float) Math.sqrt(Math.max(0.0001f, dx * dx + dy * dy));
-                    boss.takeDamage(explosionDamage, FakeDragon.DamageSource.EXPLOSION, bx, by, dx / dist, dy / dist);
-                    break;
+            Rectangle broad = boss.getBroadPhaseBounds();
+            if (broad != null) {
+                float nearestX = MathUtils.clamp(cx, broad.x, broad.x + broad.width);
+                float nearestY = MathUtils.clamp(cy, broad.y, broad.y + broad.height);
+                float bdx = nearestX - cx;
+                float bdy = nearestY - cy;
+                if (bdx * bdx + bdy * bdy <= radiusSq) {
+                    List<Rectangle> bossBoxes = boss.getActiveHitboxes();
+                    for (int i = 0; i < bossBoxes.size(); i++) {
+                        Rectangle box = bossBoxes.get(i);
+                        float bx = box.x + box.width * 0.5f;
+                        float by = box.y + box.height * 0.5f;
+                        float dx = bx - cx;
+                        float dy = by - cy;
+                        if (dx * dx + dy * dy <= radiusSq) {
+                            float dist = (float) Math.sqrt(Math.max(0.0001f, dx * dx + dy * dy));
+                            boss.takeDamage(explosionDamage, FakeDragon.DamageSource.EXPLOSION, bx, by, dx / dist, dy / dist);
+                            break;
+                        }
+                    }
                 }
             }
             boss.accelerateStage3Phase(0.75f);
         }
 
         if (bulletManager != null) {
-            for (Bullet b : bulletManager.getActiveBullets()) {
+            List<Bullet> activeBullets = bulletManager.getActiveBullets();
+            for (int i = 0; i < activeBullets.size(); i++) {
+                Bullet b = activeBullets.get(i);
                 if (b.isDestroyed() || b.getIsPlayerBullet()) continue;
                 float bx = b.getX() + b.getWidth() * 0.5f;
                 float by = b.getY() + b.getHeight() * 0.5f;

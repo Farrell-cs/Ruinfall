@@ -49,7 +49,16 @@ public class CameraFollow {
     private Viewport viewport;
     private boolean focusOverrideActive = false;
     private final Vector2 focusPoint = new Vector2();
+    private boolean bossCarryTracking = false;
     private float targetZoom = 1.0f;
+    private float zoomPulseTimer = 0f;
+    private float zoomPulseDuration = 0f;
+    private float zoomPulsePeak = 1.0f;
+
+    // Reusable scratch vectors to eliminate per-frame allocations
+    private final Vector2 scratchTargetPos = new Vector2();
+    private final Vector2 scratchDesiredPos = new Vector2();
+    private final Vector2 scratchCameraPos = new Vector2();
 
     // Directional kick + trauma-based shake
     private final Vector2 shakeOffset = new Vector2();
@@ -153,8 +162,22 @@ public class CameraFollow {
         this.targetZoom = 1.0f;
     }
 
+    public void triggerZoomPulse(float peakZoom, float duration) {
+        this.zoomPulsePeak = MathUtils.clamp(peakZoom, 0.72f, 1.25f);
+        this.zoomPulseDuration = Math.max(0.15f, duration);
+        this.zoomPulseTimer = 0f;
+    }
+
     public boolean isFocusOverrideActive() {
         return focusOverrideActive;
+    }
+
+    public void setBossCarryTracking(boolean active) {
+        this.bossCarryTracking = active;
+    }
+
+    public boolean isBossCarryTracking() {
+        return bossCarryTracking;
     }
 
     public void snapToTarget() {
@@ -213,26 +236,37 @@ public class CameraFollow {
             updateDeadzoneAndLookAhead(dt);
             Vector2 desired;
             if (focusOverrideActive) {
-                desired = clampToWorldBounds(new Vector2(focusPoint));
+                scratchDesiredPos.set(focusPoint);
+                desired = clampToWorldBounds(scratchDesiredPos);
             } else if (currentRoom != null) {
                 desired = computeRoomClampedPosition(currentRoom);
             } else {
                 desired = clampToWorldBounds(computeTargetPosition());
             }
 
-            float followRate = focusOverrideActive ? 5.5f : smoothSpeed;
+            float followRate = focusOverrideActive ? 5.5f : (bossCarryTracking ? 16.0f : smoothSpeed);
             float expFactor = 1.0f - (float) Math.exp(-followRate * dt);
             baseCamPos.x = MathUtils.lerp(baseCamPos.x, desired.x, expFactor);
             baseCamPos.y = MathUtils.lerp(baseCamPos.y, desired.y, expFactor);
 
             if (worldBounds != null && currentRoom == null) {
-                Vector2 clamped = clampToWorldBounds(new Vector2(baseCamPos));
-                baseCamPos.set(clamped);
+                clampToWorldBounds(baseCamPos);
             }
         }
 
+        float effectiveTargetZoom = targetZoom;
+        if (zoomPulseDuration > 0f && !focusOverrideActive) {
+            zoomPulseTimer += dt;
+            if (zoomPulseTimer >= zoomPulseDuration) {
+                zoomPulseDuration = 0f;
+                zoomPulseTimer = 0f;
+            } else {
+                float p = MathUtils.sin((zoomPulseTimer / zoomPulseDuration) * MathUtils.PI);
+                effectiveTargetZoom = MathUtils.lerp(targetZoom, zoomPulsePeak, p);
+            }
+        }
         if (camera != null) {
-            camera.zoom = MathUtils.lerp(camera.zoom, targetZoom, 1.0f - (float) Math.exp(-4.5f * dt));
+            camera.zoom = MathUtils.lerp(camera.zoom, effectiveTargetZoom, 1.0f - (float) Math.exp(-6.5f * dt));
         }
 
         shakeOffset.setZero();
@@ -269,6 +303,11 @@ public class CameraFollow {
 
     private void updateDeadzoneAndLookAhead(float dt) {
         Vector2 playerPos = target.getMotor().getPosition();
+        if (bossCarryTracking) {
+            deadzoneFocus.set(playerPos.x + baseOffset.x, playerPos.y + 1.0f);
+            currentLookAheadX = 0.0f;
+            return;
+        }
         float focusX = playerPos.x + baseOffset.x;
         float focusY = playerPos.y + baseOffset.y;
 
@@ -300,7 +339,7 @@ public class CameraFollow {
 
     private Vector2 computeRoomClampedPosition(LushCaveStage.Room room) {
         if (room.singleScreen) {
-            return new Vector2(
+            return scratchDesiredPos.set(
                 (room.minX + room.maxX) * 0.5f,
                 (room.minY + room.maxY) * 0.5f
             );
@@ -323,7 +362,7 @@ public class CameraFollow {
             ? (room.minY + room.maxY) * 0.5f
             : MathUtils.clamp(desired.y, room.minY + halfH, room.maxY - halfH);
 
-        return new Vector2(cx, cy);
+        return scratchDesiredPos.set(cx, cy);
     }
 
     private Vector2 clampToWorldBounds(Vector2 pos) {
@@ -359,12 +398,12 @@ public class CameraFollow {
 
     public Vector2 getCameraPos() {
         return camera != null
-            ? new Vector2(camera.position.x, camera.position.y)
-            : new Vector2(baseCamPos.x + shakeOffset.x, baseCamPos.y + shakeOffset.y);
+            ? scratchCameraPos.set(camera.position.x, camera.position.y)
+            : scratchCameraPos.set(baseCamPos.x + shakeOffset.x, baseCamPos.y + shakeOffset.y);
     }
 
     private Vector2 computeTargetPosition() {
-        return new Vector2(deadzoneFocus.x + currentLookAheadX, deadzoneFocus.y);
+        return scratchTargetPos.set(deadzoneFocus.x + currentLookAheadX, deadzoneFocus.y);
     }
 
     public float getCurrentLookAheadX() {

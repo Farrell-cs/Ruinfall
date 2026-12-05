@@ -3,10 +3,24 @@ package com.Ruinfall.frontend.input;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
+import com.Ruinfall.frontend.PlayerController;
+import com.Ruinfall.frontend.commands.BombCommand;
+import com.Ruinfall.frontend.commands.Command;
+import com.Ruinfall.frontend.commands.DashCommand;
+import com.Ruinfall.frontend.commands.GrappleCommand;
+import com.Ruinfall.frontend.commands.JumpCommand;
+import com.Ruinfall.frontend.commands.MoveCommand;
+import com.Ruinfall.frontend.commands.SwingCommand;
+import com.Ruinfall.frontend.commands.UltimateCommand;
 import com.Ruinfall.frontend.core.MovementMath;
 import com.Ruinfall.frontend.systems.GameSettings;
 
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
+
 public class PlayerInputHandler {
+    private final Map<GameSettings.Action, Command> actionCommands = new EnumMap<>(GameSettings.Action.class);
     private final Vector2 rawMove = new Vector2();
     private int moveX;
     private int moveY;
@@ -200,6 +214,44 @@ public class PlayerInputHandler {
         return toggleDashesPressedThisFrame;
     }
 
+    public void bindDefaultPlayerCommands(PlayerController player) {
+        if (player == null) return;
+        actionCommands.put(GameSettings.Action.MOVE_LEFT, new MoveCommand(player, -1, 0));
+        actionCommands.put(GameSettings.Action.MOVE_RIGHT, new MoveCommand(player, 1, 0));
+        actionCommands.put(GameSettings.Action.JUMP, new JumpCommand(player));
+        actionCommands.put(GameSettings.Action.DASH, new DashCommand(player));
+        actionCommands.put(GameSettings.Action.SWING, new SwingCommand(player.getSwingState(), player));
+        actionCommands.put(GameSettings.Action.GRAPPLE, new GrappleCommand(player));
+        actionCommands.put(GameSettings.Action.DROP_BOMB, new BombCommand(player));
+        actionCommands.put(GameSettings.Action.ULTIMATE, new UltimateCommand(player));
+    }
+
+    public void bindCommand(GameSettings.Action action, Command command) {
+        if (action == null) return;
+        if (command == null) {
+            actionCommands.remove(action);
+        } else {
+            actionCommands.put(action, command);
+        }
+    }
+
+    public Command getCommand(GameSettings.Action action) {
+        return action != null ? actionCommands.get(action) : null;
+    }
+
+    public Map<GameSettings.Action, Command> getActionCommands() {
+        return Collections.unmodifiableMap(actionCommands);
+    }
+
+    public boolean executeCommand(GameSettings.Action action) {
+        Command cmd = actionCommands.get(action);
+        if (cmd == null) {
+            return false;
+        }
+        cmd.execute();
+        return true;
+    }
+
     /**
      * Test/automation helper to inject directional and action inputs without a live Gdx window.
      */
@@ -207,6 +259,15 @@ public class PlayerInputHandler {
         this.moveX = Integer.compare(moveX, 0);
         this.moveY = Integer.compare(moveY, 0);
         this.rawMove.set(this.moveX, this.moveY);
+    }
+
+    public void triggerJumpForTest(boolean pressed) {
+        this.jumpHeld = pressed;
+        this.jumpBufferTimer = pressed ? jumpBufferDuration : 0.0f;
+    }
+
+    public void triggerGrappleForTest(boolean pressed) {
+        this.grapplePressed = pressed;
     }
 
     public void triggerDashForTest(boolean crouchDash) {
