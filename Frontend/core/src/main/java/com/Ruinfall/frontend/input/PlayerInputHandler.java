@@ -213,6 +213,10 @@ public class PlayerInputHandler {
         return jumpBufferTimer > 0.0f;
     }
 
+    public float getJumpBufferTimer() {
+        return jumpBufferTimer;
+    }
+
     public boolean hasBufferedDash() {
         return dashBufferTimer > 0.0f;
     }

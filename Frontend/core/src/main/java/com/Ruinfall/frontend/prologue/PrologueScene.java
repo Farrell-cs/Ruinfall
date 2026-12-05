@@ -50,6 +50,7 @@ public class PrologueScene {
     private final BerryCollectible berry;
     private final DashAwakeningController awakening;
     private final PrologueAudio audio;
+    private final PrologueDebugOverlay debugOverlay;
     private final OrthographicCamera pixelUiCam;
     private final FrameBuffer fbo;
     private final Texture whitePixel;
@@ -101,6 +102,7 @@ public class PrologueScene {
         this.berry = new BerryCollectible(PrologueLevel.BERRY_X, PrologueLevel.BERRY_Y);
         this.awakening = new DashAwakeningController();
         this.audio = new PrologueAudio();
+        this.debugOverlay = new PrologueDebugOverlay();
 
         this.pixelUiCam = new OrthographicCamera(NATIVE_W, NATIVE_H);
         this.pixelUiCam.position.set(NATIVE_W * 0.5f, NATIVE_H * 0.5f, 0f);
@@ -466,6 +468,10 @@ public class PrologueScene {
         // 7. Foreground daylight shafts
         art.renderForegroundLightShafts(batch, level, camera);
 
+        if (debugEnabled) {
+            debugOverlay.renderWorldOutlines(batch, whitePixel, level, currentRoom, player);
+        }
+
         batch.end();
 
         // 8. Screen-space pixel UI (320x180)
@@ -545,8 +551,7 @@ public class PrologueScene {
 
     private void renderDebugOverlay() {
         if (!debugEnabled || whitePixel == null) return;
-        String txt = "ROOM " + (currentRoom.index + 1) + ": " + currentRoom.name;
-        PixelFont.drawShadowed(batch, whitePixel, txt, 4, NATIVE_H - 9, 1, Color.YELLOW);
+        debugOverlay.renderPixelHud(batch, whitePixel, currentRoom, player, timeScale);
     }
 
     private void drawFboToScreen() {
