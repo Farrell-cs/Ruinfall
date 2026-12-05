@@ -1,5 +1,7 @@
 package com.Ruinfall.frontend.visuals;
 
+import com.Ruinfall.frontend.systems.AssetManager;
+import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.LushCaveStage;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
@@ -7,6 +9,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
@@ -50,6 +53,9 @@ public class CaveAtmosphereRenderer {
     private static final Color VOLC_CINDER_S = new Color(1.0f, 0.42f, 0.12f, 0.72f);
     private static final Color VOLC_CINDER_E = new Color(0.65f, 0.12f, 0.04f, 0.0f);
     private static final Color SHAFT_BOT_COL = new Color(0.95f, 0.78f, 0.35f, 0.0f);
+    private static final Color BG_TINT_STAGE1 = new Color(0.76f, 0.84f, 0.90f, 1.0f);
+    private static final Color BG_TINT_STAGE2 = new Color(0.74f, 0.82f, 0.92f, 1.0f);
+    private static final Color BG_TINT_STAGE3_VOLCANIC = new Color(1.0f, 0.42f, 0.32f, 1.0f);
 
     private float time = 0f;
     private float sporeAccum = 0f;
@@ -74,6 +80,7 @@ public class CaveAtmosphereRenderer {
     private final List<LushCaveStage.WaterPool> visiblePools = new ArrayList<>();
     private final Color scratchStartCol = new Color();
     private final Color scratchShaftTopCol = new Color();
+    private final Color prevBatchColor = new Color();
     private ShapeRenderer shapeRenderer;
 
     public CaveAtmosphereRenderer() {
@@ -676,16 +683,162 @@ public class CaveAtmosphereRenderer {
     }
 
     /**
-     * Renders subtle Stage 1-style parallax cavern pillars & glowing background crystal clusters
-     * behind BoxRoom terrain in the FakeDragon crystal cavern.
+     * Draws a cropped stage background texture with aspect-preserving cover scaling and subtle
+     * bounded camera parallax strictly covering the active camera viewport with zero exposed edges.
      */
+    public void renderStageBackground(
+        SpriteBatch batch,
+        TextureRegion bgRegion,
+        OrthographicCamera camera,
+        Rectangle parallaxBounds,
+        Color tint,
+        float alpha
+    ) {
+        if (batch == null || bgRegion == null || camera == null || alpha <= 0.001f) {
+            return;
+        }
+        float viewW = camera.viewportWidth * camera.zoom;
+        float viewH = camera.viewportHeight * camera.zoom;
+        if (viewW <= 0f || viewH <= 0f) {
+            return;
+        }
+        float regionAspect = bgRegion.getRegionWidth() / (float) Math.max(1, bgRegion.getRegionHeight());
+        float overscan = 1.18f;
+        float minW = viewW * overscan;
+        float minH = viewH * overscan;
+        float drawW = minW;
+        float drawH = drawW / regionAspect;
+        if (drawH < minH) {
+            drawH = minH;
+            drawW = drawH * regionAspect;
+        }
+
+        float slackX = (drawW - viewW) * 0.45f;
+        float slackY = (drawH - viewH) * 0.45f;
+        float normX = 0f;
+        float normY = 0f;
+        if (parallaxBounds != null && parallaxBounds.width > 1f && parallaxBounds.height > 1f) {
+            float cx = parallaxBounds.x + parallaxBounds.width * 0.5f;
+            float cy = parallaxBounds.y + parallaxBounds.height * 0.5f;
+            normX = MathUtils.clamp((camera.position.x - cx) / (parallaxBounds.width * 0.5f), -1f, 1f);
+            normY = MathUtils.clamp((camera.position.y - cy) / (parallaxBounds.height * 0.5f), -1f, 1f);
+        } else {
+            normX = MathUtils.clamp((camera.position.x - 45f) / 60f, -1f, 1f);
+            normY = MathUtils.clamp((camera.position.y - 5f) / 14f, -1f, 1f);
+        }
+
+        float drawX = camera.position.x - drawW * 0.5f - normX * slackX;
+        float drawY = camera.position.y - drawH * 0.5f - normY * slackY;
+
+        prevBatchColor.set(batch.getColor());
+        Color effTint = tint != null ? tint : Color.WHITE;
+        batch.setColor(effTint.r, effTint.g, effTint.b, effTint.a * alpha);
+        batch.draw(bgRegion, drawX, drawY, drawW, drawH);
+        batch.setColor(prevBatchColor);
+    }
+
+    /**
+     * Smoothly blends source and destination stage backgrounds during physical Boss-Carry transitions.
+     */
+    public void renderBossTransitionBackdrop(
+        SpriteBatch batch,
+        Texture blockTexture,
+        OrthographicCamera camera,
+        BoxRoom boxRoom
+    ) {
+        if (batch == null || camera == null || boxRoom == null) {
+            return;
+        }
+        BoxRoom.ArenaLayout toLayout = boxRoom.getTransitionToLayout();
+        BoxRoom.ArenaLayout fromLayout = (toLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM)
+            ? BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER
+            : BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN;
+
+        AssetManager assets = AssetManager.getInstance();
+        int fromIdx = (fromLayout == BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER) ? 2 : 1;
+        int toIdx = (toLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM) ? 3 : 2;
+        TextureRegion fromBg = assets.getStageBackground(fromIdx);
+        TextureRegion toBg = assets.getStageBackground(toIdx);
+
+        if (fromBg != null && toBg != null) {
+            Rectangle srcBounds = boxRoom.getTransitionSourceArenaBounds();
+            Rectangle dstBounds = boxRoom.getTransitionDestArenaBounds();
+            float blend;
+            if (toLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM) {
+                blend = MathUtils.clamp((srcBounds.y + 8.0f - camera.position.y) / 16.0f, 0f, 1f);
+            } else {
+                float seamX = srcBounds.x + srcBounds.width;
+                blend = MathUtils.clamp((camera.position.x - (seamX - 12.0f)) / 24.0f, 0f, 1f);
+            }
+            Color fromTint = (fromIdx == 2) ? BG_TINT_STAGE2 : BG_TINT_STAGE1;
+            Color toTint = (toIdx == 3) ? BG_TINT_STAGE3_VOLCANIC : BG_TINT_STAGE2;
+            renderStageBackground(batch, fromBg, camera, srcBounds, fromTint, 1.0f);
+            renderStageBackground(batch, toBg, camera, dstBounds, toTint, blend);
+            if (toIdx == 3 && blend > 0.05f && blockTexture != null) {
+                float heatPulse = 0.5f + 0.5f * MathUtils.sin(time * 3.2f);
+                prevBatchColor.set(batch.getColor());
+                batch.setColor(0.95f, 0.22f, 0.06f, (0.14f + 0.06f * heatPulse) * blend);
+                batch.draw(blockTexture, dstBounds.x, dstBounds.y, dstBounds.width, 5.5f);
+                batch.setColor(prevBatchColor);
+            }
+            return;
+        }
+
+        boolean savedVolc = volcanicTheme;
+        volcanicTheme = false;
+        renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getTransitionSourceArenaBounds(), fromLayout);
+        volcanicTheme = (toLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getTransitionDestArenaBounds(), toLayout);
+        volcanicTheme = savedVolc;
+    }
+
     public void renderBossCavernBackdrop(
         SpriteBatch batch,
         Texture blockTexture,
         OrthographicCamera camera,
         Rectangle arenaBounds
     ) {
+        renderBossCavernBackdrop(
+            batch,
+            blockTexture,
+            camera,
+            arenaBounds,
+            volcanicTheme ? BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM : BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN
+        );
+    }
+
+    /**
+     * Renders the active boss stage's cropped crystal/volcanic cavern artwork behind BoxRoom terrain,
+     * falling back cleanly to procedural parallax pillars in headless/unloaded test runs.
+     */
+    public void renderBossCavernBackdrop(
+        SpriteBatch batch,
+        Texture blockTexture,
+        OrthographicCamera camera,
+        Rectangle arenaBounds,
+        BoxRoom.ArenaLayout layout
+    ) {
         if (batch == null || blockTexture == null || camera == null || arenaBounds == null) return;
+
+        int stageIdx = (layout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM || volcanicTheme)
+            ? 3
+            : (layout == BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER ? 2 : 1);
+        TextureRegion bgRegion = AssetManager.getInstance().getStageBackground(stageIdx);
+        if (bgRegion != null) {
+            Color tint = (stageIdx >= 3)
+                ? BG_TINT_STAGE3_VOLCANIC
+                : (stageIdx == 2 ? BG_TINT_STAGE2 : BG_TINT_STAGE1);
+            renderStageBackground(batch, bgRegion, camera, arenaBounds, tint, 1.0f);
+            if (stageIdx >= 3) {
+                float heatPulse = 0.5f + 0.5f * MathUtils.sin(time * 3.2f);
+                prevBatchColor.set(batch.getColor());
+                batch.setColor(0.95f, 0.22f, 0.06f, 0.16f + 0.06f * heatPulse);
+                batch.draw(blockTexture, arenaBounds.x, arenaBounds.y, arenaBounds.width, 5.5f);
+                batch.setColor(prevBatchColor);
+            }
+            return;
+        }
+
         float camX = camera.position.x;
         float viewW = camera.viewportWidth;
         float left = Math.max(arenaBounds.x, camX - viewW * 0.65f);
@@ -760,6 +913,12 @@ public class CaveAtmosphereRenderer {
     }
 
     public void render(SpriteBatch batch, Texture blockTexture, OrthographicCamera camera) {
+        if (batch == null || camera == null) return;
+        TextureRegion stage1Bg = AssetManager.getInstance().getStageBackground(1);
+        if (stage1Bg != null) {
+            renderStageBackground(batch, stage1Bg, camera, null, BG_TINT_STAGE1, 1.0f);
+            return;
+        }
         float camX = camera.position.x;
         float camY = camera.position.y;
         float viewW = camera.viewportWidth;

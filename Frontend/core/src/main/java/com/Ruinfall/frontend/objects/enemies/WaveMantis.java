@@ -1,10 +1,13 @@
 package com.Ruinfall.frontend.objects.enemies;
 
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.world.LushCaveStage;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 
@@ -69,6 +72,7 @@ public class WaveMantis extends Boss {
     private final Color bodyDash = new Color(1.0f, 0.45f, 0.20f, 1.0f);
     private final Color bodyDazed = new Color(0.75f, 0.55f, 0.95f, 1.0f);
     private final Color shockwaveColor = new Color(0.32f, 0.95f, 0.85f, 0.95f);
+    private final Color prevBatchColor = new Color();
 
     public WaveMantis(float x, float y) {
         super(x, y, "Wave Mantis", 100);
@@ -257,17 +261,47 @@ public class WaveMantis extends Boss {
     public float getCenterY() { return y + height * 0.5f; }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
-        // Render active shockwaves
-        batch.setColor(shockwaveColor);
+        if (batch == null) return;
+        prevBatchColor.set(batch.getColor());
+        AssetManager assets = AssetManager.getInstance();
+        Animation<TextureRegion> crescentAnim = assets.getBulletAnimation("bullet_green_crescent");
+        Animation<TextureRegion> greenOrbAnim = assets.getBulletAnimation("bullet_green_orb");
+        Animation<TextureRegion> greenStarAnim = assets.getBulletAnimation("bullet_green_star");
+
+        // Render active shockwaves with Green Effect & Bullet 16x16 crescent arcs (fallback to blocks)
         for (Shockwave sw : shockwaves) {
-            batch.draw(blockTexture, sw.x, sw.y, sw.width, sw.height);
-            batch.setColor(1.0f, 1.0f, 1.0f, 0.85f);
-            batch.draw(blockTexture, sw.x + 0.2f, sw.y + 0.2f, sw.width - 0.4f, sw.height * 0.45f);
-            batch.setColor(shockwaveColor);
+            if (crescentAnim != null) {
+                float elapsed = 2.6f - sw.life;
+                TextureRegion arcFrame = crescentAnim.getKeyFrame(elapsed, true);
+                if (greenOrbAnim != null) {
+                    TextureRegion orbFrame = greenOrbAnim.getKeyFrame(elapsed, true);
+                    float trailX = sw.x + sw.width * 0.5f - Math.signum(sw.vx) * 0.55f;
+                    batch.setColor(0.85f, 1.0f, 0.90f, 0.65f);
+                    batch.draw(orbFrame, trailX - 0.35f, sw.y + 0.15f, 0.70f, 0.70f);
+                }
+                float drawW = sw.width * 1.15f;
+                float drawH = sw.height * 1.35f;
+                float cx = sw.x + sw.width * 0.5f;
+                float cy = sw.y + drawH * 0.45f;
+                float scaleX = (sw.vx < 0f) ? -1f : 1f;
+                batch.setColor(Color.WHITE);
+                batch.draw(
+                    arcFrame,
+                    cx - drawW * 0.5f, cy - drawH * 0.5f,
+                    drawW * 0.5f, drawH * 0.5f,
+                    drawW, drawH,
+                    scaleX, 1f, 0f
+                );
+            } else if (blockTexture != null) {
+                batch.setColor(shockwaveColor);
+                batch.draw(blockTexture, sw.x, sw.y, sw.width, sw.height);
+                batch.setColor(1.0f, 1.0f, 1.0f, 0.85f);
+                batch.draw(blockTexture, sw.x + 0.2f, sw.y + 0.2f, sw.width - 0.4f, sw.height * 0.45f);
+            }
         }
 
         if (state == State.DEFEATED || !isAlive()) {
-            batch.setColor(Color.WHITE);
+            batch.setColor(prevBatchColor);
             return;
         }
 
@@ -286,24 +320,39 @@ public class WaveMantis extends Boss {
             drawColor = bodyDazed;
         }
 
-        // Main torso
-        batch.setColor(drawColor);
-        batch.draw(blockTexture, x, y, width, height);
+        if (blockTexture != null) {
+            // Main torso
+            batch.setColor(drawColor);
+            batch.draw(blockTexture, x, y, width, height);
 
-        // Mantis scythe-arms accent
-        batch.setColor(0.90f, 0.98f, 0.92f, 0.9f);
-        float armX = (facing > 0) ? (x + width - 0.1f) : (x - 0.7f);
-        batch.draw(blockTexture, armX, y + height * 0.45f, 0.8f, 0.35f);
+            // Mantis scythe-arms accent
+            batch.setColor(0.90f, 0.98f, 0.92f, 0.9f);
+            float armX = (facing > 0) ? (x + width - 0.1f) : (x - 0.7f);
+            batch.draw(blockTexture, armX, y + height * 0.45f, 0.8f, 0.35f);
+        }
 
-        // Dazed indicator bars above head
+        if (state == State.SHOCKWAVE_WINDUP && greenOrbAnim != null) {
+            TextureRegion chargeOrb = greenOrbAnim.getKeyFrame(stateTimer, true);
+            float chargeSize = 1.15f + 0.25f * MathUtils.sin(stateTimer * 18f);
+            batch.setColor(Color.WHITE);
+            batch.draw(chargeOrb, getCenterX() - chargeSize * 0.5f, y + height * 0.25f, chargeSize, chargeSize);
+        }
+
+        // Dazed indicator orbiting star/bars above head
         if (state == State.DAZED) {
-            batch.setColor(1.0f, 0.95f, 0.35f, 0.95f);
-            float wobble = MathUtils.sin(stateTimer * 12f) * 0.45f;
-            batch.draw(blockTexture, getCenterX() + wobble - 0.2f, y + height + 0.35f, 0.4f, 0.22f);
+            float wobble = MathUtils.sin(stateTimer * 12f) * 0.55f;
+            if (greenStarAnim != null) {
+                TextureRegion starFrame = greenStarAnim.getKeyFrame(stateTimer, true);
+                batch.setColor(Color.WHITE);
+                batch.draw(starFrame, getCenterX() + wobble - 0.32f, y + height + 0.20f, 0.64f, 0.64f);
+            } else if (blockTexture != null) {
+                batch.setColor(1.0f, 0.95f, 0.35f, 0.95f);
+                batch.draw(blockTexture, getCenterX() + wobble - 0.2f, y + height + 0.35f, 0.4f, 0.22f);
+            }
         }
 
         // Boss HP bar above head (when awake)
-        if (state != State.SLEEPING) {
+        if (state != State.SLEEPING && blockTexture != null) {
             float barW = 2.6f;
             float barH = 0.22f;
             float barX = getCenterX() - barW * 0.5f;
@@ -316,6 +365,6 @@ public class WaveMantis extends Boss {
             batch.draw(blockTexture, barX + 0.04f, barY + 0.04f, (barW - 0.08f) * ratio, barH - 0.08f);
         }
 
-        batch.setColor(Color.WHITE);
+        batch.setColor(prevBatchColor);
     }
 }

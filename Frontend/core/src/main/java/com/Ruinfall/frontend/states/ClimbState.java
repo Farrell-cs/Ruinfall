@@ -18,6 +18,10 @@ public class ClimbState extends PlayerState {
         return "Climb";
     }
 
+    public int getWallDir() {
+        return wallDir;
+    }
+
     @Override
     public void enter() {
         wallDir = player.getFacingDirection();

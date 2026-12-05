@@ -578,6 +578,8 @@ public class PlayerController extends GameObject implements Player {
         coyoteTimer = 0.0f;
         motor.setDucking(false);
         motor.teleport(spawnPosition.x, spawnPosition.y);
+        motor.updateGroundState(0.0f);
+        wasGroundedLastStep = motor.isGrounded();
         stamina.refill();
         dashes.forceRefill();
         dashes.cancelDashAttack();
@@ -716,6 +718,18 @@ public class PlayerController extends GameObject implements Player {
 
     public boolean isGrounded() {
         return motor.isGrounded();
+    }
+
+    public boolean isOverhangingLedge() {
+        return motor.isOverhangingLedge(facingDirection);
+    }
+
+    public boolean isAtClimbWallTopLip() {
+        if (stateMachine.getCurrentState() != climbState) {
+            return false;
+        }
+        int wallDir = climbState.getWallDir() != 0 ? climbState.getWallDir() : facingDirection;
+        return motor.isAtClimbWallTopLip(wallDir);
     }
 
     public Vector2 getPosition() {

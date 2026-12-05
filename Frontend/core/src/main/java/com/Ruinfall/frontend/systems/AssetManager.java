@@ -1,5 +1,6 @@
 package com.Ruinfall.frontend.systems;
 
+import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.audio.Sound;
@@ -11,18 +12,88 @@ import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Array;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * Singleton pattern for managing audio, textures, procedural fallback textures,
- * and sprite-sheet animations (supports both sprites/player_idle.png and player1/ assets).
+ * and sprite-sheet animations for player1/, boss/, and sprites/ assets.
  */
 public class AssetManager {
+    public static final int PLAYER_IDLE_START_FRAME = 8;
+    public static final int PLAYER_IDLE_END_FRAME = 15;
+    public static final float BOSS_FIRE_OPEN_DURATION = 0.24f;
+    public static final float BOSS_FIRE_CLOSE_DURATION = 0.28f;
+
+    /**
+     * Pre-sliced 8x8 Celeste foreground autotile regions (excluding sheet labels/portraits).
+     */
+    public static final class TileSetSlice {
+        public final TextureRegion[] topLeft;
+        public final TextureRegion[] top;
+        public final TextureRegion[] topRight;
+        public final TextureRegion[] left;
+        public final TextureRegion[] center;
+        public final TextureRegion[] right;
+        public final TextureRegion[] bottomLeft;
+        public final TextureRegion[] bottom;
+        public final TextureRegion[] bottomRight;
+        public final TextureRegion[] thinHLeft;
+        public final TextureRegion[] thinHMid;
+        public final TextureRegion[] thinHRight;
+        public final TextureRegion[] thinVTop;
+        public final TextureRegion[] thinVMid;
+        public final TextureRegion[] thinVBottom;
+        public final TextureRegion[] single;
+
+        public TileSetSlice(Texture sheet, int originX, int originY) {
+            this.top = sliceRow(sheet, originX, originY, 0, 4);
+            this.bottom = sliceRow(sheet, originX, originY, 1, 4);
+            this.left = sliceRow(sheet, originX, originY, 2, 4);
+            this.right = sliceRow(sheet, originX, originY, 3, 4);
+            this.thinHMid = sliceRow(sheet, originX, originY, 4, 4);
+            this.thinVMid = sliceRow(sheet, originX, originY, 5, 4);
+            this.thinVTop = sliceRow(sheet, originX, originY, 6, 4);
+            this.thinVBottom = sliceRow(sheet, originX, originY, 7, 4);
+            this.thinHLeft = sliceRow(sheet, originX, originY, 8, 4);
+            this.thinHRight = sliceRow(sheet, originX, originY, 9, 4);
+            this.single = sliceRow(sheet, originX, originY, 10, 4);
+            this.topLeft = sliceRow(sheet, originX, originY, 11, 4);
+            this.topRight = sliceRow(sheet, originX, originY, 12, 4);
+            this.bottomLeft = sliceRow(sheet, originX, originY, 13, 4);
+            this.bottomRight = sliceRow(sheet, originX, originY, 14, 4);
+            this.center = sliceCol(sheet, originX, originY, 4, 0, 4);
+        }
+
+        private static TextureRegion[] sliceRow(Texture sheet, int originX, int originY, int row, int cols) {
+            TextureRegion[] out = new TextureRegion[cols];
+            for (int c = 0; c < cols; c++) {
+                out[c] = new TextureRegion(sheet, originX + c * 8, originY + row * 8, 8, 8);
+            }
+            return out;
+        }
+
+        private static TextureRegion[] sliceCol(Texture sheet, int originX, int originY, int col, int startRow, int rows) {
+            TextureRegion[] out = new TextureRegion[rows];
+            for (int r = 0; r < rows; r++) {
+                out[r] = new TextureRegion(sheet, originX + col * 8, originY + (startRow + r) * 8, 8, 8);
+            }
+            return out;
+        }
+    }
+
     private static AssetManager instance;
 
     private final Map<String, Object> soundMap = new HashMap<>();
     private final Map<String, Animation<TextureRegion>> playerAnimations = new HashMap<>();
+    private final Map<String, Animation<TextureRegion>> bossAnimations = new HashMap<>();
+    private final Map<String, Animation<TextureRegion>> itemAnimations = new HashMap<>();
+    private final Map<String, TextureRegion> itemRegions = new HashMap<>();
+    private final Map<String, Animation<TextureRegion>> bulletAnimations = new HashMap<>();
+    private final Map<SpikeHazard.Orientation, TextureRegion[]> crystalSpikeRegions = new HashMap<>();
+    private final Map<SpikeHazard.Orientation, TextureRegion[]> cliffSpikeRegions = new HashMap<>();
     private final Map<String, Texture> textures = new HashMap<>();
     private final Map<String, TextureRegion> textureRegions = new HashMap<>();
     private final Map<String, Animation<TextureRegion>> animations = new HashMap<>();
@@ -30,7 +101,14 @@ public class AssetManager {
     private Texture playerSheet;
     private Texture blockTexture;
     private Texture whitePixelTexture;
+    private TileSetSlice crystalTileSet;
+    private TileSetSlice volcanicTileSet;
+    private TileSetSlice lushTileSet;
     private boolean spritesLoaded = false;
+    private boolean bossSpritesLoaded = false;
+    private boolean environmentLoaded = false;
+    private boolean itemSpritesLoaded = false;
+    private boolean bulletSpritesLoaded = false;
     private boolean initialized = false;
     private float effectiveSfxVolume = 1.0f;
     private float effectiveMusicVolume = 0.8f;
@@ -44,79 +122,132 @@ public class AssetManager {
         return instance;
     }
 
+    private static boolean canLoadTextures() {
+        return Gdx.files != null && Gdx.gl != null && Gdx.graphics != null;
+    }
+
+    /**
+     * Natural filename comparator so numeric runs sort numerically (e.g., "2.png" < "10.png").
+     */
+    public static int compareNatural(String a, String b) {
+        if (a == b) return 0;
+        if (a == null) return -1;
+        if (b == null) return 1;
+
+        int ia = 0;
+        int ib = 0;
+        int lenA = a.length();
+        int lenB = b.length();
+
+        while (ia < lenA && ib < lenB) {
+            char ca = a.charAt(ia);
+            char cb = b.charAt(ib);
+
+            if (Character.isDigit(ca) && Character.isDigit(cb)) {
+                int startA = ia;
+                int startB = ib;
+                while (ia < lenA && Character.isDigit(a.charAt(ia))) ia++;
+                while (ib < lenB && Character.isDigit(b.charAt(ib))) ib++;
+
+                int nzA = startA;
+                while (nzA < ia && a.charAt(nzA) == '0') nzA++;
+                int nzB = startB;
+                while (nzB < ib && b.charAt(nzB) == '0') nzB++;
+
+                int sigLenA = ia - nzA;
+                int sigLenB = ib - nzB;
+                if (sigLenA != sigLenB) {
+                    return Integer.compare(sigLenA, sigLenB);
+                }
+                for (int k = 0; k < sigLenA; k++) {
+                    char da = a.charAt(nzA + k);
+                    char db = b.charAt(nzB + k);
+                    if (da != db) {
+                        return Character.compare(da, db);
+                    }
+                }
+                int rawLenDiff = Integer.compare(ia - startA, ib - startB);
+                if (rawLenDiff != 0) {
+                    return rawLenDiff;
+                }
+            } else {
+                char la = Character.toLowerCase(ca);
+                char lb = Character.toLowerCase(cb);
+                if (la != lb) {
+                    return Character.compare(la, lb);
+                }
+                ia++;
+                ib++;
+            }
+        }
+        return Integer.compare(lenA - ia, lenB - ib);
+    }
+
     public void init() {
-        if (initialized || Gdx.files == null || Gdx.graphics == null) return;
+        if (initialized || !canLoadTextures()) return;
 
-        // 1. Player Animations (player1/ folder)
-        loadAnimation("player_idle", "player1/iddle main character/idleoopmaincharacter-sheet.png", 4, 1, 0.12f, Animation.PlayMode.LOOP);
-        loadAnimation("player_walk", "player1/walkmain chara/walk+run main character.png", 6, 1, 0.08f, Animation.PlayMode.LOOP);
-        loadAnimation("player_dash", "player1/dash/dashmaincharacter.png", 4, 1, 0.0375f, Animation.PlayMode.NORMAL);
-        loadAnimation("player_climb", "player1/climb/climbmaincharacter.png", 4, 1, 0.10f, Animation.PlayMode.LOOP);
-        loadAnimation("player_dangling", "player1/dangling/danglingmaincharacter.png", 4, 1, 0.14f, Animation.PlayMode.LOOP);
-        loadAnimation("player_edge", "player1/edge/edgemaincharaxter.png", 4, 1, 0.10f, Animation.PlayMode.NORMAL);
-        loadAnimation("player_roll", "player1/roll/rollmaimcharacteroop.png", 4, 1, 0.07f, Animation.PlayMode.LOOP);
-        loadAnimation("player_dead", "player1/dead/deadmaincharacter.png", 5, 1, 0.10f, Animation.PlayMode.NORMAL);
-
-        // 3 Fall variations inside bigfall/
-        loadAnimation("player_fall", "player1/bigfall/fallmaincharacter.png", 3, 1, 0.10f, Animation.PlayMode.LOOP);
-        loadAnimation("player_bigfall", "player1/bigfall/bigfallmaincharacter.png", 3, 1, 0.09f, Animation.PlayMode.LOOP);
-        loadAnimation("player_fall_recover", "player1/bigfall/fallrecovermaincharacter.png", 3, 1, 0.08f, Animation.PlayMode.NORMAL);
-
-        // 2. Environment, Solid Tiles & Hazards
-        loadTextureRegion("tile_ground", "tiles/ground.png");
-        loadTextureRegion("tile_platform", "tiles/platform.png");
-        loadTextureRegion("hazard_spike", "tiles/spike.png");
-        loadTextureRegion("dash_crystal", "sprites/dash_crystal.png");
-        loadTextureRegion("bg_cave", "backgrounds/cave_bg.png");
+        loadPlayerSprites();
+        loadBossSprites();
+        loadEnvironmentAssets();
+        loadItemSprites();
+        loadBulletSprites();
 
         initialized = true;
     }
 
     public void loadTextureRegion(String key, String filePath) {
-        if (Gdx.files != null && Gdx.graphics != null && Gdx.files.internal(filePath).exists()) {
+        if (canLoadTextures() && filePath != null && Gdx.files.internal(filePath).exists()) {
             Texture texture = new Texture(Gdx.files.internal(filePath));
+            texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             textures.put(key, texture);
             textureRegions.put(key, new TextureRegion(texture));
-        } else {
+        } else if (canLoadTextures()) {
             System.out.println("[AssetManager] Warning: Texture tidak ditemukan -> " + filePath);
         }
     }
 
     public void loadAnimation(String key, String sheetPath, int frameCols, int frameRows, float frameDuration, Animation.PlayMode playMode) {
-        if (Gdx.files != null && Gdx.graphics != null && Gdx.files.internal(sheetPath).exists()) {
-            Texture sheet = new Texture(Gdx.files.internal(sheetPath));
-            textures.put(key + "_sheet", sheet);
-
-            int tileWidth = sheet.getWidth() / frameCols;
-            int tileHeight = sheet.getHeight() / frameRows;
-            TextureRegion[][] tmp = TextureRegion.split(sheet, tileWidth, tileHeight);
-
-            TextureRegion[] frames = new TextureRegion[frameCols * frameRows];
-            int index = 0;
-            for (int i = 0; i < frameRows; i++) {
-                for (int j = 0; j < frameCols; j++) {
-                    frames[index++] = tmp[i][j];
-                }
-            }
-
-            Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
-            anim.setPlayMode(playMode);
-            animations.put(key, anim);
-        } else {
+        if (!canLoadTextures() || sheetPath == null) return;
+        FileHandle file = Gdx.files.internal(sheetPath);
+        if (!file.exists()) {
             System.out.println("[AssetManager] Warning: SpriteSheet tidak ditemukan -> " + sheetPath);
+            return;
         }
+        Texture sheet = new Texture(file);
+        sheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        textures.put(key + "_sheet", sheet);
+
+        int safeCols = Math.max(1, frameCols);
+        int safeRows = Math.max(1, frameRows);
+        int tileWidth = Math.max(1, sheet.getWidth() / safeCols);
+        int tileHeight = Math.max(1, sheet.getHeight() / safeRows);
+        TextureRegion[][] tmp = TextureRegion.split(sheet, tileWidth, tileHeight);
+
+        TextureRegion[] frames = new TextureRegion[safeCols * safeRows];
+        int index = 0;
+        for (int i = 0; i < safeRows; i++) {
+            for (int j = 0; j < safeCols; j++) {
+                frames[index++] = tmp[i][j];
+            }
+        }
+
+        Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
+        anim.setPlayMode(playMode);
+        animations.put(key, anim);
     }
 
     public void loadAnimationFromFrames(String key, float frameDuration, Animation.PlayMode playMode, String... framePaths) {
-        if (Gdx.files == null || Gdx.graphics == null || framePaths == null || framePaths.length == 0) return;
+        if (!canLoadTextures() || framePaths == null || framePaths.length == 0) return;
 
         TextureRegion[] frames = new TextureRegion[framePaths.length];
         for (int i = 0; i < framePaths.length; i++) {
-            if (!Gdx.files.internal(framePaths[i]).exists()) {
+            FileHandle fh = Gdx.files.internal(framePaths[i]);
+            if (!fh.exists()) {
                 System.out.println("[AssetManager] Warning: Frame tidak ditemukan -> " + framePaths[i]);
                 return;
             }
-            Texture tex = new Texture(Gdx.files.internal(framePaths[i]));
+            Texture tex = new Texture(fh);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             textures.put(key + "_frame_" + i, tex);
             frames[i] = new TextureRegion(tex);
         }
@@ -142,7 +273,7 @@ public class AssetManager {
         if (blockTexture != null) {
             return blockTexture;
         }
-        if (Gdx.graphics == null) {
+        if (!canLoadTextures()) {
             return null;
         }
         Pixmap pixmap = new Pixmap(16, 16, Pixmap.Format.RGBA8888);
@@ -160,13 +291,13 @@ public class AssetManager {
 
     /**
      * Returns the cached 1x1 white pixel texture managed by this Singleton
-     * (headless-safe when Gdx.graphics is null).
+     * (headless-safe when Gdx.gl / Gdx.graphics is null).
      */
     public Texture getWhitePixel() {
         if (whitePixelTexture != null) {
             return whitePixelTexture;
         }
-        if (Gdx.graphics == null) {
+        if (!canLoadTextures()) {
             return null;
         }
         Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
@@ -179,35 +310,695 @@ public class AssetManager {
     }
 
     /**
-     * Loads the 656x16 (41 frames of 16x16) player pixel-art sprite sheet from
-     * Frontend/assets/sprites/player_idle.png with crisp Nearest filtering.
+     * Loads all player1/ folder sprite animations (with natural filename sorting, Nearest filtering,
+     * and headless-safe OpenGL guards), falling back to sprites/player_idle.png for any missing keys.
      */
     public void loadPlayerSprites() {
-        if (spritesLoaded || Gdx.files == null) return;
+        if (spritesLoaded || !canLoadTextures()) return;
         spritesLoaded = true;
 
-        FileHandle file = Gdx.files.internal("sprites/player_idle.png");
-        if (!file.exists()) {
-            System.out.println("[AssetManager] sprites/player_idle.png not found; using procedural fallback.");
+        FileHandle idleFile = Gdx.files.internal("player1/iddle main character/idleoopmaincharacter-sheet.png");
+        if (idleFile.exists()) {
+            Texture idleSheet = new Texture(idleFile);
+            idleSheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("idle_sheet", idleSheet);
+            // Frames 0..7 have left arm raised overhead and 16..19 lift right arm; 8..15 is neutral grounded idle
+            Animation<TextureRegion> idleAnim = sliceHorizontalSheetRange(
+                idleSheet, 16, PLAYER_IDLE_START_FRAME, PLAYER_IDLE_END_FRAME, 0.11f, Animation.PlayMode.LOOP
+            );
+            if (idleAnim != null) {
+                registerSpriteAnimation(playerAnimations, "idle", "player_idle", idleAnim);
+            }
+        }
+        loadSpriteAsset(playerAnimations, "walk", "player_walk",
+            "player1/walkmain chara", "player1/walkmain chara/walk+run main character.png",
+            16, 0, 0.055f, Animation.PlayMode.LOOP, false);
+        if (playerAnimations.containsKey("walk")) {
+            playerAnimations.put("run", playerAnimations.get("walk"));
+        }
+        loadSpriteAsset(playerAnimations, "dash", "player_dash",
+            "player1/dash", "player1/dash/dashmaincharacter.png",
+            16, 8, 0.025f, Animation.PlayMode.NORMAL, false);
+        loadSpriteAsset(playerAnimations, "climb", "player_climb",
+            "player1/climb", "player1/climb/climbmaincharacter.png",
+            16, 0, 0.08f, Animation.PlayMode.LOOP, false);
+        loadSpriteAsset(playerAnimations, "dangling", "player_dangling",
+            "player1/dangling", "player1/dangling/danglingmaincharacter.png",
+            16, 0, 0.09f, Animation.PlayMode.LOOP, false);
+        loadSpriteAsset(playerAnimations, "bigfall", "player_bigfall",
+            "player1/bigfall", "player1/bigfall/bigfallmaincharacter.png",
+            16, 0, 0.075f, Animation.PlayMode.LOOP, false);
+        loadSpriteAsset(playerAnimations, "fall", "player_fall",
+            "player1/bigfall", "player1/bigfall/fallmaincharacter.png",
+            16, 0, 0.10f, Animation.PlayMode.LOOP, false);
+        loadSpriteAsset(playerAnimations, "fall_recover", "player_fall_recover",
+            "player1/bigfall", "player1/bigfall/fallrecovermaincharacter.png",
+            16, 0, 0.05f, Animation.PlayMode.NORMAL, false);
+        loadSpriteAsset(playerAnimations, "roll", "player_roll",
+            "player1/roll", "player1/roll/rollmaimcharacteroop.png",
+            16, 0, 0.045f, Animation.PlayMode.LOOP, false);
+        loadSpriteAsset(playerAnimations, "edge", "player_edge",
+            "player1/edge", "player1/edge/edgemaincharaxter.png",
+            16, 0, 0.085f, Animation.PlayMode.LOOP, false);
+        loadSpriteAsset(playerAnimations, "dead", "player_dead",
+            "player1/dead", "player1/dead/deadmaincharacter.png",
+            16, 0, 0.065f, Animation.PlayMode.NORMAL, false);
+
+        // Preserve sprites/player_idle.png fallback for any missing animation slots
+        FileHandle legacyFile = Gdx.files.internal("sprites/player_idle.png");
+        if (legacyFile.exists()) {
+            playerSheet = new Texture(legacyFile);
+            playerSheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+
+            int frameSize = Math.max(1, playerSheet.getHeight());
+            int totalFrames = Math.max(1, playerSheet.getWidth() / frameSize);
+            TextureRegion[][] split = TextureRegion.split(playerSheet, frameSize, frameSize);
+            if (split.length > 0 && split[0].length > 0) {
+                TextureRegion[] frames = split[0];
+                playerAnimations.putIfAbsent("climb", buildAnim(frames, 0, Math.min(5, totalFrames - 1), 0.10f, Animation.PlayMode.LOOP));
+                playerAnimations.putIfAbsent("idle", buildAnim(frames, 6, Math.min(11, totalFrames - 1), 0.14f, Animation.PlayMode.LOOP));
+                playerAnimations.putIfAbsent("swing", buildAnim(frames, 16, Math.min(20, totalFrames - 1), 0.045f, Animation.PlayMode.NORMAL));
+                playerAnimations.putIfAbsent("walk", buildAnim(frames, 21, Math.min(28, totalFrames - 1), 0.075f, Animation.PlayMode.LOOP));
+                playerAnimations.putIfAbsent("run", playerAnimations.get("walk"));
+                playerAnimations.putIfAbsent("jump", buildAnim(frames, 29, Math.min(32, totalFrames - 1), 0.09f, Animation.PlayMode.NORMAL));
+                playerAnimations.putIfAbsent("fall", buildAnim(frames, 33, Math.min(36, totalFrames - 1), 0.09f, Animation.PlayMode.LOOP));
+                playerAnimations.putIfAbsent("dash", buildAnim(frames, 37, Math.min(40, totalFrames - 1), 0.05f, Animation.PlayMode.LOOP));
+            }
+        }
+    }
+
+    /**
+     * Loads all boss/head and boss/body sprite sheets (plus solid-white hit-flash silhouettes,
+     * closed-mouth idle frames, and reversible fire-breath sequences) with Nearest filtering
+     * and headless-safe OpenGL guards.
+     */
+    public void loadBossSprites() {
+        if (bossSpritesLoaded || !canLoadTextures()) return;
+        bossSpritesLoaded = true;
+
+        // Side head turn/open mouth: frame 0 = strictly closed neutral idle; 0..4 = jaw opening for latch
+        FileHandle sideHeadFile = Gdx.files.internal("boss/head/BossHeadTurnOpenMouth.png");
+        if (sideHeadFile.exists()) {
+            Texture tex = new Texture(sideHeadFile);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("boss_head_idle_sheet", tex);
+            Texture whiteTex = createWhiteSilhouetteTexture(sideHeadFile);
+            textures.put("boss_head_idle_white_sheet", whiteTex);
+
+            registerBossSheetRange("boss_head_idle", "boss_head_side", "head", tex, whiteTex, 100, 0, 0, 0.12f, Animation.PlayMode.LOOP);
+            registerBossSheetRange("boss_head_open", null, null, tex, whiteTex, 100, 0, 4, 0.055f, Animation.PlayMode.NORMAL);
+        }
+
+        // Fire-breathing sequence: 0..7 opening -> 5..7 sustain -> 7..0 REVERSED closing back to neutral
+        FileHandle fireHeadFile = Gdx.files.internal("boss/head/bossfire.png");
+        if (fireHeadFile.exists()) {
+            Texture tex = new Texture(fireHeadFile);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("boss_head_fire_sheet", tex);
+            Texture whiteTex = createWhiteSilhouetteTexture(fireHeadFile);
+            textures.put("boss_head_fire_white_sheet", whiteTex);
+
+            registerBossSheetRange("boss_head_fire", null, null, tex, whiteTex, 100, 0, 7, BOSS_FIRE_OPEN_DURATION / 8.0f, Animation.PlayMode.NORMAL);
+            registerBossSheetRange("boss_head_fire_sustain", null, null, tex, whiteTex, 100, 5, 7, 0.065f, Animation.PlayMode.LOOP_PINGPONG);
+            registerBossSheetRange("boss_head_fire_reverse", null, null, tex, whiteTex, 100, 0, 7, BOSS_FIRE_CLOSE_DURATION / 8.0f, Animation.PlayMode.REVERSED);
+        }
+
+        // Front-facing Stage 3 head: 0..1 = closed idle; 0..8 = roaring open; 4..8 = sustain; 8..0 = REVERSED close
+        FileHandle frontHeadFile = Gdx.files.internal("boss/head/front open mouth.png");
+        if (frontHeadFile.exists()) {
+            Texture tex = new Texture(frontHeadFile);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("boss_head_front_sheet", tex);
+            Texture whiteTex = createWhiteSilhouetteTexture(frontHeadFile);
+            textures.put("boss_head_front_white_sheet", whiteTex);
+
+            registerBossSheetRange("boss_head_front_idle", null, null, tex, whiteTex, 100, 0, 1, 0.22f, Animation.PlayMode.LOOP);
+            registerBossSheetRange("boss_head_front_open", "boss_head_front", null, tex, whiteTex, 100, 0, 8, BOSS_FIRE_OPEN_DURATION / 9.0f, Animation.PlayMode.NORMAL);
+            registerBossSheetRange("boss_head_front_sustain", null, null, tex, whiteTex, 100, 4, 8, 0.065f, Animation.PlayMode.LOOP_PINGPONG);
+            registerBossSheetRange("boss_head_front_reverse", null, null, tex, whiteTex, 100, 0, 8, BOSS_FIRE_CLOSE_DURATION / 9.0f, Animation.PlayMode.REVERSED);
+        }
+
+        loadSpriteAsset(bossAnimations, "boss_body_side", "body",
+            "boss/body", "boss/body/sidebody.png",
+            150, 0, 0.085f, Animation.PlayMode.LOOP, true);
+        loadSpriteAsset(bossAnimations, "boss_body_front", null,
+            "boss/body", "boss/body/bossfronybody.png",
+            150, 0, 0.10f, Animation.PlayMode.LOOP_PINGPONG, true);
+    }
+
+    private void registerBossSheetRange(
+        String key,
+        String aliasKey1,
+        String aliasKey2,
+        Texture tex,
+        Texture whiteTex,
+        int frameWidth,
+        int startFrame,
+        int endFrame,
+        float frameDuration,
+        Animation.PlayMode playMode
+    ) {
+        Animation<TextureRegion> anim = sliceHorizontalSheetRange(tex, frameWidth, startFrame, endFrame, frameDuration, playMode);
+        if (anim != null) {
+            bossAnimations.put(key, anim);
+            animations.put(key, anim);
+            if (aliasKey1 != null) {
+                bossAnimations.put(aliasKey1, anim);
+                animations.put(aliasKey1, anim);
+            }
+            if (aliasKey2 != null) {
+                animations.put(aliasKey2, anim);
+            }
+        }
+        Animation<TextureRegion> whiteAnim = sliceHorizontalSheetRange(whiteTex, frameWidth, startFrame, endFrame, frameDuration, playMode);
+        if (whiteAnim != null) {
+            bossAnimations.put(key + "_white", whiteAnim);
+            if (aliasKey1 != null) {
+                bossAnimations.put(aliasKey1 + "_white", whiteAnim);
+            }
+        }
+    }
+
+    /**
+     * Loads cropped stage background textures, Celeste foreground autotile regions,
+     * and directional teal-keyed spike strips.
+     */
+    public void loadEnvironmentAssets() {
+        if (environmentLoaded || !canLoadTextures()) return;
+        environmentLoaded = true;
+
+        loadStageBackgroundRegion("bg_stage1", "background/Crystal cave 1jpg.jpg");
+        loadStageBackgroundRegion("bg_stage2", "background/Stage 2.jpg");
+        loadStageBackgroundRegion("bg_stage3", "background/Stage 3.jpg");
+
+        FileHandle tilesetFile = Gdx.files.internal("misc/PC _ Computer - Celeste - Tilesets - Foreground Tilesets.png");
+        if (tilesetFile.exists()) {
+            Texture tilesetTex = new Texture(tilesetFile);
+            tilesetTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("env_foreground_tilesets", tilesetTex);
+            crystalTileSet = new TileSetSlice(tilesetTex, 182, 160);
+            volcanicTileSet = new TileSetSlice(tilesetTex, 248, 304);
+            lushTileSet = new TileSetSlice(tilesetTex, 352, 160);
+        }
+
+        FileHandle spikesFile = Gdx.files.internal("misc/PC _ Computer - Celeste - Hazards - Spikes.png");
+        if (spikesFile.exists()) {
+            Texture spikesTex = loadTealKeyedTexture(spikesFile);
+            textures.put("env_spikes_sheet", spikesTex);
+            crystalSpikeRegions.put(SpikeHazard.Orientation.UP, new TextureRegion[] {
+                new TextureRegion(spikesTex, 1, 396, 9, 10),
+                new TextureRegion(spikesTex, 11, 396, 9, 10),
+                new TextureRegion(spikesTex, 21, 396, 9, 10),
+                new TextureRegion(spikesTex, 31, 396, 9, 10)
+            });
+            crystalSpikeRegions.put(SpikeHazard.Orientation.DOWN, new TextureRegion[] {
+                new TextureRegion(spikesTex, 1, 317, 9, 10),
+                new TextureRegion(spikesTex, 11, 317, 9, 10),
+                new TextureRegion(spikesTex, 21, 317, 9, 10)
+            });
+            crystalSpikeRegions.put(SpikeHazard.Orientation.LEFT, new TextureRegion[] {
+                new TextureRegion(spikesTex, 1, 344, 10, 9),
+                new TextureRegion(spikesTex, 12, 344, 10, 9),
+                new TextureRegion(spikesTex, 23, 344, 10, 9)
+            });
+            crystalSpikeRegions.put(SpikeHazard.Orientation.RIGHT, new TextureRegion[] {
+                new TextureRegion(spikesTex, 1, 370, 10, 9),
+                new TextureRegion(spikesTex, 12, 370, 10, 9),
+                new TextureRegion(spikesTex, 23, 370, 10, 9)
+            });
+
+            cliffSpikeRegions.put(SpikeHazard.Orientation.UP, new TextureRegion[] {
+                new TextureRegion(spikesTex, 1, 96, 9, 10),
+                new TextureRegion(spikesTex, 11, 96, 9, 10),
+                new TextureRegion(spikesTex, 21, 96, 9, 10),
+                new TextureRegion(spikesTex, 31, 96, 9, 10)
+            });
+            cliffSpikeRegions.put(SpikeHazard.Orientation.DOWN, new TextureRegion[] {
+                new TextureRegion(spikesTex, 1, 17, 9, 10),
+                new TextureRegion(spikesTex, 11, 17, 9, 10),
+                new TextureRegion(spikesTex, 21, 17, 9, 10)
+            });
+            cliffSpikeRegions.put(SpikeHazard.Orientation.LEFT, new TextureRegion[] {
+                new TextureRegion(spikesTex, 1, 44, 10, 9),
+                new TextureRegion(spikesTex, 12, 44, 10, 9),
+                new TextureRegion(spikesTex, 23, 44, 10, 9)
+            });
+            cliffSpikeRegions.put(SpikeHazard.Orientation.RIGHT, new TextureRegion[] {
+                new TextureRegion(spikesTex, 1, 70, 10, 9),
+                new TextureRegion(spikesTex, 12, 70, 10, 9),
+                new TextureRegion(spikesTex, 23, 70, 10, 9)
+            });
+        }
+    }
+
+    private void loadStageBackgroundRegion(String key, String path) {
+        FileHandle fh = Gdx.files.internal(path);
+        if (!fh.exists()) return;
+        Texture tex = new Texture(fh);
+        tex.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        tex.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        textures.put(key, tex);
+        if (tex.getWidth() >= 1762 && tex.getHeight() >= 1086) {
+            // Crop inside the outer (51,58,68) frame around the 1800x1200 artwork
+            textureRegions.put(key, new TextureRegion(tex, 38, 116, 1724, 968));
+        } else {
+            textureRegions.put(key, new TextureRegion(tex));
+        }
+    }
+
+    /**
+     * Loads collectible strawberry animations (LIFE natural red, SHIELD crystal-blue winged)
+     * and chroma-keyed Bomb textures.
+     */
+    public void loadItemSprites() {
+        if (itemSpritesLoaded || !canLoadTextures()) return;
+        itemSpritesLoaded = true;
+
+        // Natural red strawberry idle loop (normal00..normal06 only; normal07+ are collect flashes)
+        TextureRegion[] lifeFrames = new TextureRegion[7];
+        boolean lifeOk = true;
+        for (int i = 0; i < 7; i++) {
+            FileHandle fh = Gdx.files.internal("misc/strawberry/normal0" + i + ".png");
+            if (!fh.exists()) {
+                lifeOk = false;
+                break;
+            }
+            Texture tex = new Texture(fh);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("item_strawberry_life_" + i, tex);
+            lifeFrames[i] = new TextureRegion(tex);
+        }
+        if (lifeOk) {
+            Animation<TextureRegion> lifeAnim = new Animation<>(0.11f, lifeFrames);
+            lifeAnim.setPlayMode(Animation.PlayMode.LOOP);
+            itemAnimations.put("item_strawberry_life", lifeAnim);
+        }
+
+        // Crystal-blue winged strawberry for SHIELD pickups (wings00..wings09 recolored cleanly)
+        TextureRegion[] shieldFrames = new TextureRegion[10];
+        boolean shieldOk = true;
+        for (int i = 0; i < 10; i++) {
+            FileHandle fh = Gdx.files.internal("misc/strawberry/wings0" + i + ".png");
+            if (!fh.exists()) {
+                shieldOk = false;
+                break;
+            }
+            Texture tex = createCrystalBlueTexture(fh);
+            textures.put("item_strawberry_shield_" + i, tex);
+            shieldFrames[i] = new TextureRegion(tex);
+        }
+        if (shieldOk) {
+            Animation<TextureRegion> shieldAnim = new Animation<>(0.09f, shieldFrames);
+            shieldAnim.setPlayMode(Animation.PlayMode.LOOP);
+            itemAnimations.put("item_strawberry_shield", shieldAnim);
+        }
+
+        // Bomb pickup & PlayerBomb fuse sprite (gray backdrop & outer dark border keyed to transparent)
+        FileHandle bombFile = Gdx.files.internal("misc/Bomb.png");
+        if (bombFile.exists()) {
+            Texture[] bombPair = loadTransparentBombAndWhiteTextures(bombFile);
+            textures.put("item_bomb_tex", bombPair[0]);
+            textures.put("item_bomb_white_tex", bombPair[1]);
+            itemRegions.put("item_bomb", new TextureRegion(bombPair[0]));
+            itemRegions.put("item_bomb_white", new TextureRegion(bombPair[1]));
+        }
+    }
+
+    /**
+     * Loads and slices all four 16x16 bullet & effect sheets into named Animations.
+     */
+    public void loadBulletSprites() {
+        if (bulletSpritesLoaded || !canLoadTextures()) return;
+        bulletSpritesLoaded = true;
+
+        Texture fireSheet = loadNearestTexture("bullet_sheet_fire", "bullet/Fire Effect and Bullet 16x16.png");
+        Texture greenSheet = loadNearestTexture("bullet_sheet_green", "bullet/Green Effect and Bullet 16x16.png");
+        Texture purpleSheet = loadNearestTexture("bullet_sheet_purple", "bullet/Purple Effect and Bullet 16x16.png");
+        Texture waterSheet = loadNearestTexture("bullet_sheet_water", "bullet/Water Effect and Bullet 16x16.png");
+
+        if (greenSheet != null) {
+            // Wave Mantis: 16x32 right-facing crescent shockwaves + energy orbs & stars
+            Animation<TextureRegion> crescent = new Animation<>(0.075f,
+                new TextureRegion(greenSheet, 10 * 16, 3 * 16, 16, 32),
+                new TextureRegion(greenSheet, 11 * 16, 3 * 16, 16, 32),
+                new TextureRegion(greenSheet, 12 * 16, 3 * 16, 16, 32)
+            );
+            crescent.setPlayMode(Animation.PlayMode.LOOP_PINGPONG);
+            bulletAnimations.put("bullet_green_crescent", crescent);
+            bulletAnimations.put("bullet_green_orb", sliceBulletCells(greenSheet, 0.09f, Animation.PlayMode.LOOP_PINGPONG, 10, 7, 11, 7, 12, 7));
+            bulletAnimations.put("bullet_green_star", sliceBulletCells(greenSheet, 0.07f, Animation.PlayMode.LOOP, 19, 7, 20, 7, 21, 7, 22, 7));
+        }
+
+        if (purpleSheet != null) {
+            // Fake Dragon Stage 1 & 2 bolts, tracking stars & HomingOrb vortices/rings
+            bulletAnimations.put("bullet_purple_shot", sliceBulletCells(purpleSheet, 0.06f, Animation.PlayMode.LOOP, 24, 0, 25, 0, 26, 0, 27, 0, 28, 0));
+            bulletAnimations.put("bullet_purple_homing", sliceBulletCells(purpleSheet, 0.065f, Animation.PlayMode.LOOP, 19, 7, 20, 7, 21, 7, 22, 7));
+            bulletAnimations.put("bullet_purple_orb", sliceBulletCells(purpleSheet, 0.085f, Animation.PlayMode.LOOP_PINGPONG, 10, 7, 11, 7, 12, 7));
+            bulletAnimations.put("bullet_purple_vortex", sliceBulletCells(purpleSheet, 0.07f, Animation.PlayMode.LOOP, 30, 0, 31, 0, 32, 0, 33, 0, 34, 0, 35, 0));
+            bulletAnimations.put("bullet_purple_ring", sliceBulletCells(purpleSheet, 0.09f, Animation.PlayMode.LOOP_PINGPONG, 15, 6, 16, 5, 24, 8));
+        }
+
+        if (waterSheet != null) {
+            // BubbleBullet, CrystalStalactite refractions, and bright cyan player-converted bolts
+            bulletAnimations.put("bullet_water_bubble", sliceBulletCells(waterSheet, 0.11f, Animation.PlayMode.LOOP_PINGPONG, 16, 7, 17, 7, 12, 7));
+            bulletAnimations.put("bullet_water_refracted", sliceBulletCells(waterSheet, 0.08f, Animation.PlayMode.LOOP, 2, 4, 24, 0, 25, 0));
+            bulletAnimations.put("bullet_water_bolt", sliceBulletCells(waterSheet, 0.055f, Animation.PlayMode.LOOP, 24, 0, 25, 0, 26, 0, 27, 0, 28, 0));
+            bulletAnimations.put("bullet_water_ring", sliceBulletCells(waterSheet, 0.08f, Animation.PlayMode.LOOP_PINGPONG, 24, 8, 25, 8, 26, 8));
+        }
+
+        if (fireSheet != null) {
+            // Fake Dragon Stage 3 Volcanic Sanctum danmaku & volcanic orbs
+            bulletAnimations.put("bullet_fire_orb", sliceBulletCells(fireSheet, 0.075f, Animation.PlayMode.LOOP, 14, 12, 15, 12, 16, 12, 17, 12));
+            bulletAnimations.put("bullet_fire_star", sliceBulletCells(fireSheet, 0.065f, Animation.PlayMode.LOOP, 19, 7, 20, 7, 21, 7, 22, 7));
+            bulletAnimations.put("bullet_fire_streak", sliceBulletCells(fireSheet, 0.055f, Animation.PlayMode.LOOP, 24, 0, 25, 0, 26, 0, 27, 0, 28, 0));
+            bulletAnimations.put("bullet_fire_ring", sliceBulletCells(fireSheet, 0.08f, Animation.PlayMode.LOOP_PINGPONG, 15, 6, 16, 5, 24, 8));
+            bulletAnimations.put("bullet_fire_vortex", sliceBulletCells(fireSheet, 0.07f, Animation.PlayMode.LOOP, 30, 0, 31, 0, 32, 0, 33, 0, 34, 0, 35, 0));
+        }
+    }
+
+    private Texture loadNearestTexture(String key, String path) {
+        FileHandle fh = Gdx.files.internal(path);
+        if (!fh.exists()) return null;
+        Texture tex = new Texture(fh);
+        tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        textures.put(key, tex);
+        return tex;
+    }
+
+    private Animation<TextureRegion> sliceBulletCells(
+        Texture sheet,
+        float frameDuration,
+        Animation.PlayMode playMode,
+        int... colRowPairs
+    ) {
+        int count = colRowPairs.length / 2;
+        TextureRegion[] frames = new TextureRegion[count];
+        for (int i = 0; i < count; i++) {
+            int col = colRowPairs[i * 2];
+            int row = colRowPairs[i * 2 + 1];
+            frames[i] = new TextureRegion(sheet, col * 16, row * 16, 16, 16);
+        }
+        Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
+        anim.setPlayMode(playMode);
+        return anim;
+    }
+
+    private void loadSpriteAsset(
+        Map<String, Animation<TextureRegion>> targetMap,
+        String key,
+        String aliasKey,
+        String folderPath,
+        String preferredFilePath,
+        int explicitFrameWidth,
+        int maxFrames,
+        float frameDuration,
+        Animation.PlayMode playMode,
+        boolean generateWhiteSilhouette
+    ) {
+        if (!canLoadTextures()) return;
+
+        FileHandle singleFile = (preferredFilePath != null) ? Gdx.files.internal(preferredFilePath) : null;
+        if (singleFile != null && singleFile.exists()) {
+            loadAnimationFromSingleFile(
+                targetMap, key, aliasKey, singleFile, explicitFrameWidth, maxFrames,
+                frameDuration, playMode, generateWhiteSilhouette
+            );
             return;
         }
 
-        playerSheet = new Texture(file);
-        playerSheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        if (folderPath == null) return;
+        FileHandle dir = Gdx.files.internal(folderPath);
+        if (!dir.exists() || !dir.isDirectory()) return;
 
-        int frameSize = playerSheet.getHeight();
-        int totalFrames = playerSheet.getWidth() / frameSize;
-        TextureRegion[][] split = TextureRegion.split(playerSheet, frameSize, frameSize);
-        if (split.length == 0 || split[0].length == 0) return;
+        List<FileHandle> pngFiles = new ArrayList<>();
+        for (FileHandle child : dir.list()) {
+            if (!child.isDirectory() && child.name().toLowerCase().endsWith(".png")) {
+                pngFiles.add(child);
+            }
+        }
+        if (pngFiles.isEmpty()) return;
+        pngFiles.sort((f1, f2) -> compareNatural(f1.name(), f2.name()));
 
-        TextureRegion[] frames = split[0];
-        playerAnimations.put("climb", buildAnim(frames, 0, Math.min(5, totalFrames - 1), 0.10f, Animation.PlayMode.LOOP));
-        playerAnimations.put("idle",  buildAnim(frames, 6, Math.min(11, totalFrames - 1), 0.14f, Animation.PlayMode.LOOP));
-        playerAnimations.put("swing", buildAnim(frames, 16, Math.min(20, totalFrames - 1), 0.045f, Animation.PlayMode.NORMAL));
-        playerAnimations.put("run",   buildAnim(frames, 21, Math.min(28, totalFrames - 1), 0.075f, Animation.PlayMode.LOOP));
-        playerAnimations.put("jump",  buildAnim(frames, 29, Math.min(32, totalFrames - 1), 0.09f, Animation.PlayMode.NORMAL));
-        playerAnimations.put("fall",  buildAnim(frames, 33, Math.min(36, totalFrames - 1), 0.09f, Animation.PlayMode.LOOP));
-        playerAnimations.put("dash",  buildAnim(frames, 37, Math.min(40, totalFrames - 1), 0.05f, Animation.PlayMode.LOOP));
+        if (pngFiles.size() == 1) {
+            loadAnimationFromSingleFile(
+                targetMap, key, aliasKey, pngFiles.get(0), explicitFrameWidth, maxFrames,
+                frameDuration, playMode, generateWhiteSilhouette
+            );
+            return;
+        }
+
+        TextureRegion[] frames = new TextureRegion[pngFiles.size()];
+        TextureRegion[] whiteFrames = generateWhiteSilhouette ? new TextureRegion[pngFiles.size()] : null;
+        for (int i = 0; i < pngFiles.size(); i++) {
+            FileHandle fh = pngFiles.get(i);
+            Texture tex = new Texture(fh);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put(key + "_frame_" + i, tex);
+            frames[i] = new TextureRegion(tex);
+            if (generateWhiteSilhouette) {
+                Texture wTex = createWhiteSilhouetteTexture(fh);
+                textures.put(key + "_white_frame_" + i, wTex);
+                whiteFrames[i] = new TextureRegion(wTex);
+            }
+        }
+        Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
+        anim.setPlayMode(playMode);
+        registerSpriteAnimation(targetMap, key, aliasKey, anim);
+
+        if (generateWhiteSilhouette && whiteFrames != null) {
+            Animation<TextureRegion> whiteAnim = new Animation<>(frameDuration, whiteFrames);
+            whiteAnim.setPlayMode(playMode);
+            targetMap.put(key + "_white", whiteAnim);
+        }
+    }
+
+    private void loadAnimationFromSingleFile(
+        Map<String, Animation<TextureRegion>> targetMap,
+        String key,
+        String aliasKey,
+        FileHandle file,
+        int explicitFrameWidth,
+        int maxFrames,
+        float frameDuration,
+        Animation.PlayMode playMode,
+        boolean generateWhiteSilhouette
+    ) {
+        Texture sheet = new Texture(file);
+        sheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        textures.put(key + "_sheet", sheet);
+
+        Animation<TextureRegion> anim = sliceHorizontalSheet(sheet, explicitFrameWidth, maxFrames, frameDuration, playMode);
+        if (anim != null) {
+            registerSpriteAnimation(targetMap, key, aliasKey, anim);
+        }
+
+        if (generateWhiteSilhouette) {
+            Texture whiteSheet = createWhiteSilhouetteTexture(file);
+            textures.put(key + "_white_sheet", whiteSheet);
+            Animation<TextureRegion> whiteAnim = sliceHorizontalSheet(whiteSheet, explicitFrameWidth, maxFrames, frameDuration, playMode);
+            if (whiteAnim != null) {
+                targetMap.put(key + "_white", whiteAnim);
+            }
+        }
+    }
+
+    private void registerSpriteAnimation(
+        Map<String, Animation<TextureRegion>> targetMap,
+        String key,
+        String aliasKey,
+        Animation<TextureRegion> anim
+    ) {
+        targetMap.put(key, anim);
+        animations.put(key, anim);
+        if (aliasKey != null && !aliasKey.isEmpty()) {
+            animations.put(aliasKey, anim);
+        }
+    }
+
+    private Animation<TextureRegion> sliceHorizontalSheet(
+        Texture sheet,
+        int explicitFrameWidth,
+        int maxFrames,
+        float frameDuration,
+        Animation.PlayMode playMode
+    ) {
+        int w = sheet.getWidth();
+        int h = sheet.getHeight();
+        int frameW;
+        if (explicitFrameWidth > 0 && w >= explicitFrameWidth && w % explicitFrameWidth == 0) {
+            frameW = explicitFrameWidth;
+        } else if (h > 0 && w > h && w % h == 0) {
+            frameW = h;
+        } else {
+            frameW = Math.max(1, w);
+        }
+        int cols = Math.max(1, w / frameW);
+        int count = (maxFrames > 0) ? Math.min(cols, maxFrames) : cols;
+        TextureRegion[][] split = TextureRegion.split(sheet, frameW, Math.max(1, h));
+        if (split.length == 0 || split[0].length == 0) {
+            return null;
+        }
+        TextureRegion[] frames = new TextureRegion[Math.min(count, split[0].length)];
+        for (int i = 0; i < frames.length; i++) {
+            frames[i] = split[0][i];
+        }
+        Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
+        anim.setPlayMode(playMode);
+        return anim;
+    }
+
+    private Animation<TextureRegion> sliceHorizontalSheetRange(
+        Texture sheet,
+        int explicitFrameWidth,
+        int startFrame,
+        int endFrameInclusive,
+        float frameDuration,
+        Animation.PlayMode playMode
+    ) {
+        int w = sheet.getWidth();
+        int h = sheet.getHeight();
+        int frameW = (explicitFrameWidth > 0 && w >= explicitFrameWidth && w % explicitFrameWidth == 0)
+            ? explicitFrameWidth
+            : Math.max(1, h);
+        TextureRegion[][] split = TextureRegion.split(sheet, frameW, Math.max(1, h));
+        if (split.length == 0 || split[0].length == 0) {
+            return null;
+        }
+        int total = split[0].length;
+        int safeStart = Math.max(0, Math.min(startFrame, total - 1));
+        int safeEnd = Math.max(safeStart, Math.min(endFrameInclusive, total - 1));
+        TextureRegion[] frames = new TextureRegion[(safeEnd - safeStart) + 1];
+        for (int i = safeStart; i <= safeEnd; i++) {
+            frames[i - safeStart] = split[0][i];
+        }
+        Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
+        anim.setPlayMode(playMode);
+        return anim;
+    }
+
+    private Texture loadTealKeyedTexture(FileHandle file) {
+        Pixmap src = new Pixmap(file);
+        Pixmap clean = new Pixmap(src.getWidth(), src.getHeight(), Pixmap.Format.RGBA8888);
+        try {
+            clean.setBlending(Pixmap.Blending.None);
+            int w = src.getWidth();
+            int h = src.getHeight();
+            for (int py = 0; py < h; py++) {
+                for (int px = 0; px < w; px++) {
+                    int rgba = src.getPixel(px, py);
+                    int r = (rgba >>> 24) & 0xFF;
+                    int g = (rgba >>> 16) & 0xFF;
+                    int b = (rgba >>> 8) & 0xFF;
+                    int a = rgba & 0xFF;
+                    if (a > 0 && !(r == 0 && g == 128 && b == 128)) {
+                        clean.drawPixel(px, py, rgba);
+                    }
+                }
+            }
+            Texture tex = new Texture(clean);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            return tex;
+        } finally {
+            clean.dispose();
+            src.dispose();
+        }
+    }
+
+    private Texture createCrystalBlueTexture(FileHandle file) {
+        Pixmap src = new Pixmap(file);
+        Pixmap dst = new Pixmap(src.getWidth(), src.getHeight(), Pixmap.Format.RGBA8888);
+        try {
+            dst.setBlending(Pixmap.Blending.None);
+            int w = src.getWidth();
+            int h = src.getHeight();
+            for (int py = 0; py < h; py++) {
+                for (int px = 0; px < w; px++) {
+                    int rgba = src.getPixel(px, py);
+                    int r = (rgba >>> 24) & 0xFF;
+                    int g = (rgba >>> 16) & 0xFF;
+                    int b = (rgba >>> 8) & 0xFF;
+                    int a = rgba & 0xFF;
+                    if (a == 0) continue;
+                    // Shift warm red strawberry flesh to crystalline cyan-blue while preserving wings & leaf accents
+                    if (r > g + 24 && r > b + 24) {
+                        int nr = Math.min(255, b + 24);
+                        int ng = Math.min(255, Math.round(r * 0.88f));
+                        int nb = Math.min(255, Math.max(r, Math.round(r * 1.12f)));
+                        dst.drawPixel(px, py, (nr << 24) | (ng << 16) | (nb << 8) | a);
+                    } else {
+                        dst.drawPixel(px, py, rgba);
+                    }
+                }
+            }
+            Texture tex = new Texture(dst);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            return tex;
+        } finally {
+            dst.dispose();
+            src.dispose();
+        }
+    }
+
+    private Texture[] loadTransparentBombAndWhiteTextures(FileHandle file) {
+        Pixmap src = new Pixmap(file);
+        Pixmap clean = new Pixmap(src.getWidth(), src.getHeight(), Pixmap.Format.RGBA8888);
+        Pixmap white = new Pixmap(src.getWidth(), src.getHeight(), Pixmap.Format.RGBA8888);
+        try {
+            clean.setBlending(Pixmap.Blending.None);
+            white.setBlending(Pixmap.Blending.None);
+            int w = src.getWidth();
+            int h = src.getHeight();
+            for (int py = 0; py < h; py++) {
+                for (int px = 0; px < w; px++) {
+                    int rgba = src.getPixel(px, py);
+                    int r = (rgba >>> 24) & 0xFF;
+                    int g = (rgba >>> 16) & 0xFF;
+                    int b = (rgba >>> 8) & 0xFF;
+                    int a = rgba & 0xFF;
+                    if (a == 0) continue;
+                    boolean isGrayBackdrop = Math.abs(r - g) <= 12 && Math.abs(g - b) <= 12 && r >= 90 && r <= 170;
+                    boolean isOuterDarkFrame = r <= 24 && g <= 24 && b <= 24;
+                    if (!isGrayBackdrop && !isOuterDarkFrame) {
+                        clean.drawPixel(px, py, rgba);
+                        white.drawPixel(px, py, 0xFFFFFF00 | a);
+                    }
+                }
+            }
+            Texture colorTex = new Texture(clean);
+            colorTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            Texture whiteTex = new Texture(white);
+            whiteTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            return new Texture[] { colorTex, whiteTex };
+        } finally {
+            white.dispose();
+            clean.dispose();
+            src.dispose();
+        }
+    }
+
+    private Texture createWhiteSilhouetteTexture(FileHandle file) {
+        Pixmap src = new Pixmap(file);
+        Pixmap whitePix = new Pixmap(src.getWidth(), src.getHeight(), Pixmap.Format.RGBA8888);
+        try {
+            whitePix.setBlending(Pixmap.Blending.None);
+            int w = src.getWidth();
+            int h = src.getHeight();
+            for (int py = 0; py < h; py++) {
+                for (int px = 0; px < w; px++) {
+                    int rgba = src.getPixel(px, py);
+                    int alpha = rgba & 0xFF;
+                    if (alpha > 0) {
+                        whitePix.drawPixel(px, py, 0xFFFFFF00 | alpha);
+                    }
+                }
+            }
+            Texture tex = new Texture(whitePix);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            return tex;
+        } finally {
+            whitePix.dispose();
+            src.dispose();
+        }
     }
 
     private Animation<TextureRegion> buildAnim(TextureRegion[] all, int start, int end, float frameDuration, Animation.PlayMode mode) {
@@ -234,6 +1025,101 @@ public class AssetManager {
             loadPlayerSprites();
         }
         return !playerAnimations.isEmpty();
+    }
+
+    public Animation<TextureRegion> getBossAnimation(String key) {
+        if (!bossSpritesLoaded) {
+            loadBossSprites();
+        }
+        return bossAnimations.get(key);
+    }
+
+    public boolean hasBossSprites() {
+        if (!bossSpritesLoaded) {
+            loadBossSprites();
+        }
+        return !bossAnimations.isEmpty();
+    }
+
+    public TextureRegion getStageBackground(int stageNumber) {
+        if (!environmentLoaded) {
+            loadEnvironmentAssets();
+        }
+        if (stageNumber >= 3) return textureRegions.get("bg_stage3");
+        if (stageNumber == 2) return textureRegions.get("bg_stage2");
+        return textureRegions.get("bg_stage1");
+    }
+
+    public TileSetSlice getCrystalTileSet() {
+        if (!environmentLoaded) {
+            loadEnvironmentAssets();
+        }
+        return crystalTileSet;
+    }
+
+    public TileSetSlice getVolcanicTileSet() {
+        if (!environmentLoaded) {
+            loadEnvironmentAssets();
+        }
+        return volcanicTileSet;
+    }
+
+    public TileSetSlice getLushTileSet() {
+        if (!environmentLoaded) {
+            loadEnvironmentAssets();
+        }
+        return lushTileSet;
+    }
+
+    public boolean hasEnvironmentTiles() {
+        if (!environmentLoaded) {
+            loadEnvironmentAssets();
+        }
+        return crystalTileSet != null;
+    }
+
+    public TextureRegion[] getSpikeRegions(SpikeHazard.Orientation orientation) {
+        if (!environmentLoaded) {
+            loadEnvironmentAssets();
+        }
+        SpikeHazard.Orientation resolved = orientation != null ? orientation : SpikeHazard.Orientation.UP;
+        return crystalSpikeRegions.get(resolved);
+    }
+
+    public TextureRegion[] getLushSpikeRegions(SpikeHazard.Orientation orientation) {
+        if (!environmentLoaded) {
+            loadEnvironmentAssets();
+        }
+        SpikeHazard.Orientation resolved = orientation != null ? orientation : SpikeHazard.Orientation.UP;
+        return cliffSpikeRegions.get(resolved);
+    }
+
+    public Animation<TextureRegion> getItemAnimation(String key) {
+        if (!itemSpritesLoaded) {
+            loadItemSprites();
+        }
+        return itemAnimations.get(key);
+    }
+
+    public TextureRegion getItemRegion(String key) {
+        if (!itemSpritesLoaded) {
+            loadItemSprites();
+        }
+        return itemRegions.get(key);
+    }
+
+    public Animation<TextureRegion> getBulletAnimation(String key) {
+        if (!bulletSpritesLoaded) {
+            loadBulletSprites();
+        }
+        return bulletAnimations.get(key);
+    }
+
+    public boolean hasBulletSprites() {
+        if (!bulletSpritesLoaded) {
+            loadBulletSprites();
+        }
+        return !bulletAnimations.isEmpty();
     }
 
     public void syncAudioVolumes() {
@@ -301,8 +1187,21 @@ public class AssetManager {
             }
         }
         playerAnimations.clear();
+        bossAnimations.clear();
+        itemAnimations.clear();
+        itemRegions.clear();
+        bulletAnimations.clear();
+        crystalSpikeRegions.clear();
+        cliffSpikeRegions.clear();
+        crystalTileSet = null;
+        volcanicTileSet = null;
+        lushTileSet = null;
         soundMap.clear();
         spritesLoaded = false;
+        bossSpritesLoaded = false;
+        environmentLoaded = false;
+        itemSpritesLoaded = false;
+        bulletSpritesLoaded = false;
         initialized = false;
     }
 }

@@ -48,6 +48,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
     private final Vector2 currentScale = new Vector2(1.0f, 1.0f);
     private final float scaleReturnSpeed = 12.0f;
     private final Rectangle scratchRenderBounds = new Rectangle();
+    private final Rectangle scratchSpriteRect = new Rectangle();
     private final Color scratchTint = new Color();
     private final Color prevBatchColor = new Color();
 
@@ -55,6 +56,11 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
     private float runDustTimer = 0f;
     private float wallDustTimer = 0f;
     private float dashTrailTimer = 0f;
+    private float airRollTimer = 0f;
+    private float hardLandRollTimer = 0f;
+    private boolean wasInHighBigFall = false;
+    private boolean dyingOverride = false;
+    private boolean animFrozen = false;
 
     private float flashTimer = 0f;
     private float animTimer = 0f;
@@ -70,23 +76,57 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         this.particles = particles;
     }
 
+    public void setDyingOverride(boolean dyingOverride) {
+        this.dyingOverride = dyingOverride;
+    }
+
+    public String getCurrentAnimKey() {
+        return currentAnimKey;
+    }
+
+    public float getAnimTimer() {
+        return animTimer;
+    }
+
+    public boolean isAnimFrozen() {
+        return animFrozen;
+    }
+
     public void update(float dt) {
         currentScale.x = MathUtils.clamp(MovementMath.approach(currentScale.x, 1.0f, scaleReturnSpeed * dt), 0.3f, 2.0f);
         currentScale.y = MathUtils.clamp(MovementMath.approach(currentScale.y, 1.0f, scaleReturnSpeed * dt), 0.3f, 2.0f);
 
         flashTimer += dt;
+        airRollTimer = Math.max(0f, airRollTimer - dt);
+        hardLandRollTimer = Math.max(0f, hardLandRollTimer - dt);
+
+        if (!player.getMotor().isGrounded() && player.getVelocity().y < -12.5f) {
+            wasInHighBigFall = true;
+        }
 
         String nextKey = resolveAnimationKey();
         if (!nextKey.equals(currentAnimKey)) {
             currentAnimKey = nextKey;
             animTimer = 0f;
+            animFrozen = false;
+        } else if ("climb".equals(currentAnimKey)) {
+            boolean climbMoving = Math.abs(player.getVelocity().y) > 0.25f || player.getInput().getMoveY() != 0;
+            if (climbMoving) {
+                animTimer += dt;
+                animFrozen = false;
+            } else {
+                animTimer = 0f;
+                animFrozen = true;
+            }
         } else {
             animTimer += dt;
+            animFrozen = false;
         }
 
         boolean inDash = player.getStateMachine().getCurrentState() == player.getDashState();
         boolean dashInvuln = inDash && player.isDashInvulnerable();
-        boolean emitTrail = inDash || Math.abs(player.getVelocity().x) > 24.0f;
+        boolean emitTrail = player.isAlive() && !dyingOverride
+            && (inDash || Math.abs(player.getVelocity().x) > 24.0f);
 
         Color trailColor = dashInvuln
             ? TRAIL_DASH_INVULN
@@ -95,7 +135,11 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                 : TRAIL_ONE_DASH);
 
         Rectangle bounds = computeCurrentRenderBounds();
-        ghostTrail.update(emitTrail, bounds, trailColor, dashInvuln, dt);
+        TextureRegion trailFrame = resolveCurrentSpriteFrame();
+        Rectangle trailBounds = (trailFrame != null)
+            ? computeSpriteDrawRect(bounds, scratchSpriteRect)
+            : bounds;
+        ghostTrail.update(emitTrail, trailBounds, trailFrame, player.getFacingDirection() < 0, trailColor, dashInvuln, dt);
 
         if (!player.isCanDash()) {
             EffectManager.getInstance().onSlimeDebuffTick(
@@ -188,18 +232,80 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
     }
 
     private String resolveAnimationKey() {
-        var state = player.getStateMachine().getCurrentState();
-        if (state == player.getDashState()) return "dash";
-        if (state == player.getSwingState()) return "swing";
-        if (state == player.getClimbState()) return "climb";
-
-        if (!player.getMotor().isGrounded()) {
-            return (player.getVelocity().y > 0.5f) ? "jump" : "fall";
+        if (!player.isAlive() || dyingOverride) {
+            return "dead";
         }
-        if (Math.abs(player.getVelocity().x) > 0.6f) {
-            return "run";
+        var state = player.getStateMachine().getCurrentState();
+        if (player.isGrabbedByBoss() || state == player.getGrappleState()) {
+            return "dangling";
+        }
+        if (state == player.getDashState()) {
+            return "dash";
+        }
+        if (state == player.getClimbState()) {
+            return player.isAtClimbWallTopLip() ? "edge" : "climb";
+        }
+
+        boolean motorGrounded = player.getMotor().isGrounded();
+        boolean effectivelyGrounded = motorGrounded
+            || (Math.abs(player.getVelocity().y) <= 0.1f
+                && player.getMotor().hasFloorAtX(player.getPosition().x, 0.15f));
+
+        if (!effectivelyGrounded) {
+            if (player.getVelocity().y < -2.0f) {
+                return "bigfall";
+            }
+            if (airRollTimer > 0f || player.getVelocity().y > 0.5f) {
+                return "roll";
+            }
+            return "fall";
+        }
+
+        if (player.getMotor().isDucking()) {
+            return "idle";
+        }
+        if (hardLandRollTimer > 0f) {
+            return "roll";
+        }
+        if (Math.abs(player.getVelocity().x) >= 0.2f || player.getInput().getMoveX() != 0) {
+            return "walk";
+        }
+        if (player.isOverhangingLedge()) {
+            return "edge";
         }
         return "idle";
+    }
+
+    private TextureRegion resolveCurrentSpriteFrame() {
+        AssetManager assets = AssetManager.getInstance();
+        if (!assets.hasPlayerSprites()) {
+            return null;
+        }
+        Animation<TextureRegion> anim = assets.getPlayerAnimation(currentAnimKey);
+        if (anim == null && "fall".equals(currentAnimKey)) {
+            anim = assets.getPlayerAnimation("bigfall");
+        }
+        if (anim == null) {
+            anim = assets.getPlayerAnimation("idle");
+        }
+        return anim != null ? anim.getKeyFrame(animTimer) : null;
+    }
+
+    public Rectangle computeCurrentSpriteDrawRect(Rectangle out) {
+        return computeSpriteDrawRect(computeCurrentRenderBounds(), out);
+    }
+
+    private Rectangle computeSpriteDrawRect(Rectangle colliderBounds, Rectangle out) {
+        float centerX = colliderBounds.x + colliderBounds.width * 0.5f;
+        if (player.getMotor().isDucking()) {
+            float standingSpriteSize = player.getStats().normalColliderSize.y * 1.15f;
+            float drawH = colliderBounds.height * 1.15f;
+            float drawW = standingSpriteSize * 1.08f * currentScale.x;
+            return out.set(centerX - drawW * 0.5f, colliderBounds.y, drawW, drawH);
+        }
+        float spriteSize = colliderBounds.height * 1.15f;
+        float drawW = spriteSize * (currentScale.x / Math.max(0.01f, currentScale.y)) * 0.5f + spriteSize * 0.5f;
+        return out.set(centerX - drawW * 0.5f, colliderBounds.y, drawW, spriteSize);
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
@@ -208,30 +314,20 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         Rectangle bounds = computeCurrentRenderBounds();
         prevBatchColor.set(batch.getColor());
         float alpha = 1.0f;
-        if (player.getInvulnerabilityTimer() > 0.0f) {
+        if (!"dead".equals(currentAnimKey) && player.getInvulnerabilityTimer() > 0.0f) {
             boolean blink = ((int) (flashTimer * 24.0f)) % 2 == 0;
             alpha = blink ? 0.35f : 0.95f;
         }
 
-        if (AssetManager.getInstance().hasPlayerSprites()) {
-            Animation<TextureRegion> anim = AssetManager.getInstance().getPlayerAnimation(currentAnimKey);
-            if (anim == null) anim = AssetManager.getInstance().getPlayerAnimation("idle");
-            TextureRegion frame = anim.getKeyFrame(animTimer);
-
-            // Preserve crisp pixel-art square aspect ratio anchored at player feet
-            float spriteSize = bounds.height * 1.18f;
-            float drawW = spriteSize * (currentScale.x / Math.max(0.01f, currentScale.y)) * 0.5f + spriteSize * 0.5f;
-            float drawH = spriteSize;
-            float centerX = bounds.x + bounds.width * 0.5f;
-            float drawX = centerX - drawW * 0.5f;
-            float drawY = bounds.y - 0.04f;
-
-            Color tint = resolveSpriteTint();
+        TextureRegion frame = resolveCurrentSpriteFrame();
+        if (frame != null) {
+            Rectangle drawRect = computeSpriteDrawRect(bounds, scratchSpriteRect);
+            Color tint = "dead".equals(currentAnimKey) ? Color.WHITE : resolveSpriteTint();
             batch.setColor(tint.r, tint.g, tint.b, tint.a * alpha);
             if (player.getFacingDirection() < 0) {
-                batch.draw(frame, drawX + drawW, drawY, -drawW, drawH);
+                batch.draw(frame, drawRect.x + drawRect.width, drawRect.y, -drawRect.width, drawRect.height);
             } else {
-                batch.draw(frame, drawX, drawY, drawW, drawH);
+                batch.draw(frame, drawRect.x, drawRect.y, drawRect.width, drawRect.height);
             }
         } else {
             Color targetColor = resolveBlockColor();
@@ -244,11 +340,49 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             renderShieldBubble(batch, blockTexture, bounds);
         }
 
-        // Visual slash effect when in SwingState
+        // Directional weapon slash arc overlay when in SwingState
         if (player.getStateMachine().getCurrentState() == player.getSwingState()) {
             Vector2 hitbox = player.getSwingState().getHitboxOffset();
-            batch.setColor(1.0f, 0.95f, 0.4f, 0.8f);
-            batch.draw(blockTexture, hitbox.x - 0.4f, hitbox.y - 0.4f, 0.8f, 0.8f);
+            Vector2 swingVec = player.getSwingState().getSwingVector();
+            float slashAngle = MathUtils.atan2(swingVec.y, swingVec.x) * MathUtils.radiansToDegrees;
+            batch.setColor(1.0f, 0.92f, 0.36f, 0.85f);
+            batch.draw(
+                blockTexture,
+                hitbox.x - 0.55f,
+                hitbox.y - 0.18f,
+                0.55f,
+                0.18f,
+                1.10f,
+                0.36f,
+                1f,
+                1f,
+                slashAngle,
+                0,
+                0,
+                blockTexture.getWidth(),
+                blockTexture.getHeight(),
+                false,
+                false
+            );
+            batch.setColor(1.0f, 0.99f, 0.85f, 0.95f);
+            batch.draw(
+                blockTexture,
+                hitbox.x - 0.38f,
+                hitbox.y - 0.08f,
+                0.38f,
+                0.08f,
+                0.76f,
+                0.16f,
+                1f,
+                1f,
+                slashAngle,
+                0,
+                0,
+                blockTexture.getWidth(),
+                blockTexture.getHeight(),
+                false,
+                false
+            );
         }
 
         // Dash cooldown indicator bar above player while recharging
@@ -370,6 +504,9 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         } else {
             currentScale.set(0.70f, 1.32f);
         }
+        airRollTimer = (kind == PlayerController.JumpKind.AIR_DOUBLE) ? 0.28f : 0.16f;
+        hardLandRollTimer = 0f;
+        wasInHighBigFall = false;
 
         if (particles == null) return;
         Vector2 pos = player.getMotor().getPosition();
@@ -436,6 +573,11 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         float t = MathUtils.clamp(impactSpeed / player.getStats().maxFall, 0.0f, 1.0f);
         currentScale.x = MathUtils.lerp(1.10f, 1.36f, t);
         currentScale.y = MathUtils.lerp(0.90f, 0.68f, t);
+        if (wasInHighBigFall || impactSpeed >= 13.5f) {
+            hardLandRollTimer = 0.18f;
+        }
+        wasInHighBigFall = false;
+        airRollTimer = 0f;
 
         if (particles == null) return;
         Vector2 pos = player.getMotor().getPosition();
@@ -457,8 +599,15 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
 
     @Override
     public void onRespawned() {
-        currentScale.set(0.6f, 1.4f);
+        currentScale.set(1.0f, 1.0f);
         ghostTrail.clear();
+        airRollTimer = 0f;
+        hardLandRollTimer = 0f;
+        wasInHighBigFall = false;
+        dyingOverride = false;
+        animFrozen = false;
+        animTimer = 0f;
+        currentAnimKey = "idle";
 
         if (particles == null) return;
         Vector2 pos = player.getMotor().getPosition();

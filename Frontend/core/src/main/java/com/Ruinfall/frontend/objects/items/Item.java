@@ -1,16 +1,28 @@
 package com.Ruinfall.frontend.objects.items;
 
-import com.badlogic.gdx.graphics.Color;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.MathUtils;
 
 /**
  * Item: Represents collectible floating items dropped by destructibles or enemies
  * that grant upgrades/resources on pickup.
  */
 public class Item extends GameObject {
+    private static final Color GLOW_LIFE = new Color(1.0f, 0.34f, 0.40f, 1.0f);
+    private static final Color GLOW_SHIELD = new Color(0.32f, 0.88f, 1.0f, 1.0f);
+    private static final Color GLOW_BOMB = new Color(0.40f, 0.76f, 1.0f, 1.0f);
+    private static final Color GLOW_CLAW = new Color(0.35f, 1.0f, 0.72f, 1.0f);
+
+    private final Color prevBatchColor = new Color();
     private String itemType;
     private long scoreValue;
     private ItemType itemTypeEnum;
@@ -150,5 +162,53 @@ public class Item extends GameObject {
         collected = true;
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.ITEM_COLLECTED, this);
         destroy();
+    }
+
+    public void render(SpriteBatch batch, Texture blockTexture) {
+        if (batch == null || !active) return;
+
+        prevBatchColor.set(batch.getColor());
+        float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 6.0f);
+        float cx = x + width * 0.5f;
+        float cy = y + height * 0.5f;
+
+        Color glow = switch (itemTypeEnum != null ? itemTypeEnum : ItemType.POINT) {
+            case LIFE -> GLOW_LIFE;
+            case SHIELD -> GLOW_SHIELD;
+            case BOMB -> GLOW_BOMB;
+            case MANTIS_CLAW -> GLOW_CLAW;
+            default -> (color != null ? color : Color.YELLOW);
+        };
+
+        if (blockTexture != null) {
+            float haloPad = 0.14f + 0.06f * pulse;
+            batch.setColor(glow.r, glow.g, glow.b, 0.24f + 0.14f * pulse);
+            batch.draw(blockTexture, x - haloPad, y - haloPad, width + haloPad * 2f, height + haloPad * 2f);
+        }
+
+        AssetManager assets = AssetManager.getInstance();
+        TextureRegion drawnRegion = null;
+        if (itemTypeEnum == ItemType.LIFE) {
+            Animation<TextureRegion> anim = assets.getItemAnimation("item_strawberry_life");
+            if (anim != null) drawnRegion = anim.getKeyFrame(stateTime, true);
+        } else if (itemTypeEnum == ItemType.SHIELD) {
+            Animation<TextureRegion> anim = assets.getItemAnimation("item_strawberry_shield");
+            if (anim != null) drawnRegion = anim.getKeyFrame(stateTime, true);
+        } else if (itemTypeEnum == ItemType.BOMB) {
+            drawnRegion = assets.getItemRegion("item_bomb");
+        }
+
+        if (drawnRegion != null) {
+            float aspect = drawnRegion.getRegionWidth() / (float) Math.max(1, drawnRegion.getRegionHeight());
+            float drawH = height * 1.25f;
+            float drawW = drawH * aspect;
+            batch.setColor(Color.WHITE);
+            batch.draw(drawnRegion, cx - drawW * 0.5f, cy - drawH * 0.5f, drawW, drawH);
+        } else if (blockTexture != null) {
+            batch.setColor(glow);
+            batch.draw(blockTexture, x, y, width, height);
+        }
+
+        batch.setColor(prevBatchColor);
     }
 }

@@ -42,6 +42,7 @@ public class BulletManager {
     public Bullet spawnPlayerBullet(float x, float y, float vx, float vy, int damage, String spriteKey) {
         Bullet bullet = obtain();
         bullet.init(x, y, vx, vy, BulletType.AMULET, damage, true);
+        bullet.setVisualStyle(Bullet.VisualStyle.PLAYER_CYAN_BOLT);
         activeBullets.add(bullet);
         return bullet;
     }
@@ -60,6 +61,7 @@ public class BulletManager {
     public Bullet spawnTrackingBullet(float x, float y, float vx, float vy, int damage) {
         Bullet bullet = obtain();
         bullet.init(x, y, vx, vy, BulletType.TRACKING, damage, false);
+        bullet.setVisualStyle(Bullet.VisualStyle.PURPLE_HOMING);
         activeBullets.add(bullet);
         return bullet;
     }

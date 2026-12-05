@@ -93,6 +93,9 @@ public class CrystalStalactite extends Stalactite {
         bullet.setVx(-bullet.getVx());
         bullet.setVy(-bullet.getVy());
         bullet.setAngle(bullet.getAngle() + 180f);
+        if (!bullet.getIsPlayerBullet()) {
+            bullet.setVisualStyle(Bullet.VisualStyle.WATER_REFRACTED);
+        }
         refractionFlashTimer = 0.25f;
         reflectCount++;
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.CRYSTAL_SHATTERED, this);

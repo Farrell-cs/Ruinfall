@@ -4,8 +4,10 @@ import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.Player;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 
 /**
@@ -70,13 +72,60 @@ public class DragonSegment extends GameObject {
     }
 
     public void render(SpriteBatch batch, Texture blockTexture, float hitFlashTimer, float telegraphPulse, boolean volcanicForm) {
-        if (!active || batch == null || blockTexture == null) {
+        render(batch, blockTexture, null, null, rotationDeg, false, hitFlashTimer, telegraphPulse, volcanicForm, 1.0f);
+    }
+
+    public void render(
+        SpriteBatch batch,
+        Texture blockTexture,
+        TextureRegion bodyFrame,
+        TextureRegion whiteBodyFrame,
+        float tangentDeg,
+        boolean uprightFront,
+        float hitFlashTimer,
+        float telegraphPulse,
+        boolean volcanicForm,
+        float tailTaperScale
+    ) {
+        if (!active || batch == null || (blockTexture == null && bodyFrame == null)) {
             return;
         }
         prevBatchColor.set(batch.getColor());
         float cx = getCenterX();
         float cy = getCenterY();
         float magmaPulse = volcanicForm ? (0.5f + 0.5f * MathUtils.sin(owner.getStateTime() * 8.5f + segmentIndex * 0.45f)) : 0f;
+
+        if (bodyFrame != null) {
+            float aspect = bodyFrame.getRegionWidth() / (float) Math.max(1, bodyFrame.getRegionHeight());
+            float taper = uprightFront ? 1.0f : Math.max(0.45f, tailTaperScale);
+            float drawH = height * (uprightFront ? 1.15f : 1.45f) * taper;
+            float drawW = drawH * aspect;
+            float drawRot = uprightFront ? 0f : FakeDragon.computeLeftFacingSpriteRotationDeg(tangentDeg);
+            float scaleY = uprightFront ? 1f : (FakeDragon.shouldFlipLeftFacingSpriteY(tangentDeg) ? -1f : 1f);
+
+            drawTintedBossSprite(
+                batch,
+                bodyFrame,
+                whiteBodyFrame,
+                cx,
+                cy,
+                drawW,
+                drawH,
+                drawRot,
+                scaleY,
+                hitFlashTimer,
+                telegraphPulse,
+                volcanicForm,
+                magmaPulse
+            );
+            batch.setColor(prevBatchColor);
+            return;
+        }
+
+        if (blockTexture == null) {
+            batch.setColor(prevBatchColor);
+            return;
+        }
 
         // Render Eocaecilia front/hind limbs perpendicular to body rotation
         if (hasLimbs) {
@@ -171,6 +220,50 @@ public class DragonSegment extends GameObject {
             );
         }
         batch.setColor(prevBatchColor);
+    }
+
+    public static void drawTintedBossSprite(
+        SpriteBatch batch,
+        TextureRegion frame,
+        TextureRegion whiteFrame,
+        float cx,
+        float cy,
+        float drawW,
+        float drawH,
+        float rotationDeg,
+        float scaleY,
+        float hitFlashTimer,
+        float telegraphPulse,
+        boolean volcanicForm,
+        float magmaPulse
+    ) {
+        float drawX = cx - drawW * 0.5f;
+        float drawY = cy - drawH * 0.5f;
+        if (hitFlashTimer > 0f) {
+            TextureRegion flashRegion = (whiteFrame != null) ? whiteFrame : frame;
+            batch.setColor(Color.WHITE);
+            batch.draw(flashRegion, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, scaleY, rotationDeg);
+        } else if (volcanicForm) {
+            batch.setColor(1.0f, 0.40f + 0.16f * magmaPulse, 0.20f + 0.08f * magmaPulse, 1.0f);
+            batch.draw(frame, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, scaleY, rotationDeg);
+            if (whiteFrame != null) {
+                batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+                batch.setColor(0.95f, 0.20f + 0.16f * magmaPulse, 0.04f, 0.48f);
+                batch.draw(whiteFrame, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, scaleY, rotationDeg);
+                batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            }
+        } else if (telegraphPulse > 0f) {
+            batch.setColor(
+                MathUtils.lerp(1.0f, 0.65f, telegraphPulse * 0.55f),
+                MathUtils.lerp(1.0f, 0.94f, telegraphPulse * 0.55f),
+                1.0f,
+                1.0f
+            );
+            batch.draw(frame, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, scaleY, rotationDeg);
+        } else {
+            batch.setColor(Color.WHITE);
+            batch.draw(frame, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, scaleY, rotationDeg);
+        }
     }
 
     public FakeDragon getOwner() {
