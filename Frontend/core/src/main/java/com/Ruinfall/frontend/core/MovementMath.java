@@ -36,6 +36,21 @@ public final class MovementMath {
         return approach(currentVx, target, rate * mult * dt);
     }
 
+    /**
+     * Smoothly accelerates or decelerates a scalar speed toward a target speed
+     * using a randomized acceleration multiplier and burst-surge variance.
+     */
+    public static float computeVariableSpeed(
+        float currentSpeed,
+        float targetSpeed,
+        float baseAccel,
+        float accelMultiplier,
+        float dt
+    ) {
+        float effectiveAccel = Math.max(0.1f, baseAccel * accelMultiplier);
+        return approach(currentSpeed, targetSpeed, effectiveAccel * dt);
+    }
+
     public static Vector2 quantizeEightWayAim(Vector2 rawInput, int fallbackFacing, float deadzone) {
         if (rawInput.len2() < deadzone * deadzone) {
             return new Vector2(fallbackFacing >= 0 ? 1.0f : -1.0f, 0.0f);

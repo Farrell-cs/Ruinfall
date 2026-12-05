@@ -14,6 +14,8 @@ public abstract class GameObject implements Collidable {
     protected TextureRegion sprite;
     protected Animation<TextureRegion> animation;
     protected float stateTime = 0f;
+    protected final Rectangle cachedCoreHitbox = new Rectangle();
+    protected final Rectangle cachedGrazeHitbox = new Rectangle();
 
     public GameObject() {
         this(0, 0, 16, 16, 0, Color.WHITE);
@@ -36,16 +38,14 @@ public abstract class GameObject implements Collidable {
 
     @Override
     public Rectangle getCoreHitbox() {
-        // TODO: kembalikan Rectangle baru sesuai x, y, width, height object ini
-        Rectangle rectangle = new Rectangle(x, y, width, height);
-        return rectangle;
+        cachedCoreHitbox.set(x, y, width, height);
+        return cachedCoreHitbox;
     }
 
     @Override
     public Rectangle getGrazeHitbox() {
-        // TODO: kembalikan Rectangle dengan padding +10px di setiap sisi
-        Rectangle rectangle = new Rectangle(x - 10, y - 10, width + 20, height + 20);
-        return rectangle;
+        cachedGrazeHitbox.set(x - 10, y - 10, width + 20, height + 20);
+        return cachedGrazeHitbox;
     }
 
     @Override

@@ -46,6 +46,7 @@ public class NormalState extends PlayerState {
         boolean grounded = motor.isGrounded();
         if (grounded) {
             wallSlideTimer = stats.wallSlideTime;
+            player.setGrappleMomentumActive(false);
         }
 
         handleDucking(grounded, input.getMoveY());
@@ -67,16 +68,33 @@ public class NormalState extends PlayerState {
             float nextVx = MovementMath.approach(player.getVelocity().x, 0.0f, stats.duckFriction * dt);
             player.getVelocity().x = nextVx;
         } else {
-            float nextVx = MovementMath.computeHorizontalVelocity(
-                player.getVelocity().x,
-                effectiveMoveX,
-                stats.maxRun,
-                stats.runAccel,
-                stats.runReduce,
-                stats.airMult,
-                grounded,
-                dt
-            );
+            float speedMult = player.getMovementSpeedMultiplier();
+            float currentVx = player.getVelocity().x;
+            float effectiveMaxRun = stats.maxRun * speedMult;
+            float nextVx;
+
+            if (!grounded && player.isGrappleMomentumActive() && Math.abs(currentVx) > effectiveMaxRun
+                && (effectiveMoveX == 0 || (int) Math.signum(currentVx) == effectiveMoveX)) {
+                // Smooth Celeste-style air-drag clamping to preserve grapple launch momentum
+                float targetVx = effectiveMoveX != 0
+                    ? effectiveMoveX * effectiveMaxRun
+                    : Math.signum(currentVx) * effectiveMaxRun;
+                nextVx = MovementMath.approach(currentVx, targetVx, stats.grappleAirDrag * dt);
+                if (Math.abs(nextVx) <= effectiveMaxRun + 0.05f) {
+                    player.setGrappleMomentumActive(false);
+                }
+            } else {
+                nextVx = MovementMath.computeHorizontalVelocity(
+                    currentVx,
+                    effectiveMoveX,
+                    effectiveMaxRun,
+                    stats.runAccel * speedMult,
+                    stats.runReduce,
+                    stats.airMult,
+                    grounded,
+                    dt
+                );
+            }
             player.getVelocity().x = nextVx;
         }
 
@@ -112,6 +130,14 @@ public class NormalState extends PlayerState {
             }
         }
 
+        if (grounded && player.getInput().getMoveY() < 0 && motor.isStandingOnOneWayPlatform()) {
+            player.getInput().consumeJumpBuffer();
+            motor.setDucking(false);
+            motor.startDropThrough(0.18f);
+            player.getVelocity().y = -2.0f;
+            return true;
+        }
+
         if (grounded || player.getCoyoteTimer() > 0.0f) {
             if (player.getDashes().inDashAttack() &&
                 Math.abs(player.getLastDashDirection().x) > 0.01f &&
@@ -139,6 +165,11 @@ public class NormalState extends PlayerState {
             } else {
                 player.performWallJump(1);
             }
+            return true;
+        }
+
+        if (player.canAirJump()) {
+            player.performAirDoubleJump();
             return true;
         }
 

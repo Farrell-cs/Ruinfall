@@ -21,6 +21,7 @@ public abstract class Stalactite extends GameObject {
     protected float shakeDuration = 0.4f;
     protected float initialX;
     protected float initialY;
+    protected float minFloorY = 0f;
 
     protected FallBehavior fallBehavior;
 
@@ -48,8 +49,8 @@ public abstract class Stalactite extends GameObject {
 
         if (triggered && !falling) {
             shakeTimer -= delta;
-            // Visual jitter while shaking
-            x = initialX + (float) ((Math.random() - 0.5) * 4.0);
+            // Visual jitter while shaking (world-unit scale)
+            x = initialX + (float) ((Math.random() - 0.5) * 0.14);
             if (shakeTimer <= 0f) {
                 falling = true;
                 x = initialX; // Reset to original x
@@ -62,7 +63,7 @@ public abstract class Stalactite extends GameObject {
             }
 
             // Ground impact check
-            if (y <= 0f) {
+            if (y <= minFloorY) {
                 onGroundHit();
             }
         }
@@ -117,6 +118,10 @@ public abstract class Stalactite extends GameObject {
     public boolean isTriggered() { return triggered; }
     public boolean isFalling() { return falling; }
     public float getFallSpeed() { return fallSpeed; }
+    public float getInitialX() { return initialX; }
+    public float getInitialY() { return initialY; }
+    public float getMinFloorY() { return minFloorY; }
+    public void setMinFloorY(float minFloorY) { this.minFloorY = minFloorY; }
     public void setFallBehavior(FallBehavior fallBehavior) { this.fallBehavior = fallBehavior; }
     public FallBehavior getFallBehavior() { return fallBehavior; }
 }

@@ -4,5 +4,6 @@ public enum BulletType {
     DANMAKU,
     AMULET,
     LASER,
-    MASTER_SPARK
+    MASTER_SPARK,
+    TRACKING
 }

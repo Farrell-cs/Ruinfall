@@ -25,6 +25,7 @@ public class Item extends GameObject {
         try {
             this.itemTypeEnum = ItemType.valueOf(itemType);
             this.scoreValue = itemTypeEnum.getScoreValue();
+            this.color = colorForType(itemTypeEnum);
         } catch (Exception ignored) {}
     }
 
@@ -35,6 +36,7 @@ public class Item extends GameObject {
         try {
             this.itemTypeEnum = ItemType.valueOf(itemType);
             this.scoreValue = itemTypeEnum.getScoreValue();
+            this.color = colorForType(itemTypeEnum);
         } catch (Exception ignored) {}
     }
 
@@ -45,11 +47,12 @@ public class Item extends GameObject {
         this.initialY = y;
         try {
             this.itemTypeEnum = ItemType.valueOf(itemType);
+            this.color = colorForType(itemTypeEnum);
         } catch (Exception ignored) {}
     }
 
     public Item(float x, float y, ItemType itemTypeEnum) {
-        super(x, y, 0.6f, 0.6f, 20f, Color.YELLOW);
+        super(x, y, 0.6f, 0.6f, 20f, colorForType(itemTypeEnum));
         this.itemTypeEnum = itemTypeEnum;
         this.scoreValue = itemTypeEnum.getScoreValue();
         this.itemType = itemTypeEnum.name();
@@ -57,11 +60,22 @@ public class Item extends GameObject {
     }
 
     public Item(float x, float y, float width, float height, float speed, ItemType itemTypeEnum, long scoreValue) {
-        super(x, y, width, height, speed, Color.YELLOW);
+        super(x, y, width, height, speed, colorForType(itemTypeEnum));
         this.itemTypeEnum = itemTypeEnum;
         this.scoreValue = scoreValue;
         this.itemType = itemTypeEnum.name();
         this.initialY = y;
+    }
+
+    private static Color colorForType(ItemType type) {
+        if (type == null) return Color.GOLD;
+        return switch (type) {
+            case LIFE -> new Color(0.32f, 0.96f, 0.48f, 1.0f);
+            case SHIELD -> new Color(0.32f, 0.88f, 1.0f, 1.0f);
+            case BOMB -> new Color(1.0f, 0.68f, 0.18f, 1.0f);
+            case MANTIS_CLAW -> new Color(0.35f, 1.0f, 0.72f, 1.0f);
+            default -> Color.GOLD;
+        };
     }
 
     @Override
@@ -91,11 +105,22 @@ public class Item extends GameObject {
     public void applyBonus(PlayerController player) {
         if (itemTypeEnum != null) {
             switch (itemTypeEnum) {
-                case BOMB -> System.out.println("[Item] Collected BOMB! +1 Bomb resource");
+                case BOMB -> {
+                    player.addBombAmmo(Math.max(1, itemTypeEnum.getSpecialBonus()));
+                    System.out.println("[Item] Collected BOMB! Ammo: " + player.getBombAmmo() + "/" + player.getMaxBombs());
+                }
                 case LIFE -> {
+                    if (player != null) {
+                        player.heal(Math.max(1, itemTypeEnum.getHpBonus()));
+                    }
                     System.out.println("[Item] Collected LIFE! +" + itemTypeEnum.getHpBonus() + " HP");
                 }
-                case SHIELD -> System.out.println("[Item] Collected SHIELD! Shield barrier active");
+                case SHIELD -> {
+                    if (player != null) {
+                        player.activateShield();
+                    }
+                    System.out.println("[Item] Collected SHIELD! Shield barrier active");
+                }
                 case MANTIS_CLAW -> System.out.println("[Item] Collected MANTIS CLAW! Wall-reach upgraded");
                 case POWER -> System.out.println("[Item] Collected POWER! +Power level");
                 case POINT -> System.out.println("[Item] Collected POINT! +" + scoreValue + " score");

@@ -21,6 +21,7 @@ public class PlayerMovementStats {
     public float fastMaxAccel = 37.5f;
 
     public float jumpSpeed = 13.125f;
+    public float airJumpSpeed = 12.2f;
     public float varJumpTime = 0.20f;
     public float jumpHBoost = 5.0f;
     public float coyoteTime = 0.10f;
@@ -46,6 +47,7 @@ public class PlayerMovementStats {
     public float climbHopForceTime = 0.10f;
 
     public int maxDashes = 1;
+    public int maxAirJumps = 1;
     public float dashSpeed = 30.0f;
     public float endDashSpeed = 20.0f;
     public float endDashUpMult = 0.75f;
@@ -69,4 +71,11 @@ public class PlayerMovementStats {
     public float maxLiftBoostX = 31.25f;
     public float maxLiftBoostY = 16.25f;
     public float liftBoostGraceTime = 0.15f;
+
+    public float grapplePullSpeed = 26.5f;
+    public float grappleInputBias = 0.28f;
+    public float grappleMaxLaunchSpeedX = 24.0f;
+    public float grappleMaxLaunchSpeedY = 18.5f;
+    public float grappleJumpBoostY = 14.5f;
+    public float grappleAirDrag = 14.0f;
 }

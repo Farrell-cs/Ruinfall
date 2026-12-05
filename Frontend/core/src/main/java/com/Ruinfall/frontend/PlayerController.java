@@ -1,8 +1,10 @@
 package com.Ruinfall.frontend;
 
+import com.Ruinfall.frontend.commands.BombCommand;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
+import com.Ruinfall.frontend.objects.Interactables.PlayerBomb;
 import com.Ruinfall.frontend.objects.Player;
 import com.Ruinfall.frontend.states.*;
 import com.badlogic.gdx.math.Rectangle;
@@ -13,11 +15,14 @@ import com.Ruinfall.frontend.data.PlayerMovementStats;
 import com.Ruinfall.frontend.input.PlayerInputHandler;
 import com.Ruinfall.frontend.subsystems.DashManager;
 import com.Ruinfall.frontend.subsystems.StaminaSystem;
-import com.Ruinfall.frontend.objects.GameObject;
+import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.visuals.EffectManager;
+import com.Ruinfall.frontend.visuals.GameHUD;
 
 public class PlayerController extends GameObject implements Player {
     public enum JumpKind {
         GROUND,
+        AIR_DOUBLE,
         WALL_KICK,
         NEUTRAL_WALL,
         CLIMB,
@@ -56,7 +61,13 @@ public class PlayerController extends GameObject implements Player {
 
     private final Vector2 lastDashDirection = new Vector2();
     private boolean lastDashWasDemodash;
-    private final Vector2 spawnPosition = new Vector2(0.0f, 0.05f);
+    private final Vector2 spawnPosition = new Vector2(
+        com.Ruinfall.frontend.world.BoxRoom.PLAYER_SPAWN_X,
+        com.Ruinfall.frontend.world.BoxRoom.PLAYER_SPAWN_Y
+    );
+
+    private int maxHp = 5;
+    private int hp = 5;
 
     private int forcedMoveXDir;
     private float forcedMoveXTimer;
@@ -66,6 +77,26 @@ public class PlayerController extends GameObject implements Player {
     private GrapplePoint nearbyGrapplePoint;
 
     private PlayerEventListener listener;
+    private boolean canDash = true;
+    private float movementSpeedMultiplier = 1.0f;
+
+    private float bombCooldownDuration = 3.0f;
+    private float bombCooldownTimer = 0.0f;
+    private final int maxBombs = 5;
+    private final int startingBombs = 3;
+    private int bombAmmo = startingBombs;
+    private float invulnerabilityTimer = 0.0f;
+    private boolean dashInvulnerable = false;
+    private boolean grabbedByBoss = false;
+    private boolean shieldActive = false;
+    private boolean grappleMomentumActive = false;
+    private int currentAirJumps = 1;
+    private float ultimateCooldownTimer = 0.0f;
+    private final java.util.List<PlayerBomb> pendingDroppedBombs = new java.util.ArrayList<>();
+    private final GameHUD.PlayerHudState hudStatePayload = new GameHUD.PlayerHudState();
+    private boolean hudShowBombs = false;
+    private boolean hudShowUltimate = false;
+    private String hudUltKeyLabel = "R";
 
     public PlayerController() {
         normalState = new NormalState(this, stateMachine);
@@ -76,6 +107,7 @@ public class PlayerController extends GameObject implements Player {
 
         applyConfiguration();
         stateMachine.initialize(normalState);
+        input.bindDefaultPlayerCommands(this);
     }
 
     public void setEventListener(PlayerEventListener listener) {
@@ -113,12 +145,10 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public void updateInput() {
-        input.update();
-
-        if (input.isRespawnPressedThisFrame()) {
-            respawn();
+        if (grabbedByBoss) {
             return;
         }
+        input.update();
 
         if (input.isToggleDashesPressedThisFrame()) {
             int nextMax = dashes.getMaxDashes() == 1 ? 2 : 1;
@@ -131,6 +161,10 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public void stepPhysics(float dt) {
+        if (grabbedByBoss) {
+            tickMovementTimers(dt);
+            return;
+        }
         boolean wasFrozen = dashes.isFrozen();
         dashes.tick(dt);
 
@@ -141,12 +175,15 @@ public class PlayerController extends GameObject implements Player {
         input.tickBuffers(dt);
         motor.tickTimers(dt);
         tickMovementTimers(dt);
+        tryDropBomb();
 
         motor.updateGroundState(velocity.y);
         if (motor.isGrounded()) {
             coyoteTimer = stats.coyoteTime;
             stamina.refill();
             dashes.tryRefillOnGround();
+            refillAirJumps();
+            refillAirJumps();
 
             if (!wasGroundedLastStep) {
                 handleLandingTransition();
@@ -166,6 +203,8 @@ public class PlayerController extends GameObject implements Player {
             coyoteTimer = stats.coyoteTime;
             stamina.refill();
             dashes.tryRefillOnGround();
+            refillAirJumps();
+            refillAirJumps();
 
             if (!wasGroundedLastStep) {
                 handleLandingTransition();
@@ -175,7 +214,7 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public boolean tryStartDashFromBuffer() {
-        if (!input.hasBufferedDash() || !dashes.canDash()) {
+        if (!canDash || !input.hasBufferedDash() || !dashes.canDash()) {
             return false;
         }
 
@@ -211,11 +250,191 @@ public class PlayerController extends GameObject implements Player {
         return false;
     }
 
+    public PlayerBomb tryDropBomb() {
+        if (!canDropBomb() || !input.isBombPressed()) {
+            return null;
+        }
+        BombCommand cmd = new BombCommand(this);
+        cmd.execute();
+        PlayerBomb bomb = cmd.getSpawnedBomb();
+        if (bomb != null) {
+            bombAmmo = Math.max(0, bombAmmo - 1);
+            bombCooldownTimer = bombCooldownDuration;
+            pendingDroppedBombs.add(bomb);
+            notifyHudObservers();
+        }
+        return bomb;
+    }
+
+    public boolean canDropBomb() {
+        return bombAmmo > 0 && bombCooldownTimer <= 0.0f;
+    }
+
+    public int getBombAmmo() {
+        return bombAmmo;
+    }
+
+    public int getMaxBombs() {
+        return maxBombs;
+    }
+
+    public void addBombAmmo(int amount) {
+        if (amount > 0) {
+            bombAmmo = Math.min(maxBombs, bombAmmo + amount);
+            notifyHudObservers();
+        }
+    }
+
+    public void setBombAmmo(int ammo) {
+        this.bombAmmo = Math.max(0, Math.min(maxBombs, ammo));
+        notifyHudObservers();
+    }
+
+    public float getBombCooldownRemaining() {
+        return bombCooldownTimer;
+    }
+
+    public float getBombCooldownDuration() {
+        return bombCooldownDuration;
+    }
+
+    public float getBombCooldownProgress() {
+        if (bombCooldownDuration <= 0.0f) return 1.0f;
+        return 1.0f - Math.max(0.0f, Math.min(1.0f, bombCooldownTimer / bombCooldownDuration));
+    }
+
+    public void resetBombCooldown() {
+        bombCooldownTimer = 0.0f;
+    }
+
+    public java.util.List<PlayerBomb> drainDroppedBombs() {
+        if (pendingDroppedBombs.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        java.util.List<PlayerBomb> drained = new java.util.ArrayList<>(pendingDroppedBombs);
+        pendingDroppedBombs.clear();
+        return drained;
+    }
+
+    public boolean isInvulnerable() {
+        return grabbedByBoss || invulnerabilityTimer > 0.0f || dashInvulnerable;
+    }
+
+    public boolean isGrabbedByBoss() {
+        return grabbedByBoss;
+    }
+
+    public void setGrabbedByBoss(boolean grabbed) {
+        this.grabbedByBoss = grabbed;
+        if (grabbed) {
+            velocity.setZero();
+            cancelVarJump();
+            clearPendingUltra();
+            forcedMoveXTimer = 0.0f;
+            dashInvulnerable = false;
+            motor.setDucking(false);
+            if (stateMachine.getCurrentState() != normalState) {
+                stateMachine.changeState(normalState);
+            }
+            triggerInvulnerability(0.85f);
+        }
+    }
+
+    public void snapToBossMouth(float mouthX, float mouthY) {
+        velocity.setZero();
+        motor.teleport(mouthX, mouthY);
+    }
+
+    public boolean isDashInvulnerable() {
+        return dashInvulnerable;
+    }
+
+    public void setDashInvulnerable(boolean dashInvulnerable) {
+        this.dashInvulnerable = dashInvulnerable;
+    }
+
+    public boolean hasShield() {
+        return shieldActive;
+    }
+
+    public void activateShield() {
+        this.shieldActive = true;
+        notifyHudObservers();
+    }
+
+    public void clearShield() {
+        this.shieldActive = false;
+        notifyHudObservers();
+    }
+
+    public float getInvulnerabilityTimer() {
+        return invulnerabilityTimer;
+    }
+
+    public void triggerInvulnerability(float duration) {
+        invulnerabilityTimer = Math.max(invulnerabilityTimer, duration);
+    }
+
+    public void clearInvulnerability() {
+        invulnerabilityTimer = 0.0f;
+    }
+
+    public boolean isGrappleMomentumActive() {
+        return grappleMomentumActive;
+    }
+
+    public void setGrappleMomentumActive(boolean active) {
+        this.grappleMomentumActive = active;
+    }
+
     public void recordDashLaunch(Vector2 dir, boolean wasDemodash) {
         lastDashDirection.set(dir);
         lastDashWasDemodash = wasDemodash;
         if (listener != null) {
             listener.onDashed(dir);
+        }
+    }
+
+    public boolean canAirJump() {
+        return currentAirJumps > 0;
+    }
+
+    public void refillAirJumps() {
+        currentAirJumps = stats.maxAirJumps;
+    }
+
+    public int getCurrentAirJumps() {
+        return currentAirJumps;
+    }
+
+    public int getMaxAirJumps() {
+        return stats.maxAirJumps;
+    }
+
+    public void performAirDoubleJump() {
+        if (currentAirJumps <= 0) {
+            return;
+        }
+        currentAirJumps--;
+        input.consumeJumpBuffer();
+        coyoteTimer = 0.0f;
+        motor.setDucking(false);
+
+        int moveX = getEffectiveMoveX();
+        float vx = velocity.x;
+        if (moveX != 0) {
+            vx = (Math.signum(vx) == moveX && Math.abs(vx) > stats.maxRun)
+                ? vx
+                : moveX * Math.max(Math.abs(vx), stats.maxRun * 0.88f);
+        }
+        float vy = stats.airJumpSpeed;
+
+        velocity.set(vx, vy);
+        varJumpSpeed = vy;
+        varJumpTimer = stats.varJumpTime * 0.85f;
+
+        if (listener != null) {
+            listener.onJumped(JumpKind.AIR_DOUBLE);
         }
     }
 
@@ -338,6 +557,19 @@ public class PlayerController extends GameObject implements Player {
         }
     }
 
+    public void setSpawnPosition(float x, float y) {
+        spawnPosition.set(x, y);
+    }
+
+    public Vector2 getSpawnPosition() {
+        return spawnPosition;
+    }
+
+    public void respawnAt(float x, float y) {
+        spawnPosition.set(x, y);
+        respawn();
+    }
+
     public void respawn() {
         velocity.setZero();
         cancelVarJump();
@@ -349,6 +581,17 @@ public class PlayerController extends GameObject implements Player {
         stamina.refill();
         dashes.forceRefill();
         dashes.cancelDashAttack();
+        refillAirJumps();
+        canDash = true;
+        movementSpeedMultiplier = 1.0f;
+        bombCooldownTimer = 0.0f;
+        bombAmmo = startingBombs;
+        invulnerabilityTimer = 0.0f;
+        dashInvulnerable = false;
+        grabbedByBoss = false;
+        shieldActive = false;
+        grappleMomentumActive = false;
+        pendingDroppedBombs.clear();
         stateMachine.changeState(normalState);
 
         if (listener != null) {
@@ -400,6 +643,15 @@ public class PlayerController extends GameObject implements Player {
         }
         if (grabCooldownTimer > 0.0f) {
             grabCooldownTimer = Math.max(0.0f, grabCooldownTimer - dt);
+        }
+        if (bombCooldownTimer > 0.0f) {
+            bombCooldownTimer = Math.max(0.0f, bombCooldownTimer - dt);
+        }
+        if (invulnerabilityTimer > 0.0f) {
+            invulnerabilityTimer = Math.max(0.0f, invulnerabilityTimer - dt);
+        }
+        if (ultimateCooldownTimer > 0.0f) {
+            ultimateCooldownTimer = Math.max(0.0f, ultimateCooldownTimer - dt);
         }
     }
 
@@ -455,6 +707,12 @@ public class PlayerController extends GameObject implements Player {
     public GrappleState getGrappleState() { return grappleState; }
     public GrapplePoint getNearbyGrapplePoint() { return nearbyGrapplePoint; }
     public void setNearbyGrapplePoint(GrapplePoint point) { this.nearbyGrapplePoint = point; }
+    public boolean isCanDash() { return canDash; }
+    public void setCanDash(boolean canDash) { this.canDash = canDash; }
+    public float getMovementSpeedMultiplier() { return movementSpeedMultiplier; }
+    public void setMovementSpeedMultiplier(float multiplier) {
+        this.movementSpeedMultiplier = Math.max(0.05f, multiplier);
+    }
 
     public boolean isGrounded() {
         return motor.isGrounded();
@@ -472,13 +730,54 @@ public class PlayerController extends GameObject implements Player {
     public Rectangle getCoreHitbox() {
         Vector2 pos = motor.getPosition();
         Vector2 size = motor.getCurrentColliderSize();
-        return new Rectangle(pos.x - size.x * 0.5f, pos.y, size.x, size.y);
+        cachedCoreHitbox.set(pos.x - size.x * 0.5f, pos.y, size.x, size.y);
+        return cachedCoreHitbox;
     }
 
     @Override
     public Rectangle getGrazeHitbox() {
         Rectangle core = getCoreHitbox();
-        return new Rectangle(core.x - 0.2f, core.y - 0.2f, core.width + 0.4f, core.height + 0.4f);
+        cachedGrazeHitbox.set(core.x - 0.2f, core.y - 0.2f, core.width + 0.4f, core.height + 0.4f);
+        return cachedGrazeHitbox;
+    }
+
+    /**
+     * Publishes updated player HUD telemetry via {@link GameEventBus.GameEvent#HUD_PLAYER_UPDATED}
+     * without heap allocations so {@link GameHUD} updates via Observer pattern.
+     */
+    public void publishHudState(boolean showBombs, boolean showUltimate, String ultimateKeyLabel) {
+        this.hudShowBombs = showBombs;
+        this.hudShowUltimate = showUltimate;
+        this.hudUltKeyLabel = ultimateKeyLabel != null ? ultimateKeyLabel : "R";
+        notifyHudObservers();
+    }
+
+    public void notifyHudObservers() {
+        hudStatePayload.hp = hp;
+        hudStatePayload.maxHp = maxHp;
+        hudStatePayload.dashes = dashes.getCurrentDashes();
+        hudStatePayload.maxDashes = dashes.getMaxDashes();
+        hudStatePayload.dashCooldownProgress = dashes.getCooldownProgress();
+        hudStatePayload.showAirJump = true;
+        hudStatePayload.airJumpReady = canAirJump();
+        hudStatePayload.showBombs = hudShowBombs;
+        hudStatePayload.bombAmmo = bombAmmo;
+        hudStatePayload.maxBombs = maxBombs;
+        hudStatePayload.bombCooldownProgress = bombAmmo > 0 ? getBombCooldownProgress() : 0f;
+        hudStatePayload.shieldActive = shieldActive;
+        hudStatePayload.showUltimate = hudShowUltimate;
+        hudStatePayload.ultimateCooldownProgress = getUltimateCooldownProgress();
+        hudStatePayload.ultimateCooldownRemaining = ultimateCooldownTimer;
+        hudStatePayload.ultimateKeyLabel = hudUltKeyLabel;
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.HUD_PLAYER_UPDATED, hudStatePayload);
+    }
+
+    public GameHUD.PlayerHudState getHudStatePayload() {
+        return hudStatePayload;
+    }
+
+    public void setUltimateCooldownRemaining(float seconds) {
+        this.ultimateCooldownTimer = Math.max(0.0f, seconds);
     }
 
     @Override
@@ -486,8 +785,110 @@ public class PlayerController extends GameObject implements Player {
         return "Player";
     }
 
+    public int getHp() {
+        return hp;
+    }
+
+    public int getMaxHp() {
+        return maxHp;
+    }
+
+    public void heal(int amount) {
+        if (amount <= 0) return;
+        hp = Math.min(maxHp, hp + amount);
+        notifyHudObservers();
+    }
+
+    public void resetHealth() {
+        hp = maxHp;
+        resetUltimateCooldown();
+        notifyHudObservers();
+    }
+
+    /**
+     * Instantly kills the player regardless of remaining HP, shield, or dash i-frames
+     * (used by lethal environmental hazards such as Stage 2 molten lava pits).
+     */
+    public void die() {
+        hp = 0;
+        shieldActive = false;
+        invulnerabilityTimer = 0.0f;
+        dashInvulnerable = false;
+        notifyHudObservers();
+    }
+
+    public static final float SHOCKWAVE_ULTIMATE_COOLDOWN = 18.0f;
+    public static final float SHOCKWAVE_ULTIMATE_RADIUS = 13.5f;
+
+    public boolean canUseShockwaveUltimate(boolean unlocked) {
+        return unlocked && isAlive() && ultimateCooldownTimer <= 0.0f;
+    }
+
+    public boolean tryTriggerShockwaveUltimate(boolean unlocked) {
+        if (!canUseShockwaveUltimate(unlocked)) {
+            return false;
+        }
+        ultimateCooldownTimer = SHOCKWAVE_ULTIMATE_COOLDOWN;
+        notifyHudObservers();
+        return true;
+    }
+
+    public float getUltimateCooldownRemaining() {
+        return ultimateCooldownTimer;
+    }
+
+    public float getUltimateCooldownProgress() {
+        return 1.0f - Math.max(0.0f, Math.min(1.0f, ultimateCooldownTimer / SHOCKWAVE_ULTIMATE_COOLDOWN));
+    }
+
+    public void resetUltimateCooldown() {
+        ultimateCooldownTimer = 0.0f;
+    }
+
+    public boolean isAlive() {
+        return hp > 0;
+    }
+
     @Override
     public void takeDamage(int damage) {
-        System.out.println("Player took " + damage + " damage!");
+        if (damage <= 0 || hp <= 0 || grabbedByBoss) return;
+        // True dash invincibility: completely ignore damage without consuming active shield
+        if (dashInvulnerable) return;
+        // Boss-arena mode: honor i-frames (boss-death grace, shield-break grace, post-hit grace)
+        if (hitInvulnerabilityEnabled && invulnerabilityTimer > 0.0f) return;
+
+        if (shieldActive) {
+            shieldActive = false;
+            triggerInvulnerability(SHIELD_BREAK_INVULNERABILITY_SECONDS);
+            float cx = motor.getPosition().x;
+            float cy = motor.getPosition().y + motor.getCurrentColliderSize().y * 0.5f;
+            EffectManager.getInstance();
+            GameEventBus.getInstance().publish(
+                GameEventBus.GameEvent.PLAYER_SHIELD_BROKEN,
+                new EffectManager.PointPayload(cx, cy)
+            );
+            notifyHudObservers();
+            System.out.println("Player shield absorbed hit!");
+            return;
+        }
+
+        hp = Math.max(0, hp - damage);
+        System.out.println("Player took " + damage + " damage! HP: " + hp + "/" + maxHp);
+        if (hitInvulnerabilityEnabled && hp > 0) {
+            triggerInvulnerability(HIT_INVULNERABILITY_SECONDS);
+        }
+        notifyHudObservers();
+    }
+
+    public static final float HIT_INVULNERABILITY_SECONDS = 0.8f;
+    public static final float SHIELD_BREAK_INVULNERABILITY_SECONDS = 0.75f;
+    private boolean hitInvulnerabilityEnabled = false;
+
+    public void setHitInvulnerabilityEnabled(boolean enabled) {
+        this.hitInvulnerabilityEnabled = enabled;
+    }
+
+    public boolean isHitInvulnerabilityEnabled() {
+        return hitInvulnerabilityEnabled;
     }
 }

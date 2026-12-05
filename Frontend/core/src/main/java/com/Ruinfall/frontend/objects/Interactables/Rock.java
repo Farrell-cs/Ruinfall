@@ -10,8 +10,8 @@ import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.objects.patterns.BreakBehavior;
 import com.Ruinfall.frontend.objects.patterns.StandardBreakBehavior;
 import com.Ruinfall.frontend.states.SwingState;
+import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
-import com.Ruinfall.frontend.systems.ItemFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +21,9 @@ import java.util.List;
  * applying knockback and dropping items upon destruction.
  */
 public class Rock extends GameObject {
+    protected final float initialX;
+    protected final float initialY;
+    protected final int initialHealth;
     protected int health = 2;
     protected ItemType dropType;
     protected BreakBehavior breakBehavior;
@@ -42,10 +45,26 @@ public class Rock extends GameObject {
 
     public Rock(float x, float y, float width, float height, int health, ItemType dropType, Color color) {
         super(x, y, width, height, 0f, color);
+        this.initialX = x;
+        this.initialY = y;
+        this.initialHealth = health;
         this.health = health;
         this.dropType = dropType;
         this.breakBehavior = new StandardBreakBehavior();
     }
+
+    public void reset() {
+        this.active = true;
+        this.x = initialX;
+        this.y = initialY;
+        this.health = initialHealth;
+        this.knockbackVx = 0f;
+        this.knockbackVy = 0f;
+        this.drops.clear();
+    }
+
+    public float getInitialX() { return initialX; }
+    public float getInitialY() { return initialY; }
 
     @Override
     public void update(float delta) {
@@ -101,7 +120,7 @@ public class Rock extends GameObject {
 
     protected void spawnDrops() {
         drops.clear();
-        Item item = ItemFactory.createItem(x, y, dropType != null ? dropType : ItemType.LIFE);
+        Item item = EntityFactory.createItem(x, y, dropType != null ? dropType : ItemType.LIFE);
         drops.add(item);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.ROCK_BROKEN, this);
         System.out.println("[Rock] Destroyed and dropped " + (dropType != null ? dropType : ItemType.LIFE));
@@ -119,9 +138,11 @@ public class Rock extends GameObject {
             takeHit(bullet.getDamage());
             bullet.destroy();
         } else if (other instanceof PlayerController player) {
-            // Check if player is swinging down to bounce
+            // Only register a single hit per player swing
             SwingState swingState = player.getSwingState();
-            if (swingState != null && player.getStateMachine().getCurrentState() == swingState) {
+            if (swingState != null
+                && player.getStateMachine().getCurrentState() == swingState
+                && !swingState.hasHitThisSwing()) {
                 onSwingHit(swingState.getCurrentDirection(), player.getFacingDirection());
                 swingState.onSwingHit(isPogoable());
             }
