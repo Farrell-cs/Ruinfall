@@ -166,9 +166,19 @@ public class CaveAtmosphereRenderer {
                 } else {
                     scratchStartCol.set(0.55f, 0.96f, 0.52f, MathUtils.random(0.32f, 0.58f));
                 }
+                float svx;
+                if (sx >= 104.0f && sx < LushCaveStage.ARENA_MIN_X) {
+                    // Celeste-style pre-boss gauntlet breeze carrying spores forward
+                    svx = MathUtils.random(2.4f, 4.6f);
+                } else if (sx >= 38.0f && sx < 84.0f) {
+                    // Gentle cavern wind across Reflection Lake & Crystal Cascade chasms
+                    svx = MathUtils.random(0.8f, 1.9f);
+                } else {
+                    svx = MathUtils.random(-0.35f, 0.35f);
+                }
                 particles.emitSpore(
                         sx, sy,
-                        MathUtils.random(-0.35f, 0.35f),
+                        svx,
                         MathUtils.random(0.25f, 0.75f),
                         MathUtils.random(0.07f, 0.14f),
                         MathUtils.random(2.2f, 3.8f),
@@ -212,7 +222,8 @@ public class CaveAtmosphereRenderer {
         }
 
         if (!visiblePools.isEmpty()) {
-            mistAccum += dt * 8.0f;
+            float mistRate = (camX >= 38.0f && camX <= 84.0f) ? 12.0f : 8.0f;
+            mistAccum += dt * mistRate;
             while (mistAccum >= 1.0f) {
                 mistAccum -= 1.0f;
                 LushCaveStage.WaterPool pool = visiblePools.get(MathUtils.random(visiblePools.size() - 1));
