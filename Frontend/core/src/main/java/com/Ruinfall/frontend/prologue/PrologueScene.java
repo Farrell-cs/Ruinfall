@@ -49,6 +49,7 @@ public class PrologueScene {
     private final DashCrystal dashCrystal;
     private final BerryCollectible berry;
     private final DashAwakeningController awakening;
+    private final PrologueAudio audio;
     private final OrthographicCamera pixelUiCam;
     private final FrameBuffer fbo;
     private final Texture whitePixel;
@@ -80,6 +81,8 @@ public class PrologueScene {
     private int screenH = 720;
 
     private float pebbleSpawnTimer = 0f;
+    private float bridgePulseHoldTimer = 0f;
+    private boolean wasClimbing = false;
 
     public PrologueScene(SpriteBatch batch) {
         this.batch = batch;
@@ -97,6 +100,7 @@ public class PrologueScene {
         this.dashCrystal = new DashCrystal(PrologueLevel.CRYSTAL_X, PrologueLevel.CRYSTAL_Y);
         this.berry = new BerryCollectible(PrologueLevel.BERRY_X, PrologueLevel.BERRY_Y);
         this.awakening = new DashAwakeningController();
+        this.audio = new PrologueAudio();
 
         this.pixelUiCam = new OrthographicCamera(NATIVE_W, NATIVE_H);
         this.pixelUiCam.position.set(NATIVE_W * 0.5f, NATIVE_H * 0.5f, 0f);
@@ -123,6 +127,7 @@ public class PrologueScene {
             @Override
             public void onJumped(PlayerController.JumpKind kind) {
                 avatar.onJumped();
+                audio.playSfx("jump", 0.78f);
             }
 
             @Override
@@ -130,11 +135,13 @@ public class PrologueScene {
                 sceneFreeze = player.getStats().dashFreezeTime;
                 camera.triggerDirectionalShake(dir.x, dir.y, 2.0f, 0.15f);
                 avatar.onDashed(dir);
+                audio.playSfx("dash", 0.88f);
             }
 
             @Override
             public void onLanded(float impactSpeed) {
                 avatar.onLanded(impactSpeed);
+                audio.playSfx("land", MathUtils.clamp(impactSpeed / 22.0f, 0.35f, 0.90f));
             }
 
             @Override
@@ -180,6 +187,7 @@ public class PrologueScene {
                 if (awakening.consumeJustTriggered()) {
                     player.setCanDash(true);
                     player.getDashes().forceRefill();
+                    audio.playSfx("slowmo", 0.85f);
                 }
                 timeScale = awakening.getTimeScale();
             } else {
@@ -199,9 +207,33 @@ public class PrologueScene {
         Vector2 pos = player.getMotor().getPosition();
         camera.update(dt, pos.x, pos.y, player.getFacingDirection());
         particles.update(dt * timeScale, camera.getCamera().position.x, camera.getCamera().position.y, level);
+        if (particles.consumeDripLanded()) {
+            audio.playSfx("drip", 0.50f);
+        }
         for (AnimalGuide animal : animals) {
             animal.update(dt, pos.x, pos.y, awakening.isAwakeningActive(), awakening.isCrossedChasm());
+            if (animal.consumeJustPrompted()) {
+                audio.playAnimalPrompt(animal);
+            }
         }
+
+        boolean climbing = player.getStateMachine().getCurrentState() == player.getClimbState();
+        if (climbing && !wasClimbing) {
+            audio.playSfx("grab", 0.72f);
+        }
+        wasClimbing = climbing;
+
+        if (currentRoom.index == 1 && level.isAnyBridgeCollapsing() && pos.x < 100.0f) {
+            bridgePulseHoldTimer = 1.0f;
+        } else if (bridgePulseHoldTimer > 0f) {
+            bridgePulseHoldTimer = Math.max(0f, bridgePulseHoldTimer - dt);
+        }
+
+        boolean pulseDesired = bridgePulseHoldTimer > 0f
+            || awakening.isAwakeningActive()
+            || (currentRoom.index == 3 && awakening.isDashUnlocked() && !awakening.isCrossedChasm());
+        boolean runningGrounded = !simBlocked && player.getMotor().isGrounded() && Math.abs(player.getVelocity().x) > 1.5f;
+        audio.update(dt, pulseDesired, runningGrounded);
     }
 
     private void stepFixed(float dt) {
@@ -226,7 +258,12 @@ public class PrologueScene {
         boolean allowShakePebble = pebbleSpawnTimer <= 0f;
         if (allowShakePebble) pebbleSpawnTimer = 0.08f;
         for (CollapsingTile ct : level.getCollapsingTiles()) {
-            if (ct.consumeJustStartedFalling()) {
+            boolean justShake = ct.consumeJustStartedShaking();
+            boolean justFall = ct.consumeJustStartedFalling();
+            if (justShake || justFall) {
+                audio.playCrack();
+            }
+            if (justFall) {
                 particles.emitPebbles(ct.getTileX(), ct.getTileY(), 4);
             } else if (allowShakePebble && ct.getState() == CollapsingTile.State.SHAKING) {
                 particles.emitPebbles(ct.getTileX(), ct.getTileY(), 1);
@@ -240,6 +277,7 @@ public class PrologueScene {
         if (dashCrystal.update(dt, pBox, player.getDashes().getCurrentDashes(), player.getDashes().getMaxDashes())) {
             player.getDashes().forceRefill();
             particles.emitSparkles(dashCrystal.getX(), dashCrystal.getY(), ProloguePalette.BIO_TEAL, 10);
+            audio.playSfx("refill", 0.82f);
         }
         if (dashCrystal.consumeJustRespawned()) {
             particles.emitSparkles(dashCrystal.getX(), dashCrystal.getY(), ProloguePalette.FLASH_WHITE, 6);
@@ -250,10 +288,12 @@ public class PrologueScene {
         berry.update(dt, pBox, hairTip.x, hairTip.y, player.getMotor().isGrounded(), onCollapsing);
         if (berry.consumeJustPickedUp()) {
             particles.emitSparkles(berry.getX(), berry.getY(), ProloguePalette.GLOW_PINK, 8);
+            audio.playSfx("refill", 0.65f);
         }
         if (berry.consumeJustCollected()) {
             berryCollected = true;
             particles.emitSparkles(berry.getX(), berry.getY(), ProloguePalette.GLOW_PINK, 14);
+            audio.playSfx("berry", 0.90f);
         }
 
         // Check completion trigger at Room 4 exit
@@ -307,6 +347,7 @@ public class PrologueScene {
         deathPhase = DeathPhase.BURST_OUT;
         deathTimer = 0f;
         camera.triggerDirectionalShake(0f, 1f, 3.0f, 0.25f);
+        audio.playSfx("death", 0.85f);
     }
 
     private void updateDeathScreenCoords(float worldX, float worldY) {
@@ -349,6 +390,8 @@ public class PrologueScene {
         updateDeathScreenCoords(currentRoom.spawnX, currentRoom.spawnY + 0.7f);
         accumulator = 0f;
         sceneFreeze = 0f;
+        bridgePulseHoldTimer = 0f;
+        audio.playSfx("respawn", 0.80f);
     }
 
     public void render() {
@@ -605,7 +648,7 @@ public class PrologueScene {
     }
 
     public void stopAudio() {
-        // Wired in Phase 4
+        audio.dispose();
     }
 
     public void dispose() {

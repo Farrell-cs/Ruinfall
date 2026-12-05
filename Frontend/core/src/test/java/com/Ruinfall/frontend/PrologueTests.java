@@ -6,11 +6,14 @@ import com.Ruinfall.frontend.prologue.BerryCollectible;
 import com.Ruinfall.frontend.prologue.CollapsingTile;
 import com.Ruinfall.frontend.prologue.DashAwakeningController;
 import com.Ruinfall.frontend.prologue.HairChain;
+import com.Ruinfall.frontend.prologue.ProceduralAudio;
 import com.Ruinfall.frontend.prologue.PrologueLevel;
 import com.Ruinfall.frontend.prologue.PrologueRoom;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.List;
 import java.util.Random;
 
@@ -26,6 +29,7 @@ public class PrologueTests {
         testHairChainSegmentBounds();
         testDashAwakeningTimeScale();
         testChasmDashFeasibility();
+        testProceduralAudioSynthesis();
 
         System.out.println("ALL PROLOGUE TESTS PASSED!");
     }
@@ -372,6 +376,65 @@ public class PrologueTests {
             + pNoDash.getMotor().getPosition().x + ")");
 
         System.out.println("[PASS] testChasmDashFeasibility");
+    }
+
+    private static void testProceduralAudioSynthesis() {
+        long t0 = System.nanoTime();
+        byte[][] sfx = {
+            ProceduralAudio.synthStepMoss(0),
+            ProceduralAudio.synthStepMoss(1),
+            ProceduralAudio.synthStepMoss(2),
+            ProceduralAudio.synthJump(),
+            ProceduralAudio.synthLand(),
+            ProceduralAudio.synthGrab(),
+            ProceduralAudio.synthDash(),
+            ProceduralAudio.synthRefill(),
+            ProceduralAudio.synthDeath(),
+            ProceduralAudio.synthRespawn(),
+            ProceduralAudio.synthCrack(),
+            ProceduralAudio.synthDrip(),
+            ProceduralAudio.synthBerry(),
+            ProceduralAudio.synthSlowmo(),
+            ProceduralAudio.synthFrogCroak(),
+            ProceduralAudio.synthGeckoChirp(),
+            ProceduralAudio.synthMothTrill(),
+            ProceduralAudio.synthDialogueBlip()
+        };
+        for (int i = 0; i < sfx.length; i++) {
+            verifyWav(sfx[i], "SFX#" + i);
+        }
+
+        byte[] amb = ProceduralAudio.synthMusicAmbient();
+        byte[] pulse = ProceduralAudio.synthMusicPulse();
+        int ambSamples = verifyWav(amb, "music_ambient");
+        int pulseSamples = verifyWav(pulse, "music_pulse");
+        assertTrue(Math.abs(ambSamples - pulseSamples) <= 1, "Music loop sample counts match (" + ambSamples + " vs " + pulseSamples + ")");
+
+        long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+        System.out.println("[INFO] Full procedural audio generation took " + elapsedMs + " ms");
+        assertTrue(elapsedMs < 3000, "Audio generation completes under 3 seconds (" + elapsedMs + "ms)");
+        System.out.println("[PASS] testProceduralAudioSynthesis");
+    }
+
+    private static int verifyWav(byte[] wav, String name) {
+        assertTrue(wav != null && wav.length > 44, name + " WAV non-empty");
+        ByteBuffer bb = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN);
+        assertTrue(bb.get(0) == 'R' && bb.get(1) == 'I' && bb.get(2) == 'F' && bb.get(3) == 'F', name + " RIFF");
+        assertTrue(bb.get(8) == 'W' && bb.get(9) == 'A' && bb.get(10) == 'V' && bb.get(11) == 'E', name + " WAVE");
+        assertTrue(bb.getShort(20) == 1, name + " PCM format");
+        assertTrue(bb.getShort(22) == 1, name + " mono");
+        assertTrue(bb.getInt(24) == ProceduralAudio.SAMPLE_RATE, name + " sampleRate");
+        int dataBytes = bb.getInt(40);
+        assertTrue(dataBytes == wav.length - 44, name + " data chunk length matches");
+        int samples = dataBytes / 2;
+        int peak = 0;
+        for (int i = 0; i < samples; i++) {
+            short s = bb.getShort(44 + i * 2);
+            int abs = Math.abs((int) s);
+            if (abs > peak) peak = abs;
+        }
+        assertTrue(peak > 1000, name + " peak > 1000 (peak=" + peak + ")");
+        return samples;
     }
 
     private static PlayerController createHeadlessProloguePlayer(PrologueLevel level) {
