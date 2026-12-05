@@ -1,10 +1,14 @@
 package com.Ruinfall.frontend.objects.enemies;
 
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.visuals.PixelArtTextures;
 import com.Ruinfall.frontend.world.LushCaveStage;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 
@@ -27,8 +31,29 @@ public class WaveMantis extends Boss {
         SHOCKWAVE_RECOVER,
         DASH_WINDUP,
         DASH_ATTACK,
+        GRAB_BOULDER,
+        THROW_BOULDER,
         DAZED,
         DEFEATED
+    }
+
+    public static class ThrownBoulder {
+        public float x, y, vx, vy, size, life;
+        public boolean active = true;
+        public boolean reflected = false;
+
+        public ThrownBoulder(float x, float y, float vx, float vy) {
+            this.x = x;
+            this.y = y;
+            this.vx = vx;
+            this.vy = vy;
+            this.size = 1.15f;
+            this.life = 4.0f;
+        }
+
+        public Rectangle getBounds() {
+            return new Rectangle(x, y, size, size);
+        }
     }
 
     public static class Shockwave {
@@ -59,9 +84,11 @@ public class WaveMantis extends Boss {
     private float stalkSpeed = 4.2f;
     private float hitFlashTimer = 0f;
     private float swingHurtCooldown = 0f;
+    private float animTimer = 0f;
     private int attackToggle = 0;
 
     private final List<Shockwave> shockwaves = new ArrayList<>();
+    private final List<ThrownBoulder> thrownBoulders = new ArrayList<>();
 
     private final Color bodyNormal = new Color(0.18f, 0.72f, 0.56f, 1.0f);
     private final Color bodyWindupShock = new Color(0.25f, 0.92f, 0.98f, 1.0f);
@@ -90,7 +117,9 @@ public class WaveMantis extends Boss {
         this.attackToggle = 0;
         this.hitFlashTimer = 0f;
         this.swingHurtCooldown = 0f;
+        this.animTimer = 0f;
         this.shockwaves.clear();
+        this.thrownBoulders.clear();
         this.color = bodyNormal;
     }
 
@@ -104,13 +133,16 @@ public class WaveMantis extends Boss {
     public void updateBoss(float dt, float playerX, float playerY) {
         if (state == State.DEFEATED || !isAlive()) {
             updateShockwaves(dt);
+            updateBoulders(dt);
             return;
         }
 
+        animTimer += dt;
         if (hitFlashTimer > 0f) hitFlashTimer -= dt;
         if (swingHurtCooldown > 0f) swingHurtCooldown -= dt;
 
         updateShockwaves(dt);
+        updateBoulders(dt);
 
         if (state == State.SLEEPING) {
             return;
@@ -119,20 +151,54 @@ public class WaveMantis extends Boss {
         stateTimer -= dt;
         float centerX = x + width * 0.5f;
 
+        boolean enraged = hp <= maxHP / 2;
+        float speedMult = enraged ? 1.25f : 1.0f;
+
         switch (state) {
             case STALK -> {
                 facing = (playerX >= centerX) ? 1 : -1;
-                x += facing * stalkSpeed * dt;
+                x += facing * stalkSpeed * speedMult * dt;
                 clampToArena();
                 if (stateTimer <= 0f) {
                     attackToggle++;
-                    if (attackToggle % 2 == 1) {
+                    int cycle = attackToggle % 3;
+                    if (cycle == 1) {
                         state = State.DASH_WINDUP;
-                        stateTimer = 0.65f;
+                        stateTimer = enraged ? 0.55f : 0.65f;
+                    } else if (cycle == 2) {
+                        // Active environmental attack: rip a boulder from the cavern floor and hurl it!
+                        state = State.GRAB_BOULDER;
+                        stateTimer = enraged ? 0.58f : 0.72f;
                     } else {
                         state = State.SHOCKWAVE_WINDUP;
-                        stateTimer = 0.75f;
+                        stateTimer = enraged ? 0.62f : 0.75f;
                     }
+                }
+            }
+            case GRAB_BOULDER -> {
+                facing = (playerX >= centerX) ? 1 : -1;
+                if (stateTimer <= 0f) {
+                    float startX = getCenterX() - 0.55f;
+                    float startY = y + height + 0.15f;
+                    float dx = playerX - startX;
+                    float dy = (playerY + 0.8f) - startY;
+                    float flightTime = MathUtils.clamp(Math.abs(dx) / 14.5f, 0.45f, 1.05f);
+                    float vx = dx / flightTime;
+                    float vy = (dy + 0.5f * 26.0f * flightTime * flightTime) / flightTime;
+                    thrownBoulders.add(new ThrownBoulder(startX, startY, MathUtils.clamp(vx, -18f, 18f), MathUtils.clamp(vy, 6f, 19f)));
+                    if (enraged) {
+                        // Phase 2: hurl a second slightly lobbed boulder
+                        thrownBoulders.add(new ThrownBoulder(startX, startY + 0.3f, MathUtils.clamp(vx * 0.78f, -16f, 16f), MathUtils.clamp(vy + 3.2f, 8f, 21f)));
+                    }
+                    GameEventBus.getInstance().publish(GameEventBus.GameEvent.BOSS_SHOCKWAVE, this);
+                    state = State.THROW_BOULDER;
+                    stateTimer = enraged ? 0.45f : 0.60f;
+                }
+            }
+            case THROW_BOULDER -> {
+                if (stateTimer <= 0f) {
+                    state = State.STALK;
+                    stateTimer = enraged ? 0.85f : 1.15f;
                 }
             }
             case SHOCKWAVE_WINDUP -> {
@@ -193,6 +259,57 @@ public class WaveMantis extends Boss {
         }
     }
 
+    private void updateBoulders(float dt) {
+        Iterator<ThrownBoulder> it = thrownBoulders.iterator();
+        while (it.hasNext()) {
+            ThrownBoulder b = it.next();
+            b.vy -= 26.0f * dt;
+            b.x += b.vx * dt;
+            b.y += b.vy * dt;
+            b.life -= dt;
+
+            // Reflected boulder hits Wave Mantis!
+            if (b.reflected && isAlive() && state != State.DEFEATED && b.getBounds().overlaps(getCoreHitbox())) {
+                b.active = false;
+                it.remove();
+                hitFlashTimer = 0.25f;
+                boolean defeated = takeDamage(18);
+                if (defeated) {
+                    onDefeated();
+                } else if (state != State.DAZED) {
+                    enterDazed(2.2f);
+                }
+                continue;
+            }
+
+            if (b.life <= 0f || b.y < -0.2f || b.x < LushCaveStage.ARENA_MIN_X - 2f || b.x > LushCaveStage.ARENA_MAX_X + 2f) {
+                b.active = false;
+                it.remove();
+            }
+        }
+    }
+
+    /**
+     * Allows the player to parry/reflect a thrown cavern boulder back at Wave Mantis with a melee swing.
+     */
+    public boolean tryReflectBoulder(Rectangle swingRect) {
+        if (swingRect == null) return false;
+        for (ThrownBoulder b : thrownBoulders) {
+            if (!b.reflected && b.active && swingRect.overlaps(b.getBounds())) {
+                b.reflected = true;
+                float dx = getCenterX() - (b.x + b.size * 0.5f);
+                float dy = getCenterY() - (b.y + b.size * 0.5f);
+                float len = Math.max(0.1f, (float) Math.sqrt(dx * dx + dy * dy));
+                b.vx = (dx / len) * 20.0f;
+                b.vy = (dy / len) * 14.0f + 5.0f;
+                b.life = 2.5f;
+                GameEventBus.getInstance().publish(GameEventBus.GameEvent.BOSS_PARRIED, this);
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void clampToArena() {
         x = MathUtils.clamp(x, LushCaveStage.ARENA_MIN_X + 0.1f, LushCaveStage.ARENA_MAX_X - width - 0.1f);
     }
@@ -248,22 +365,38 @@ public class WaveMantis extends Boss {
     private void onDefeated() {
         state = State.DEFEATED;
         shockwaves.clear();
+        thrownBoulders.clear();
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.BOSS_DEFEATED, this);
     }
 
     public State getState() { return state; }
     public List<Shockwave> getShockwaves() { return shockwaves; }
+    public List<ThrownBoulder> getThrownBoulders() { return thrownBoulders; }
     public float getCenterX() { return x + width * 0.5f; }
     public float getCenterY() { return y + height * 0.5f; }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
-        // Render active shockwaves
-        batch.setColor(shockwaveColor);
+        Texture shockTex = PixelArtTextures.getShockwaveTile();
+        Texture boulderTex = PixelArtTextures.getBoulderTile();
+
+        // Render active shockwaves with pixel-art energy crest
         for (Shockwave sw : shockwaves) {
-            batch.draw(blockTexture, sw.x, sw.y, sw.width, sw.height);
-            batch.setColor(1.0f, 1.0f, 1.0f, 0.85f);
-            batch.draw(blockTexture, sw.x + 0.2f, sw.y + 0.2f, sw.width - 0.4f, sw.height * 0.45f);
-            batch.setColor(shockwaveColor);
+            if (shockTex != null) {
+                batch.setColor(Color.WHITE);
+                batch.draw(shockTex, sw.x, sw.y, sw.width, sw.height);
+            } else {
+                batch.setColor(shockwaveColor);
+                batch.draw(blockTexture, sw.x, sw.y, sw.width, sw.height);
+                batch.setColor(1.0f, 1.0f, 1.0f, 0.85f);
+                batch.draw(blockTexture, sw.x + 0.2f, sw.y + 0.2f, sw.width - 0.4f, sw.height * 0.45f);
+            }
+        }
+
+        // Render thrown cavern boulders (glowing cyan when reflected by player!)
+        for (ThrownBoulder b : thrownBoulders) {
+            batch.setColor(b.reflected ? new Color(0.45f, 0.98f, 1.0f, 1.0f) : Color.WHITE);
+            Texture tex = (boulderTex != null) ? boulderTex : blockTexture;
+            batch.draw(tex, b.x, b.y, b.size, b.size);
         }
 
         if (state == State.DEFEATED || !isAlive()) {
@@ -271,29 +404,56 @@ public class WaveMantis extends Boss {
             return;
         }
 
-        // Determine body color based on state & hit flash
-        Color drawColor = bodyNormal;
+        // Determine tint based on state & hit flash
+        Color drawColor = Color.WHITE;
         if (hitFlashTimer > 0f) {
-            drawColor = Color.WHITE;
+            drawColor = new Color(1.0f, 0.55f, 0.55f, 1.0f);
         } else if (state == State.SHOCKWAVE_WINDUP) {
             drawColor = bodyWindupShock;
         } else if (state == State.DASH_WINDUP) {
-            // Rapid amber-white telegraph pulse for parry timing
             drawColor = ((int) (stateTimer * 20f) % 2 == 0) ? Color.WHITE : bodyWindupDash;
         } else if (state == State.DASH_ATTACK) {
             drawColor = bodyDash;
+        } else if (state == State.GRAB_BOULDER) {
+            drawColor = ((int) (stateTimer * 14f) % 2 == 0) ? new Color(0.95f, 0.88f, 0.55f, 1.0f) : Color.WHITE;
         } else if (state == State.DAZED) {
             drawColor = bodyDazed;
         }
 
-        // Main torso
-        batch.setColor(drawColor);
-        batch.draw(blockTexture, x, y, width, height);
+        // Render using pixel-art boss/ sprites from AssetManager (with procedural fallback)
+        String animKey = (state == State.SHOCKWAVE_WINDUP || state == State.GRAB_BOULDER || state == State.THROW_BOULDER)
+            ? "boss_head_fire"
+            : (state == State.DAZED ? "boss_head_front" : "boss_body_side");
+        Animation<TextureRegion> bossAnim = AssetManager.getInstance().getAnimation(animKey);
+        if (bossAnim != null) {
+            TextureRegion frame = bossAnim.getKeyFrame(animTimer);
+            float drawW = width * 1.45f;
+            float drawH = height * 1.25f;
+            float drawX = getCenterX() - drawW * 0.5f;
+            float drawY = y - 0.1f;
+            batch.setColor(drawColor);
+            if (facing > 0) {
+                batch.draw(frame, drawX + drawW, drawY, -drawW, drawH);
+            } else {
+                batch.draw(frame, drawX, drawY, drawW, drawH);
+            }
+        } else {
+            batch.setColor(drawColor.equals(Color.WHITE) ? bodyNormal : drawColor);
+            batch.draw(blockTexture, x, y, width, height);
+            batch.setColor(0.90f, 0.98f, 0.92f, 0.9f);
+            float armX = (facing > 0) ? (x + width - 0.1f) : (x - 0.7f);
+            batch.draw(blockTexture, armX, y + height * 0.45f, 0.8f, 0.35f);
+        }
 
-        // Mantis scythe-arms accent
-        batch.setColor(0.90f, 0.98f, 0.92f, 0.9f);
-        float armX = (facing > 0) ? (x + width - 0.1f) : (x - 0.7f);
-        batch.draw(blockTexture, armX, y + height * 0.45f, 0.8f, 0.35f);
+        // Render held cavern boulder overhead during GRAB_BOULDER windup
+        if (state == State.GRAB_BOULDER) {
+            float liftProgress = MathUtils.clamp(1.0f - (stateTimer / 0.72f), 0f, 1f);
+            float bx = getCenterX() - 0.58f;
+            float by = MathUtils.lerp(y + 0.4f, y + height + 0.25f, liftProgress);
+            batch.setColor(Color.WHITE);
+            Texture tex = (boulderTex != null) ? boulderTex : blockTexture;
+            batch.draw(tex, bx, by, 1.15f, 1.15f);
+        }
 
         // Dazed indicator bars above head
         if (state == State.DAZED) {

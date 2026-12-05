@@ -153,12 +153,12 @@ public class CaveAtmosphereRenderer {
         float bottom = camY - halfH - 1.5f;
         float top = camY + halfH + 1.5f;
 
-        // 1. Bioluminescent moss spores (Rooms 1-4 and cool cavern edges)
-        if (left < 96.0f) {
+        // 1. Bioluminescent moss spores (Rooms 1-6 and cool cavern edges)
+        if (left < LushCaveStage.LAVA_SHAFT_X) {
             sporeAccum += dt * 14.0f;
             while (sporeAccum >= 1.0f) {
                 sporeAccum -= 1.0f;
-                float sx = MathUtils.random(left, Math.min(right, 96.0f));
+                float sx = MathUtils.random(left, Math.min(right, LushCaveStage.LAVA_SHAFT_X));
                 float sy = MathUtils.random(Math.max(-2.0f, bottom), Math.min(12.8f, top));
                 boolean teal = MathUtils.randomBoolean(0.68f);
                 if (teal) {
@@ -309,8 +309,8 @@ public class CaveAtmosphereRenderer {
             }
         }
 
-        // 5. Room 5 / Lava Shaft rising embers & tense boss-lair heat motes
-        if (right >= 74.0f) {
+        // 5. Boss Lair / Lava Shaft rising embers & tense heat motes
+        if (right >= LushCaveStage.ARENA_MIN_X) {
             float emberRate = (right >= LushCaveStage.LAVA_SHAFT_X - 2.0f) ? 24.0f : 7.0f;
             emberAccum += dt * emberRate;
             while (emberAccum >= 1.0f) {
@@ -318,7 +318,7 @@ public class CaveAtmosphereRenderer {
                 boolean inShaft = (right >= LushCaveStage.LAVA_SHAFT_X - 1.0f) && MathUtils.randomBoolean(0.75f);
                 float ex = inShaft
                         ? MathUtils.random(LushCaveStage.LAVA_SHAFT_X - 0.5f, LushCaveStage.LAVA_SHAFT_X + LushCaveStage.LAVA_SHAFT_WIDTH)
-                        : MathUtils.random(Math.max(74.0f, left), right);
+                        : MathUtils.random(Math.max(LushCaveStage.ARENA_MIN_X, left), right);
                 float ey = inShaft
                         ? (stage.isLavaShaftOpen() ? MathUtils.random(-8.5f, 0.5f) : MathUtils.random(-0.2f, 2.5f))
                         : MathUtils.random(Math.max(-1.0f, bottom), 5.0f);
@@ -767,7 +767,12 @@ public class CaveAtmosphereRenderer {
         float left = camX - viewW * 0.65f;
         float right = camX + viewW * 0.65f;
 
-        // --- Layer 1: Far parallax cavern pillars (0.25x scroll) ---
+        Texture pillarTex = PixelArtTextures.getPillarTile();
+        if (pillarTex == null) pillarTex = blockTexture;
+        Texture crystalTex = PixelArtTextures.getCrystalTile();
+        Texture vineTex = PixelArtTextures.getVineTile();
+
+        // --- Layer 1: Far parallax pixel-art cavern pillars (0.25x scroll) ---
         batch.setColor(farRockColor);
         float farShift = camX * 0.75f;
         int startFar = (int) Math.floor((left - farShift) / 9.0f) - 1;
@@ -776,10 +781,10 @@ public class CaveAtmosphereRenderer {
             float px = farShift + i * 9.0f;
             float w = 3.2f + Math.abs(MathUtils.sin(i * 1.7f)) * 2.5f;
             float h = 18.0f;
-            batch.draw(blockTexture, px, camY - viewH * 0.65f, w, h);
+            batch.draw(pillarTex, px, camY - viewH * 0.65f, w, h, 0, 0, Math.max(1, (int) (w * 0.5f)), (int) (h * 0.5f));
         }
 
-        // --- Layer 2: Mid parallax mossy stalagmites & ceiling arches (0.5x scroll) ---
+        // --- Layer 2: Mid parallax pixel-art mossy stalagmites & ceiling arches (0.5x scroll) ---
         batch.setColor(midRockColor);
         float midShift = camX * 0.50f;
         int startMid = (int) Math.floor((left - midShift) / 6.5f) - 1;
@@ -788,12 +793,12 @@ public class CaveAtmosphereRenderer {
             float px = midShift + i * 6.5f;
             float w = 1.9f + Math.abs(MathUtils.cos(i * 2.3f)) * 1.6f;
             float baseH = 3.5f + Math.abs(MathUtils.sin(i * 3.1f)) * 5.0f;
-            batch.draw(blockTexture, px, -4.0f, w, baseH);
+            batch.draw(pillarTex, px, -4.0f, w, baseH, 0, 0, Math.max(1, (int) w), Math.max(1, (int) baseH));
             float topH = 2.0f + Math.abs(MathUtils.cos(i * 1.9f)) * 3.6f;
-            batch.draw(blockTexture, px + 1.8f, 14.0f - topH, w * 0.75f, topH);
+            batch.draw(pillarTex, px + 1.8f, 14.0f - topH, w * 0.75f, topH, 0, 0, Math.max(1, (int) w), Math.max(1, (int) topH));
         }
 
-        // --- Layer 3: World-space glowing jade-amber crystal clusters ---
+        // --- Layer 3: World-space glowing pixel-art jade-amber crystal clusters ---
         int startCrys = (int) Math.floor(left / 12.0f) - 1;
         int endCrys = (int) Math.ceil(right / 12.0f) + 1;
         for (int i = startCrys; i <= endCrys; i++) {
@@ -805,26 +810,35 @@ public class CaveAtmosphereRenderer {
             batch.setColor(crystalGlow.r, crystalGlow.g, crystalGlow.b, crystalGlow.a * pulse);
             batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
 
-            // Jade crystal shards
-            batch.setColor(crystalCore.r, crystalCore.g, crystalCore.b, crystalCore.a * pulse);
-            batch.draw(blockTexture, cx, cy, 0.34f, 1.4f);
-            batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.92f);
-            batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.72f);
+            if (crystalTex != null) {
+                batch.setColor(1.0f, 1.0f, 1.0f, 0.90f * pulse);
+                batch.draw(crystalTex, cx - 0.6f, cy, 1.6f, 1.6f);
+            } else {
+                batch.setColor(crystalCore.r, crystalCore.g, crystalCore.b, crystalCore.a * pulse);
+                batch.draw(blockTexture, cx, cy, 0.34f, 1.4f);
+                batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.92f);
+                batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.72f);
+            }
         }
 
-        // --- Layer 4: Swaying mossy hanging vines from ceiling ---
+        // --- Layer 4: Swaying pixel-art mossy hanging vines from ceiling ---
         int startVine = (int) Math.floor(left / 5.0f) - 1;
         int endVine = (int) Math.ceil(right / 5.0f) + 1;
         for (int i = startVine; i <= endVine; i++) {
             float vx = i * 5.0f + MathUtils.cos(i * 3.7f) * 1.3f;
             float length = 2.0f + Math.abs(MathUtils.sin(i * 2.1f)) * 3.4f;
-            int segments = 5;
+            int segments = 4;
             float segH = length / segments;
             for (int s = 0; s < segments; s++) {
                 float sway = MathUtils.sin(time * 1.6f + i + s * 0.45f) * (0.08f * s);
                 float segY = 13.6f - (s + 1) * segH;
-                batch.setColor(s == segments - 1 ? vineTipColor : vineColor);
-                batch.draw(blockTexture, vx + sway, segY, 0.12f, segH + 0.03f);
+                if (vineTex != null) {
+                    batch.setColor(1.0f, 1.0f, 1.0f, 0.92f);
+                    batch.draw(vineTex, vx + sway - 0.2f, segY, 0.48f, segH + 0.04f);
+                } else {
+                    batch.setColor(s == segments - 1 ? vineTipColor : vineColor);
+                    batch.draw(blockTexture, vx + sway, segY, 0.12f, segH + 0.03f);
+                }
             }
         }
 

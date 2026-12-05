@@ -194,7 +194,7 @@ public class Main extends ApplicationAdapter {
 
         stage = new LushCaveStage();
         player = new PlayerController();
-        waveMantis = EntityFactory.createWaveMantis(92.0f, 0.0f);
+        waveMantis = EntityFactory.createWaveMantis(LushCaveStage.BOSS_SPAWN_X, 0.0f);
         vfx = new VfxManager();
         particles = new ParticleSystem();
         stage2BgParticles = new ParticleSystem();
@@ -652,7 +652,7 @@ public class Main extends ApplicationAdapter {
         viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
 
         stage = new LushCaveStage();
-        waveMantis = EntityFactory.createWaveMantis(92.0f, 0.0f);
+        waveMantis = EntityFactory.createWaveMantis(LushCaveStage.BOSS_SPAWN_X, 0.0f);
         arenaStalactiteRespawnTimers.clear();
         activeItems.clear();
         playerBombs.clear();
@@ -1547,7 +1547,12 @@ public class Main extends ApplicationAdapter {
 
         if (waveMantis.isAlive() && waveMantis.getState() != WaveMantis.State.SLEEPING) {
             if (swingRect != null) {
-                if (waveMantis.tryParry(swingRect)) {
+                if (waveMantis.tryReflectBoulder(swingRect)) {
+                    vfx.triggerHitStop(0.055f);
+                    cameraFollow.addTrauma(0.32f);
+                    emitSparkBurst(player.getMotor().getPosition().x, player.getMotor().getPosition().y + 0.8f, COLOR_CYAN_SPARK, Color.WHITE, 12);
+                    player.getSwingState().onSwingHit(false);
+                } else if (waveMantis.tryParry(swingRect)) {
                     player.getSwingState().onSwingHit(false);
                 } else if (swingRect.overlaps(waveMantis.getCoreHitbox()) && waveMantis.onPlayerSwingHit()) {
                     vfx.triggerHitStop(0.045f);
@@ -1562,6 +1567,15 @@ public class Main extends ApplicationAdapter {
                     if (playerCore.overlaps(sw.getBounds())) {
                         onStage1PlayerHit(sw.x + sw.width * 0.5f);
                         break;
+                    }
+                }
+                if (playerHurtCooldown <= 0f) {
+                    for (WaveMantis.ThrownBoulder b : waveMantis.getThrownBoulders()) {
+                        if (!b.reflected && b.active && playerCore.overlaps(b.getBounds())) {
+                            b.active = false;
+                            onStage1PlayerHit(b.x + b.size * 0.5f);
+                            break;
+                        }
                     }
                 }
                 if (playerHurtCooldown <= 0f && waveMantis.getState() != WaveMantis.State.DAZED

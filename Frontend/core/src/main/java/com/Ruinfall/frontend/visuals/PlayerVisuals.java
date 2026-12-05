@@ -58,6 +58,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
 
     private float flashTimer = 0f;
     private float animTimer = 0f;
+    private float fallRecoverTimer = 0f;
     private String currentAnimKey = "idle";
 
     public PlayerVisuals(PlayerController player) {
@@ -75,6 +76,9 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         currentScale.y = MathUtils.clamp(MovementMath.approach(currentScale.y, 1.0f, scaleReturnSpeed * dt), 0.3f, 2.0f);
 
         flashTimer += dt;
+        if (fallRecoverTimer > 0f) {
+            fallRecoverTimer = Math.max(0f, fallRecoverTimer - dt);
+        }
 
         String nextKey = resolveAnimationKey();
         if (!nextKey.equals(currentAnimKey)) {
@@ -194,7 +198,13 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         if (state == player.getClimbState()) return "climb";
 
         if (!player.getMotor().isGrounded()) {
-            return (player.getVelocity().y > 0.5f) ? "jump" : "fall";
+            float vy = player.getVelocity().y;
+            if (vy > 0.5f) return "jump";
+            if (vy < -12.0f) return "bigfall";
+            return "fall";
+        }
+        if (fallRecoverTimer > 0f && Math.abs(player.getVelocity().x) < 1.5f) {
+            return "fall_recover";
         }
         if (Math.abs(player.getVelocity().x) > 0.6f) {
             return "run";
@@ -436,6 +446,9 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         float t = MathUtils.clamp(impactSpeed / player.getStats().maxFall, 0.0f, 1.0f);
         currentScale.x = MathUtils.lerp(1.10f, 1.36f, t);
         currentScale.y = MathUtils.lerp(0.90f, 0.68f, t);
+        if (t > 0.62f) {
+            fallRecoverTimer = 0.28f;
+        }
 
         if (particles == null) return;
         Vector2 pos = player.getMotor().getPosition();

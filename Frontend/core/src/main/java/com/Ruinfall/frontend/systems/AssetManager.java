@@ -47,44 +47,65 @@ public class AssetManager {
     public void init() {
         if (initialized || Gdx.files == null || Gdx.graphics == null) return;
 
-        // 1. Player Animations (player1/ folder)
-        loadAnimation("player_idle", "player1/iddle main character/idleoopmaincharacter-sheet.png", 4, 1, 0.12f, Animation.PlayMode.LOOP);
-        loadAnimation("player_walk", "player1/walkmain chara/walk+run main character.png", 6, 1, 0.08f, Animation.PlayMode.LOOP);
-        loadAnimation("player_dash", "player1/dash/dashmaincharacter.png", 4, 1, 0.0375f, Animation.PlayMode.NORMAL);
-        loadAnimation("player_climb", "player1/climb/climbmaincharacter.png", 4, 1, 0.10f, Animation.PlayMode.LOOP);
-        loadAnimation("player_dangling", "player1/dangling/danglingmaincharacter.png", 4, 1, 0.14f, Animation.PlayMode.LOOP);
-        loadAnimation("player_edge", "player1/edge/edgemaincharaxter.png", 4, 1, 0.10f, Animation.PlayMode.NORMAL);
-        loadAnimation("player_roll", "player1/roll/rollmaimcharacteroop.png", 4, 1, 0.07f, Animation.PlayMode.LOOP);
-        loadAnimation("player_dead", "player1/dead/deadmaincharacter.png", 5, 1, 0.10f, Animation.PlayMode.NORMAL);
+        // 1. Player Animations (player1/ folder - 16x16 pixel-art frames)
+        loadSquareStripAnimation("player_idle", "player1/iddle main character/idleoopmaincharacter-sheet.png", 0.11f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("player_walk", "player1/walkmain chara/walk+run main character.png", 0.055f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("player_dash", "player1/dash/dashmaincharacter.png", 0.025f, Animation.PlayMode.NORMAL);
+        loadSquareStripAnimation("player_climb", "player1/climb/climbmaincharacter.png", 0.085f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("player_dangling", "player1/dangling/danglingmaincharacter.png", 0.11f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("player_edge", "player1/edge/edgemaincharaxter.png", 0.09f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("player_roll", "player1/roll/rollmaimcharacteroop.png", 0.045f, Animation.PlayMode.NORMAL);
+        loadSquareStripAnimation("player_dead", "player1/dead/deadmaincharacter.png", 0.08f, Animation.PlayMode.NORMAL);
 
         // 3 Fall variations inside bigfall/
-        loadAnimation("player_fall", "player1/bigfall/fallmaincharacter.png", 3, 1, 0.10f, Animation.PlayMode.LOOP);
-        loadAnimation("player_bigfall", "player1/bigfall/bigfallmaincharacter.png", 3, 1, 0.09f, Animation.PlayMode.LOOP);
-        loadAnimation("player_fall_recover", "player1/bigfall/fallrecovermaincharacter.png", 3, 1, 0.08f, Animation.PlayMode.NORMAL);
+        loadSquareStripAnimation("player_fall", "player1/bigfall/fallmaincharacter.png", 0.10f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("player_bigfall", "player1/bigfall/bigfallmaincharacter.png", 0.075f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("player_fall_recover", "player1/bigfall/fallrecovermaincharacter.png", 0.055f, Animation.PlayMode.NORMAL);
 
-        // 2. Environment, Solid Tiles & Hazards
-        loadTextureRegion("tile_ground", "tiles/ground.png");
-        loadTextureRegion("tile_platform", "tiles/platform.png");
-        loadTextureRegion("hazard_spike", "tiles/spike.png");
-        loadTextureRegion("dash_crystal", "sprites/dash_crystal.png");
-        loadTextureRegion("bg_cave", "backgrounds/cave_bg.png");
+        // 2. Boss Sprite Animations (boss/ folder - 100px tall pixel-art frames)
+        loadAnimation("boss_body_front", "boss/body/bossfronybody.png", 5, 1, 0.10f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("boss_body_side", "boss/body/sidebody.png", 0.085f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("boss_head_fire", "boss/head/bossfire.png", 0.075f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("boss_head_turn", "boss/head/BossHeadTurnOpenMouth.png", 0.09f, Animation.PlayMode.LOOP);
+        loadSquareStripAnimation("boss_head_front", "boss/head/front open mouth.png", 0.085f, Animation.PlayMode.LOOP);
 
         initialized = true;
+    }
+
+    public void loadSquareStripAnimation(String key, String sheetPath, float frameDuration, Animation.PlayMode playMode) {
+        if (Gdx.files != null && Gdx.graphics != null && Gdx.files.internal(sheetPath).exists()) {
+            Texture sheet = new Texture(Gdx.files.internal(sheetPath));
+            sheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put(key + "_sheet", sheet);
+
+            int frameSize = Math.max(1, sheet.getHeight());
+            int frameCols = Math.max(1, sheet.getWidth() / frameSize);
+            TextureRegion[][] tmp = TextureRegion.split(sheet, frameSize, frameSize);
+
+            TextureRegion[] frames = new TextureRegion[frameCols];
+            for (int j = 0; j < frameCols; j++) {
+                frames[j] = tmp[0][j];
+            }
+
+            Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
+            anim.setPlayMode(playMode);
+            animations.put(key, anim);
+        }
     }
 
     public void loadTextureRegion(String key, String filePath) {
         if (Gdx.files != null && Gdx.graphics != null && Gdx.files.internal(filePath).exists()) {
             Texture texture = new Texture(Gdx.files.internal(filePath));
+            texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             textures.put(key, texture);
             textureRegions.put(key, new TextureRegion(texture));
-        } else {
-            System.out.println("[AssetManager] Warning: Texture tidak ditemukan -> " + filePath);
         }
     }
 
     public void loadAnimation(String key, String sheetPath, int frameCols, int frameRows, float frameDuration, Animation.PlayMode playMode) {
         if (Gdx.files != null && Gdx.graphics != null && Gdx.files.internal(sheetPath).exists()) {
             Texture sheet = new Texture(Gdx.files.internal(sheetPath));
+            sheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             textures.put(key + "_sheet", sheet);
 
             int tileWidth = sheet.getWidth() / frameCols;
@@ -102,8 +123,6 @@ public class AssetManager {
             Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
             anim.setPlayMode(playMode);
             animations.put(key, anim);
-        } else {
-            System.out.println("[AssetManager] Warning: SpriteSheet tidak ditemukan -> " + sheetPath);
         }
     }
 
@@ -131,6 +150,9 @@ public class AssetManager {
     }
 
     public Animation<TextureRegion> getAnimation(String key) {
+        if (!initialized) {
+            init();
+        }
         return animations.get(key);
     }
 
@@ -223,6 +245,19 @@ public class AssetManager {
     }
 
     public Animation<TextureRegion> getPlayerAnimation(String key) {
+        if (!initialized) {
+            init();
+        }
+        // Prefer the dedicated player1/ pixel-art sprite sheets first
+        Animation<TextureRegion> direct = animations.get("player_" + key);
+        if (direct != null) return direct;
+        if ("run".equals(key)) {
+            Animation<TextureRegion> walk = animations.get("player_walk");
+            if (walk != null) return walk;
+        } else if ("jump".equals(key)) {
+            Animation<TextureRegion> roll = animations.get("player_roll");
+            if (roll != null) return roll;
+        }
         if (!spritesLoaded) {
             loadPlayerSprites();
         }
@@ -230,6 +265,12 @@ public class AssetManager {
     }
 
     public boolean hasPlayerSprites() {
+        if (!initialized) {
+            init();
+        }
+        if (animations.containsKey("player_idle")) {
+            return true;
+        }
         if (!spritesLoaded) {
             loadPlayerSprites();
         }

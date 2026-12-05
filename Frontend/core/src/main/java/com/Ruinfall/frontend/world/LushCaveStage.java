@@ -6,6 +6,7 @@ import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.systems.EntityFactory;
+import com.Ruinfall.frontend.visuals.PixelArtTextures;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -92,11 +93,12 @@ public class LushCaveStage {
         }
     }
 
-    // Arena coordinates
-    public static final float ARENA_MIN_X = 74.0f;
-    public static final float ARENA_MAX_X = 104.0f;
-    public static final float ARENA_TRIGGER_X = 76.5f;
-    public static final float LAVA_SHAFT_X = 98.0f;
+    // Arena coordinates (shifted right to accommodate expanded 7-room Celeste-paced Stage 1)
+    public static final float ARENA_MIN_X = 122.0f;
+    public static final float ARENA_MAX_X = 152.0f;
+    public static final float ARENA_TRIGGER_X = 124.5f;
+    public static final float BOSS_SPAWN_X = 140.0f;
+    public static final float LAVA_SHAFT_X = 146.0f;
     public static final float LAVA_SHAFT_WIDTH = 6.0f;
 
     private final List<SolidBlock> blocks = new ArrayList<>();
@@ -132,11 +134,14 @@ public class LushCaveStage {
     }
 
     private void buildRooms() {
+        // Celeste 4-beat pacing: Safe Intro -> Climb -> Dash/Grapple -> Combo Twist -> Combat Intro -> Pre-Boss Gauntlet -> Climax
         rooms.add(new Room("Mossy Alcove", -14.0f, 16.0f, -3.0f, 14.0f, -10.5f, 5.2f, false));
         rooms.add(new Room("Sunken Moss Shaft", 16.0f, 38.0f, -2.0f, 12.0f, 17.5f, 1.2f, true));
-        rooms.add(new Room("Reflection Lake", 38.0f, 58.0f, -2.5f, 11.5f, 38.6f, 7.6f, true));
-        rooms.add(new Room("Stalactite Grotto", 58.0f, 74.0f, -1.8f, 12.2f, 59.5f, 2.5f, true));
-        rooms.add(new Room("Wave Mantis Lair", 74.0f, 106.0f, -2.0f, 14.0f, 76.0f, 1.2f, false));
+        rooms.add(new Room("Reflection Lake", 38.0f, 60.0f, -2.5f, 11.5f, 38.6f, 7.6f, true));
+        rooms.add(new Room("Crystal Cascade", 60.0f, 84.0f, -2.5f, 12.5f, 61.5f, 3.4f, true));
+        rooms.add(new Room("Stalactite Grotto", 84.0f, 104.0f, -1.8f, 12.2f, 85.5f, 2.5f, true));
+        rooms.add(new Room("Echoing Gauntlet", 104.0f, 122.0f, -2.2f, 12.2f, 105.5f, 1.4f, true));
+        rooms.add(new Room("Wave Mantis Lair", 122.0f, 154.0f, -2.0f, 14.0f, 124.0f, 1.2f, false));
     }
 
     public Room findRoomAt(float x, float y) {
@@ -154,108 +159,124 @@ public class LushCaveStage {
     }
 
     private void buildGeometry() {
-        // --- Outer Ceiling & Left Boundary (with sculpted cavern ceiling steps) ---
-        blocks.add(new SolidBlock(-16.0f, 13.5f, 124.0f, 3.0f, stoneDeep));
+        // --- Outer Ceiling & Left Boundary (extended across all 7 rooms) ---
+        blocks.add(new SolidBlock(-16.0f, 13.5f, 172.0f, 3.0f, stoneDeep));
         blocks.add(new SolidBlock(-16.0f, -4.0f, 2.0f, 20.0f, stoneDeep));
         // Cozy ceiling overhang above Room 1 entry alcove
         blocks.add(new SolidBlock(-14.0f, 10.5f, 7.0f, 3.0f, stoneDeep));
 
         // --- Room 1: Mossy Alcove -> Vertical Drop into Shimmering Pool Basin (-14 to 16) ---
-        // Cozy elevated entry ledge (drops down into the cave like Reflection)
         blocks.add(new SolidBlock(-14.0f, 0.0f, 7.5f, 4.5f, stoneMid));
-        // Lower cavern floor under the drop
         blocks.add(new SolidBlock(-14.0f, -3.5f, 20.0f, 3.5f, stoneMid));
-        // Recessed shimmering reflective water basin (x = 6 to 14, bed top = -1.8, safe 0.54x jump-out)
         blocks.add(new SolidBlock(6.0f, -4.5f, 8.0f, 2.7f, stoneDeep));
         waterPools.add(new WaterPool(6.0f, -1.8f, 8.0f, 1.2f));
-        // Cozy moss-capped stepping stone over the pool (top = 2.0, <= 0.60x real vertical reach)
         blocks.add(new SolidBlock(8.0f, 1.0f, 4.2f, 1.0f, stoneMid));
-        // Exit ledge into Room 2
         blocks.add(new SolidBlock(14.0f, -3.5f, 10.0f, 3.5f, stoneMid));
 
         // --- Room 2: Sunken Moss Shaft (Vertical climb + cozy side alcoves, 16 to 38) ---
-        // Ceiling dip creating a snug shaft entrance
         blocks.add(new SolidBlock(16.0f, 11.2f, 6.5f, 2.3f, stoneDeep));
-        // Main climbable mossy stone wall
         blocks.add(new SolidBlock(24.0f, 0.0f, 2.6f, 7.2f, stoneMid));
-        // Cozy breather alcove on left of shaft
         blocks.add(new SolidBlock(19.0f, 3.6f, 3.2f, 0.9f, stoneMid));
-        // Sunken floor under upper ledge with shallow reflective pool + spikes
         blocks.add(new SolidBlock(24.0f, -3.5f, 14.0f, 2.5f, stoneMid));
         waterPools.add(new WaterPool(26.6f, -1.0f, 11.4f, 1.1f));
         spikes.add(new SpikeHazard(27.2f, -1.0f, 8.8f, 0.55f));
-        // Upper moss landing overlooking the Reflection Lake
         blocks.add(new SolidBlock(29.2f, 6.2f, 6.5f, 1.1f, stoneMid));
-        // Safe Room 3 entry perch inside [38.0, 58.0) (gap from 35.7 is 1.9 <= 0.25x reach)
         blocks.add(new SolidBlock(37.6f, 6.2f, 2.2f, 1.1f, stoneMid));
 
-        // --- Room 3: Reflection Lake Chasm (Dash & Grapple over shimmering lake, 38 to 58) ---
-        // Lake bed (positioned cleanly inside Room 3's locked 14-unit viewport)
-        blocks.add(new SolidBlock(38.0f, -4.2f, 20.0f, 2.0f, stoneDeep));
-        // Large shimmering reflective cave lake (Reflection-inspired!)
-        waterPools.add(new WaterPool(38.0f, -2.2f, 20.0f, 2.1f));
-        spikes.add(new SpikeHazard(38.5f, -2.2f, 19.0f, 0.55f));
-        // Central mossy sanctuary island in the lake
-        blocks.add(new SolidBlock(46.0f, 2.0f, 3.8f, 1.2f, stoneMid));
-        // Cozy upper rock overhang
-        blocks.add(new SolidBlock(44.5f, 11.5f, 7.0f, 2.0f, stoneDeep));
+        // --- Room 3: Reflection Lake Chasm (Dash & Grapple over shimmering lake, 38 to 60) ---
+        blocks.add(new SolidBlock(38.0f, -4.2f, 22.0f, 2.0f, stoneDeep));
+        waterPools.add(new WaterPool(38.0f, -2.2f, 22.0f, 2.1f));
+        spikes.add(new SpikeHazard(38.5f, -2.2f, 21.0f, 0.55f));
+        blocks.add(new SolidBlock(46.5f, 2.0f, 4.2f, 1.2f, stoneMid));
+        blocks.add(new SolidBlock(45.0f, 11.5f, 7.5f, 2.0f, stoneDeep));
 
-        // --- Room 4: Dripping Stalactite Grotto (Vertical step-down into Boss Lair, 58 to 74) ---
-        // Elevated grotto entry ledge
-        blocks.add(new SolidBlock(58.0f, -2.0f, 6.5f, 4.2f, stoneMid));
-        // Lower grotto floor (step down!)
-        blocks.add(new SolidBlock(64.5f, -2.5f, 9.5f, 2.5f, stoneMid));
-        // Shallow grotto reflection puddle
-        waterPools.add(new WaterPool(65.0f, -0.3f, 5.5f, 0.45f));
-        // Sculpted grotto ceiling overhang keeping tutorial stalactite inside locked 14-unit viewport
-        blocks.add(new SolidBlock(65.5f, 11.4f, 6.0f, 2.1f, stoneDeep));
-        // Low cavern arch leading into Wave Mantis Lair
-        blocks.add(new SolidBlock(71.5f, 8.2f, 2.5f, 5.3f, stoneDeep));
+        // --- Room 4: Crystal Cascade (Celeste Develop & Twist: Wall-Kick + Dash + Grapple + Optional Alcove, 60 to 84) ---
+        // Safe entry landing from Reflection Lake
+        blocks.add(new SolidBlock(60.0f, -2.5f, 4.8f, 5.2f, stoneMid));
+        // Sunken cascade pool & hazard bed
+        blocks.add(new SolidBlock(64.8f, -4.5f, 19.2f, 2.2f, stoneDeep));
+        waterPools.add(new WaterPool(64.8f, -2.3f, 19.2f, 1.9f));
+        spikes.add(new SpikeHazard(65.4f, -2.3f, 17.8f, 0.55f));
+        // Mid-chasm climbable moss pillar (wall-kick or climb to upper optional reward alcove!)
+        blocks.add(new SolidBlock(71.2f, 1.8f, 2.2f, 5.4f, stoneMid));
+        // Optional Celeste-style high reward alcove (holds a Shield rock!)
+        blocks.add(new SolidBlock(66.2f, 8.2f, 3.8f, 0.9f, stoneMid));
+        // Mid-air stepping island after pillar
+        blocks.add(new SolidBlock(77.5f, 3.4f, 3.4f, 1.0f, stoneMid));
+        // Ceiling rock ridge framing the cascade
+        blocks.add(new SolidBlock(70.0f, 11.6f, 6.5f, 1.9f, stoneDeep));
 
-        // --- Room 5: Wave Mantis Lair (74 to 104) ---
-        // Main arena floor
-        blocks.add(new SolidBlock(74.0f, -2.0f, 24.0f, 2.0f, stoneMid));
-        // Cozy elevated side-wall breather ledges in the arena
-        blocks.add(new SolidBlock(74.5f, 4.6f, 2.6f, 0.85f, stoneMid));
-        blocks.add(new SolidBlock(100.8f, 4.6f, 3.0f, 0.85f, stoneMid));
-        // Right arena wall
-        blocks.add(new SolidBlock(104.0f, -10.0f, 2.5f, 26.0f, stoneDeep));
-        // Left shaft wall below arena floor
-        blocks.add(new SolidBlock(95.5f, -10.0f, 2.5f, 8.0f, stoneDeep));
+        // --- Room 5: Dripping Stalactite Grotto (Combat Swing & Stalactite Intro, 84 to 104) ---
+        blocks.add(new SolidBlock(84.0f, -2.0f, 6.8f, 4.2f, stoneMid));
+        blocks.add(new SolidBlock(90.8f, -2.5f, 13.2f, 2.5f, stoneMid));
+        waterPools.add(new WaterPool(91.5f, -0.3f, 6.0f, 0.45f));
+        blocks.add(new SolidBlock(92.0f, 11.4f, 6.5f, 2.1f, stoneDeep));
+        // Low cavern arch leading into Echoing Gauntlet
+        blocks.add(new SolidBlock(101.5f, 8.2f, 2.5f, 5.3f, stoneDeep));
+
+        // --- Room 6: Echoing Gauntlet (Celeste Pre-Climax Synthesis: Dash + Grapple + Wall-Jump -> Boss Gate, 104 to 122) ---
+        // Entry floor
+        blocks.add(new SolidBlock(104.0f, -2.5f, 4.2f, 3.5f, stoneMid));
+        // Gauntlet spike chasm
+        blocks.add(new SolidBlock(108.2f, -4.2f, 9.8f, 2.0f, stoneDeep));
+        waterPools.add(new WaterPool(108.2f, -2.2f, 9.8f, 1.6f));
+        spikes.add(new SpikeHazard(108.6f, -2.2f, 9.0f, 0.55f));
+        // Hanging obstacle wall to dash under or climb over
+        blocks.add(new SolidBlock(112.0f, 5.4f, 2.2f, 8.1f, stoneDeep));
+        // Small mid-gauntlet perch
+        blocks.add(new SolidBlock(111.5f, 1.2f, 3.2f, 0.9f, stoneMid));
+        // Pre-boss breather ledge with cavern arch
+        blocks.add(new SolidBlock(118.0f, -2.5f, 4.0f, 2.5f, stoneMid));
+        blocks.add(new SolidBlock(119.5f, 8.2f, 2.5f, 5.3f, stoneDeep));
+
+        // --- Room 7: Wave Mantis Lair (122 to 152) ---
+        blocks.add(new SolidBlock(122.0f, -2.0f, 24.0f, 2.0f, stoneMid));
+        blocks.add(new SolidBlock(122.5f, 4.6f, 2.6f, 0.85f, stoneMid));
+        blocks.add(new SolidBlock(148.8f, 4.6f, 3.0f, 0.85f, stoneMid));
+        blocks.add(new SolidBlock(152.0f, -10.0f, 2.5f, 26.0f, stoneDeep));
+        blocks.add(new SolidBlock(143.5f, -10.0f, 2.5f, 8.0f, stoneDeep));
 
         // Sealed floor over the Lava Shaft (removed when Wave Mantis is defeated)
         lavaShaftSeal = new SolidBlock(LAVA_SHAFT_X, -2.0f, LAVA_SHAFT_WIDTH, 2.0f, gateColor);
         blocks.add(lavaShaftSeal);
 
         // Arena left gate (added when player enters arena, removed when boss is defeated)
-        arenaLeftGate = new SolidBlock(72.5f, 0.0f, 1.5f, 8.2f, gateColor);
+        arenaLeftGate = new SolidBlock(120.5f, 0.0f, 1.5f, 8.2f, gateColor);
     }
 
     private void buildInteractables() {
-        // Grapple points across the Reflection Lake chasm
-        grapplePoints.add(EntityFactory.createGrapplePoint(42.0f, 8.5f, 0.55f, 0.55f, 5.5f, false));
-        grapplePoints.add(EntityFactory.createGrapplePoint(53.8f, 7.2f, 0.55f, 0.55f, 7.5f, false));
+        // Room 3: Grapple points across Reflection Lake
+        grapplePoints.add(EntityFactory.createGrapplePoint(42.5f, 8.5f, 0.55f, 0.55f, 5.5f, false));
+        grapplePoints.add(EntityFactory.createGrapplePoint(54.8f, 7.2f, 0.55f, 0.55f, 7.5f, false));
 
-        // Breakables in Room 4 grotto (elevated alcove + lower floor)
-        breakables.add(EntityFactory.createRock(61.0f, 2.2f, ItemType.LIFE));
-        breakables.add(EntityFactory.createBarrel(66.5f, 0.0f, false));
+        // Room 4: Crystal Cascade grapple points & optional Shield reward rock
+        grapplePoints.add(EntityFactory.createGrapplePoint(68.0f, 6.2f, 0.55f, 0.55f, 6.0f, false));
+        grapplePoints.add(EntityFactory.createGrapplePoint(75.5f, 8.4f, 0.55f, 0.55f, 6.5f, false));
+        breakables.add(EntityFactory.createRock(67.6f, 9.1f, ItemType.SHIELD));
 
-        // Tutorial stalactite in Room 4 (anchored to sculpted ceiling overhang at y = 11.4)
-        stalactites.add(EntityFactory.createRockStalactite(69.5f, 10.2f));
+        // Room 5: Breakables & tutorial stalactite in Stalactite Grotto
+        breakables.add(EntityFactory.createRock(87.0f, 2.2f, ItemType.LIFE));
+        breakables.add(EntityFactory.createBarrel(93.0f, 0.0f, false));
+        stalactites.add(EntityFactory.createRockStalactite(96.0f, 10.2f));
 
-        // Boss arena stalactites (3 ceiling stalactites that can be dropped on dazed Wave Mantis)
-        stalactites.add(EntityFactory.createRockStalactite(80.5f, 12.6f));
-        stalactites.add(EntityFactory.createRockStalactite(88.5f, 12.6f));
-        stalactites.add(EntityFactory.createRockStalactite(95.5f, 12.6f));
+        // Room 6: Echoing Gauntlet grapple point & breather barrel
+        grapplePoints.add(EntityFactory.createGrapplePoint(116.2f, 6.8f, 0.55f, 0.55f, 6.0f, false));
+        breakables.add(EntityFactory.createBarrel(119.0f, 0.0f, false));
+
+        // Room 7: Boss arena stalactites (3 ceiling stalactites that can be dropped on dazed Wave Mantis)
+        stalactites.add(EntityFactory.createRockStalactite(128.5f, 12.6f));
+        stalactites.add(EntityFactory.createRockStalactite(136.5f, 12.6f));
+        stalactites.add(EntityFactory.createRockStalactite(143.5f, 12.6f));
     }
 
     private void buildHints() {
         hints.add(new HintZone(-9.5f, 7.6f, 7.5f, "A / D", "Move", "SPACE", "Jump"));
         hints.add(new HintZone(21.0f, 5.4f, 7.5f, "HOLD Z", "Wall Climb", "W / S", "Up / Down"));
         hints.add(new HintZone(38.6f, 9.2f, 8.5f, "SHIFT", "Dash", "E", "Grapple"));
-        hints.add(new HintZone(61.5f, 5.4f, 7.5f, "LMB / F", "Swing", "S + F", "Pogo"));
-        hints.add(new HintZone(69.5f, 6.2f, 6.2f, "LMB / F", "Drop Stalactite"));
-        hints.add(new HintZone(89.0f, 10.0f, 16.0f, "LMB / F", "Parry Dash", "STALACTITE", "Crush Dazed Boss"));
+        hints.add(new HintZone(63.5f, 6.2f, 7.5f, "WALL + DASH", "Chain Moves", "UP LEFT", "Hidden Shield"));
+        hints.add(new HintZone(87.5f, 5.4f, 7.5f, "LMB / F", "Swing", "S + F", "Pogo"));
+        hints.add(new HintZone(96.0f, 6.2f, 6.2f, "LMB / F", "Drop Stalactite"));
+        hints.add(new HintZone(137.0f, 10.0f, 16.0f, "LMB / F", "Parry Dash", "STALACTITE", "Crush Boss"));
     }
 
     public void update(float dt) {
@@ -342,6 +363,11 @@ public class LushCaveStage {
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
+        Texture stoneTex = PixelArtTextures.getStoneTile();
+        Texture mossTex = PixelArtTextures.getMossCapTile();
+        Texture spikeTex = PixelArtTextures.getSpikeTile();
+        Texture gateTex = PixelArtTextures.getGateTile();
+
         // Render warm lava glow at the bottom of the shaft
         batch.setColor(lavaGlowColor);
         batch.draw(blockTexture, LAVA_SHAFT_X, -10.0f, LAVA_SHAFT_WIDTH, 2.8f);
@@ -351,76 +377,88 @@ public class LushCaveStage {
         // Render shimmering reflective cave water pools (behind terrain edges)
         renderWaterPools(batch, blockTexture);
 
-        // Render solid geometry with procedural mossy cavern stone trim
+        // Render solid geometry with crisp tiled pixel-art cavern stone & jade moss caps
         for (SolidBlock block : blocks) {
             Rectangle b = block.getBounds();
-            block.render(batch, blockTexture);
+            boolean isGate = (block == arenaLeftGate || block == lavaShaftSeal);
 
-            // Subtle carved stone bevel & bright jade moss cap on walkable tops (below ceiling)
-            if (block != arenaLeftGate && block != lavaShaftSeal && b.y + b.height < 12.5f && b.width >= 2.0f) {
-                // Inner lighter stone rim
-                batch.setColor(stoneHighlight);
-                batch.draw(blockTexture, b.x + 0.08f, b.y + b.height - 0.45f, b.width - 0.16f, 0.22f);
+            if (stoneTex != null) {
+                Texture tile = (isGate && gateTex != null) ? gateTex : stoneTex;
+                batch.setColor(isGate ? Color.WHITE : (b.y + b.height >= 12.5f ? stoneDeep : stoneMid));
+                float u2 = Math.max(1f, b.width);
+                float v2 = Math.max(1f, b.height);
+                batch.draw(tile, b.x, b.y, b.width, b.height, 0f, 0f, u2, v2);
+            } else {
+                block.render(batch, blockTexture);
+            }
 
-                // Lush jade moss top layer
-                batch.setColor(jadeMoss);
-                batch.draw(blockTexture, b.x, b.y + b.height - 0.24f, b.width, 0.24f);
-
-                // Bright jade moss highlight & small organic overhanging moss tufts
-                batch.setColor(jadeMossBright);
-                batch.draw(blockTexture, b.x + 0.05f, b.y + b.height - 0.09f, b.width - 0.1f, 0.09f);
-
-                int tufts = Math.max(2, (int) (b.width * 1.1f));
-                float step = b.width / tufts;
-                for (int i = 0; i < tufts; i++) {
-                    float tx = b.x + i * step + 0.12f;
-                    float drop = 0.16f + Math.abs(MathUtils.sin(tx * 2.3f)) * 0.26f;
+            // Pixel-art lush jade moss cap on walkable tops (below ceiling)
+            if (!isGate && b.y + b.height < 12.5f && b.width >= 2.0f) {
+                if (mossTex != null) {
+                    batch.setColor(Color.WHITE);
+                    float capH = 0.65f;
+                    batch.draw(mossTex, b.x, b.y + b.height - capH + 0.06f, b.width, capH, 0f, 0f, Math.max(1f, b.width), 1f);
+                } else {
+                    batch.setColor(stoneHighlight);
+                    batch.draw(blockTexture, b.x + 0.08f, b.y + b.height - 0.45f, b.width - 0.16f, 0.22f);
                     batch.setColor(jadeMoss);
-                    batch.draw(blockTexture, tx, b.y + b.height - 0.24f - drop, 0.22f, drop);
+                    batch.draw(blockTexture, b.x, b.y + b.height - 0.24f, b.width, 0.24f);
+                    batch.setColor(jadeMossBright);
+                    batch.draw(blockTexture, b.x + 0.05f, b.y + b.height - 0.09f, b.width - 0.1f, 0.09f);
                 }
             }
         }
 
-        // Render spikes as procedural jagged crimson bars
-        batch.setColor(spikeColor);
+        // Render spikes using crisp pixel-art jagged crimson spike tiles
         for (SpikeHazard spike : spikes) {
             Rectangle r = spike.bounds;
-            int teeth = Math.max(2, (int) (r.width * 2.0f));
-            float toothW = r.width / teeth;
-            for (int i = 0; i < teeth; i++) {
-                float tx = r.x + i * toothW;
-                batch.draw(blockTexture, tx + toothW * 0.15f, r.y, toothW * 0.7f, r.height * 0.65f);
-                batch.draw(blockTexture, tx + toothW * 0.30f, r.y + r.height * 0.65f, toothW * 0.4f, r.height * 0.35f);
+            if (spikeTex != null) {
+                batch.setColor(Color.WHITE);
+                batch.draw(spikeTex, r.x, r.y, r.width, r.height, 0f, 0f, Math.max(1f, r.width), 1f);
+            } else {
+                batch.setColor(spikeColor);
+                int teeth = Math.max(2, (int) (r.width * 2.0f));
+                float toothW = r.width / teeth;
+                for (int i = 0; i < teeth; i++) {
+                    float tx = r.x + i * toothW;
+                    batch.draw(blockTexture, tx + toothW * 0.15f, r.y, toothW * 0.7f, r.height * 0.65f);
+                    batch.draw(blockTexture, tx + toothW * 0.30f, r.y + r.height * 0.65f, toothW * 0.4f, r.height * 0.35f);
+                }
             }
         }
         batch.setColor(Color.WHITE);
     }
 
     private void renderWaterPools(SpriteBatch batch, Texture blockTexture) {
+        Texture waterTex = PixelArtTextures.getWaterTile();
         for (WaterPool pool : waterPools) {
-            // Deep translucent forest-jade water body
-            batch.setColor(0.06f, 0.24f, 0.28f, 0.78f);
-            batch.draw(blockTexture, pool.x, pool.y, pool.width, pool.height);
+            if (waterTex != null) {
+                batch.setColor(1.0f, 1.0f, 1.0f, 0.90f);
+                float uScroll = (waterTime * 0.18f) % 1.0f;
+                batch.draw(waterTex, pool.x, pool.y, pool.width, pool.height, uScroll, 0f, uScroll + Math.max(1f, pool.width * 0.5f), Math.max(1f, pool.height * 0.5f));
+            } else {
+                batch.setColor(0.06f, 0.24f, 0.28f, 0.78f);
+                batch.draw(blockTexture, pool.x, pool.y, pool.width, pool.height);
+            }
 
             // Soft teal-emerald reflective surface band
-            float surfaceY = pool.y + pool.height - 0.14f;
-            batch.setColor(0.32f, 0.82f, 0.74f, 0.62f);
-            batch.draw(blockTexture, pool.x, surfaceY, pool.width, 0.14f);
+            float surfaceY = pool.y + pool.height - 0.12f;
+            batch.setColor(0.42f, 0.90f, 0.80f, 0.58f);
+            batch.draw(blockTexture, pool.x, surfaceY, pool.width, 0.12f);
 
-            // Animated horizontal Reflection-style shimmer ripples
-            int rippleRows = Math.max(2, (int) (pool.height * 2.2f));
+            // Animated horizontal Reflection-style pixel shimmer ripples
+            int rippleRows = Math.max(2, (int) (pool.height * 2.0f));
             for (int r = 0; r < rippleRows; r++) {
                 float ry = surfaceY - 0.28f - r * 0.36f;
                 if (ry < pool.y + 0.1f) break;
                 float phase = waterTime * (1.4f + r * 0.35f) + pool.x;
                 int segments = Math.max(2, (int) (pool.width / 2.6f));
                 for (int s = 0; s < segments; s++) {
-                    float segW = 0.75f + 0.45f * MathUtils.sin(phase + s * 1.9f);
+                    float segW = 0.70f + 0.40f * MathUtils.sin(phase + s * 1.9f);
                     float rx = pool.x + ((s + 0.5f) / segments) * (pool.width - segW)
                              + MathUtils.sin(phase * 0.8f + s) * 0.35f;
                     rx = MathUtils.clamp(rx, pool.x + 0.1f, pool.x + pool.width - segW - 0.1f);
-                    float alpha = (0.36f - r * 0.06f) * (0.65f + 0.35f * MathUtils.cos(phase + s * 2.1f));
-                    // Warm golden-jade reflection glint
+                    float alpha = (0.34f - r * 0.06f) * (0.65f + 0.35f * MathUtils.cos(phase + s * 2.1f));
                     batch.setColor(0.75f, 0.96f, 0.78f, Math.max(0.06f, alpha));
                     batch.draw(blockTexture, rx, ry, segW, 0.07f);
                 }

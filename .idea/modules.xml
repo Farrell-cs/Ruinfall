@@ -3,11 +3,11 @@
   <component name="ProjectModuleManager">
     <modules>
       <module fileurl="file://$PROJECT_DIR$/.idea/Celeste_Ripoff.iml" filepath="$PROJECT_DIR$/.idea/Celeste_Ripoff.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/Frontend.iml" filepath="$PROJECT_DIR$/.idea/modules/Frontend.iml" group="Frontend" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/core/Frontend.core.iml" filepath="$PROJECT_DIR$/.idea/modules/core/Frontend.core.iml" group="Frontend/core" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/Frontend.iml" filepath="$PROJECT_DIR$/.idea/modules/Frontend.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/core/Frontend.core.iml" filepath="$PROJECT_DIR$/.idea/modules/core/Frontend.core.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/core/Frontend.core.main.iml" filepath="$PROJECT_DIR$/.idea/modules/core/Frontend.core.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/core/Frontend.core.test.iml" filepath="$PROJECT_DIR$/.idea/modules/core/Frontend.core.test.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/lwjgl3/Frontend.lwjgl3.iml" filepath="$PROJECT_DIR$/.idea/modules/lwjgl3/Frontend.lwjgl3.iml" group="Frontend/lwjgl3" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/lwjgl3/Frontend.lwjgl3.iml" filepath="$PROJECT_DIR$/.idea/modules/lwjgl3/Frontend.lwjgl3.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/lwjgl3/Frontend.lwjgl3.main.iml" filepath="$PROJECT_DIR$/.idea/modules/lwjgl3/Frontend.lwjgl3.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/lwjgl3/Frontend.lwjgl3.test.iml" filepath="$PROJECT_DIR$/.idea/modules/lwjgl3/Frontend.lwjgl3.test.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/core/core_main.iml" filepath="$PROJECT_DIR$/.idea/modules/core/core_main.iml" group="Frontend/core" />

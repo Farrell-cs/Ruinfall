@@ -18,6 +18,7 @@ public class ProceduralTextures {
     }
 
     public static void dispose() {
+        PixelArtTextures.dispose();
         AssetManager.getInstance().dispose();
     }
 }
