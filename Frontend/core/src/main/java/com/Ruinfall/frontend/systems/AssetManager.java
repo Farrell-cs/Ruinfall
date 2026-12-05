@@ -27,6 +27,14 @@ public class AssetManager {
     public static final float BOSS_FIRE_OPEN_DURATION = 0.24f;
     public static final float BOSS_FIRE_CLOSE_DURATION = 0.28f;
 
+    public static final int TILESET_POOL_EDGES_X = 104;
+    public static final int TILESET_POOL_EDGES_Y = 160;
+    public static final int TILESET_WOOD_STONE_EDGES_X = 400;
+    public static final int TILESET_WOOD_STONE_EDGES_Y = 504;
+    public static final int SWORD_SWING_FRAME_WIDTH = 64;
+    public static final int SWORD_SWING_START_FRAME = 4;
+    public static final int SWORD_SWING_END_FRAME = 11;
+
     /**
      * Pre-sliced 8x8 Celeste foreground autotile regions (excluding sheet labels/portraits).
      */
@@ -102,6 +110,8 @@ public class AssetManager {
     private Texture blockTexture;
     private Texture whitePixelTexture;
     private TileSetSlice crystalTileSet;
+    private TileSetSlice poolEdgesTileSet;
+    private TileSetSlice woodStoneEdgesTileSet;
     private TileSetSlice volcanicTileSet;
     private TileSetSlice lushTileSet;
     private boolean spritesLoaded = false;
@@ -363,6 +373,7 @@ public class AssetManager {
         loadSpriteAsset(playerAnimations, "dead", "player_dead",
             "player1/dead", "player1/dead/deadmaincharacter.png",
             16, 0, 0.065f, Animation.PlayMode.NORMAL, false);
+        loadPlayerSwordSwingSprites();
 
         // Preserve sprites/player_idle.png fallback for any missing animation slots
         FileHandle legacyFile = Gdx.files.internal("sprites/player_idle.png");
@@ -496,7 +507,9 @@ public class AssetManager {
             Texture tilesetTex = new Texture(tilesetFile);
             tilesetTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             textures.put("env_foreground_tilesets", tilesetTex);
-            crystalTileSet = new TileSetSlice(tilesetTex, 182, 160);
+            poolEdgesTileSet = new TileSetSlice(tilesetTex, TILESET_POOL_EDGES_X, TILESET_POOL_EDGES_Y);
+            woodStoneEdgesTileSet = new TileSetSlice(tilesetTex, TILESET_WOOD_STONE_EDGES_X, TILESET_WOOD_STONE_EDGES_Y);
+            crystalTileSet = poolEdgesTileSet;
             volcanicTileSet = new TileSetSlice(tilesetTex, 248, 304);
             lushTileSet = new TileSetSlice(tilesetTex, 352, 160);
         }
@@ -1027,6 +1040,57 @@ public class AssetManager {
         return !playerAnimations.isEmpty();
     }
 
+    public boolean hasSwordSwingSprites() {
+        if (!spritesLoaded) {
+            loadPlayerSprites();
+        }
+        return playerAnimations.containsKey("sword_swing_1") || playerAnimations.containsKey("sword_swing_2");
+    }
+
+    private void loadPlayerSwordSwingSprites() {
+        if (!canLoadTextures()) return;
+
+        FileHandle swing1 = Gdx.files.internal("player1/sword swing/weapons_new2_sword_swing1.png");
+        FileHandle swing2 = Gdx.files.internal("player1/sword swing/weapons_new2_sword_swing2.png");
+        if (swing1.exists() && swing2.exists()) {
+            registerSwordSwingSheet("sword_swing_1", swing1);
+            registerSwordSwingSheet("sword_swing_2", swing2);
+            return;
+        }
+
+        FileHandle dir = Gdx.files.internal("player1/sword swing");
+        if (!dir.exists() || !dir.isDirectory()) return;
+
+        List<FileHandle> files = new ArrayList<>();
+        for (FileHandle child : dir.list()) {
+            if (!child.isDirectory() && child.name().toLowerCase().endsWith(".png")) {
+                files.add(child);
+            }
+        }
+        if (files.isEmpty()) return;
+        files.sort((f1, f2) -> compareNatural(f1.name(), f2.name()));
+        for (int i = 0; i < Math.min(2, files.size()); i++) {
+            registerSwordSwingSheet("sword_swing_" + (i + 1), files.get(i));
+        }
+    }
+
+    private void registerSwordSwingSheet(String key, FileHandle file) {
+        Texture tex = new Texture(file);
+        tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        textures.put(key + "_sheet", tex);
+        Animation<TextureRegion> anim = sliceHorizontalSheetRange(
+            tex,
+            SWORD_SWING_FRAME_WIDTH,
+            SWORD_SWING_START_FRAME,
+            SWORD_SWING_END_FRAME,
+            0.028f,
+            Animation.PlayMode.NORMAL
+        );
+        if (anim != null) {
+            registerSpriteAnimation(playerAnimations, key, null, anim);
+        }
+    }
+
     public Animation<TextureRegion> getBossAnimation(String key) {
         if (!bossSpritesLoaded) {
             loadBossSprites();
@@ -1055,6 +1119,20 @@ public class AssetManager {
             loadEnvironmentAssets();
         }
         return crystalTileSet;
+    }
+
+    public TileSetSlice getPoolEdgesTileSet() {
+        if (!environmentLoaded) {
+            loadEnvironmentAssets();
+        }
+        return poolEdgesTileSet;
+    }
+
+    public TileSetSlice getWoodStoneEdgesTileSet() {
+        if (!environmentLoaded) {
+            loadEnvironmentAssets();
+        }
+        return woodStoneEdgesTileSet;
     }
 
     public TileSetSlice getVolcanicTileSet() {
@@ -1194,6 +1272,8 @@ public class AssetManager {
         crystalSpikeRegions.clear();
         cliffSpikeRegions.clear();
         crystalTileSet = null;
+        poolEdgesTileSet = null;
+        woodStoneEdgesTileSet = null;
         volcanicTileSet = null;
         lushTileSet = null;
         soundMap.clear();

@@ -92,6 +92,7 @@ public class PlayerController extends GameObject implements Player {
     private boolean grappleMomentumActive = false;
     private int currentAirJumps = 1;
     private float ultimateCooldownTimer = 0.0f;
+    private final Rectangle cachedSwingHitbox = new Rectangle();
     private final java.util.List<PlayerBomb> pendingDroppedBombs = new java.util.ArrayList<>();
     private final GameHUD.PlayerHudState hudStatePayload = new GameHUD.PlayerHudState();
     private boolean hudShowBombs = false;
@@ -706,6 +707,24 @@ public class PlayerController extends GameObject implements Player {
     public Vector2 getLastDashDirection() { return lastDashDirection; }
     public boolean isLastDashDemodash() { return lastDashWasDemodash; }
     public SwingState getSwingState() { return swingState; }
+
+    public boolean isSwinging() {
+        return !grabbedByBoss && stateMachine.getCurrentState() == swingState;
+    }
+
+    /**
+     * Populates {@code out} with the active broadened melee hitbox while swinging, or returns {@code null}.
+     */
+    public Rectangle getActiveSwingHitbox(Rectangle out) {
+        if (!isSwinging()) {
+            return null;
+        }
+        return swingState.computeSwingHitbox(out);
+    }
+
+    public Rectangle getActiveSwingHitbox() {
+        return getActiveSwingHitbox(cachedSwingHitbox);
+    }
     public GrappleState getGrappleState() { return grappleState; }
     public GrapplePoint getNearbyGrapplePoint() { return nearbyGrapplePoint; }
     public void setNearbyGrapplePoint(GrapplePoint point) { this.nearbyGrapplePoint = point; }

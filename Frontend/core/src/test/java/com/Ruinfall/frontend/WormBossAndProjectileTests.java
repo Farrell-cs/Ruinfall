@@ -102,6 +102,7 @@ public class WormBossAndProjectileTests {
         testLevelTimerHudObserverSessionAndApiParsing();
         testAssetManagerNaturalSortPlayerVisualMappingsAndBossSpriteOrientation();
         testPlayerIdleCrouchBossHeadReversalEnvironmentAndBulletStyles();
+        testTilesetPoolWoodStoneSwordSwingBroadHitboxAndBulletDeletion();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -3345,6 +3346,153 @@ public class WormBossAndProjectileTests {
                 "Stage 3 FakeDragon danmaku uses Fire Effect & Bullet sheet style (got " + st + ")");
         }
         bm.clearAll();
+    }
+
+    private static void testTilesetPoolWoodStoneSwordSwingBroadHitboxAndBulletDeletion() {
+        // 1. Verify verified poolEdges / woodStoneEdges constants & headless loaders
+        assertEqual(104, AssetManager.TILESET_POOL_EDGES_X, "poolEdges X offset matches sheet block");
+        assertEqual(160, AssetManager.TILESET_POOL_EDGES_Y, "poolEdges Y offset matches sheet block");
+        assertEqual(400, AssetManager.TILESET_WOOD_STONE_EDGES_X, "woodStoneEdges X offset matches sheet block");
+        assertEqual(504, AssetManager.TILESET_WOOD_STONE_EDGES_Y, "woodStoneEdges Y offset matches sheet block");
+
+        AssetManager am = AssetManager.getInstance();
+        am.init();
+        assertTrue(am.getPoolEdgesTileSet() == null && am.getWoodStoneEdgesTileSet() == null,
+            "Headless poolEdges/woodStoneEdges getters return null safely");
+        assertTrue(!am.hasSwordSwingSprites()
+            && am.getPlayerAnimation("sword_swing_1") == null
+            && am.getPlayerAnimation("sword_swing_2") == null,
+            "Headless sword swing getters return null cleanly without OpenGL");
+
+        // 2. Broadened shared melee swing hitbox across FRONT, UP, DOWN, DIAGONAL_UP + combo alternation
+        java.util.List<SolidBlock> floorSolids = new java.util.ArrayList<>();
+        floorSolids.add(new SolidBlock(-8.0f, 0.0f, 16.0f, 1.0f, Color.GRAY));
+
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(floorSolids);
+        player.respawnAt(0.0f, 1.0f);
+        player.setFacing(1);
+
+        assertTrue(!player.isSwinging() && player.getActiveSwingHitbox() == null,
+            "Inactive swing returns null active swing hitbox");
+
+        // Swing #1: FRONT right
+        player.getInput().setMoveInputForTest(0, 0);
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(player.tryStartSwing() && player.isSwinging(), "Starts first FRONT swing");
+        assertEqual(0, player.getSwingState().getSwingComboIndex(), "First swing uses combo index 0");
+        assertNear(0.0f, player.getSwingState().getSwingProgress(), 0.001f, "Swing starts at progress 0");
+
+        Rectangle frontBox = new Rectangle();
+        assertTrue(player.getActiveSwingHitbox(frontBox) == frontBox, "Zero-alloc getActiveSwingHitbox fills provided rect");
+        assertTrue(frontBox.width >= 2.40f && frontBox.height >= 2.0f,
+            "Broadened FRONT hitbox spans >= 2.4u reach and >= 2.0u vertical arc");
+        assertTrue(frontBox.x + frontBox.width >= 2.4f,
+            "Broadened FRONT right hitbox reaches far forward in front of player");
+
+        // Advance swing timer halfway -> verify synced swing progress
+        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration() * 0.5f);
+        assertNear(0.5f, player.getSwingState().getSwingProgress(), 0.02f, "Swing progress tracks swingTimer/swingDuration");
+
+        // Finish swing cleanly
+        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration());
+        assertTrue(!player.isSwinging() && player.getActiveSwingHitbox() == null, "Swing exits cleanly after duration");
+
+        // Swing #2: UP (combo increments to 1)
+        player.getInput().setMoveInputForTest(0, 1);
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(player.tryStartSwing(), "Starts second swing (UP)");
+        assertEqual(SwingState.SwingDirection.UP, player.getSwingState().getCurrentDirection(), "Resolves UP swing");
+        assertEqual(1, player.getSwingState().getSwingComboIndex(), "Second swing alternates to combo index 1");
+        Rectangle upBox = new Rectangle();
+        player.getActiveSwingHitbox(upBox);
+        assertTrue(upBox.width >= 2.3f && upBox.y + upBox.height >= 3.0f,
+            "Broadened UP swing covers broad overhead arc");
+
+        // Finish Swing #2 cleanly
+        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration());
+        player.getInput().triggerSwingForTest(false);
+
+        // Swing #3: airborne DOWN pogo (combo increments to 2)
+        player.getMotor().teleport(0.0f, 6.0f);
+        player.stepPhysics(1f / 60f);
+        player.getInput().setMoveInputForTest(0, -1);
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(player.tryStartSwing(), "Starts third swing (DOWN pogo)");
+        assertEqual(SwingState.SwingDirection.DOWN, player.getSwingState().getCurrentDirection(), "Resolves DOWN pogo");
+        assertEqual(2, player.getSwingState().getSwingComboIndex(), "Third swing advances combo index to 2");
+        Rectangle downBox = new Rectangle();
+        player.getActiveSwingHitbox(downBox);
+        assertTrue(downBox.width >= 2.5f && downBox.y < 6.0f,
+            "Broadened DOWN pogo hitbox gives generous horizontal & downward sweep");
+
+        // Finish Swing #3 cleanly
+        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration());
+        player.getInput().triggerSwingForTest(false);
+
+        // 3. Melee swing deletes enemy bullets in swingRect, preserves player-owned bullets, and returns to pool
+        BulletManager bm = new BulletManager();
+        bm.clearAll();
+        int initialPooled = bm.getPooledCount();
+
+        final int[] slicedEventCount = {0};
+        GameEventBus bus = GameEventBus.getInstance();
+        GameEventBus.GameEventListener sliceListener = (ev, payload) -> {
+            if (ev == GameEventBus.GameEvent.BULLET_SLICED && payload instanceof EffectManager.MutablePointPayload) {
+                slicedEventCount[0]++;
+            }
+        };
+        bus.subscribe(GameEventBus.GameEvent.BULLET_SLICED, sliceListener);
+
+        try {
+            // Re-enter FRONT swing at (0, 1) facing right
+            player.respawnAt(0.0f, 1.0f);
+            player.setFacing(1);
+            player.getInput().setMoveInputForTest(0, 0);
+            player.getInput().triggerSwingForTest(true);
+            player.tryStartSwing();
+            Rectangle activeSwing = player.getActiveSwingHitbox();
+            float hitCx = activeSwing.x + activeSwing.width * 0.5f;
+            float hitCy = activeSwing.y + activeSwing.height * 0.5f;
+
+            // Spawn 2 regular enemy bullets + 1 enemy BubbleBullet inside activeSwing
+            Bullet enemy1 = bm.spawnEnemyBullet(hitCx - 0.3f, hitCy, -5f, 0f, 1);
+            Bullet enemy2 = bm.spawnEnemyBullet(hitCx + 0.4f, hitCy + 0.2f, -4f, -1f, 1);
+            Bullet enemyBubble = bm.spawnEnemyBullet(hitCx, hitCy - 0.3f, -2f, 0f, 1);
+            enemyBubble.setBehavior(new BubbleBullet(0.5f, 1.0f, 8.0f, false, new Rectangle(-48f, 0f, 96f, 32f)));
+
+            // Spawn 1 enemy bullet outside activeSwing (must survive)
+            Bullet farEnemy = bm.spawnEnemyBullet(hitCx + 15.0f, hitCy + 8.0f, 0f, 0f, 1);
+
+            // Spawn 1 Shockwave-converted player-owned bullet INSIDE activeSwing (must survive!)
+            Bullet convertedPlayer = bm.spawnEnemyBullet(hitCx, hitCy, 1f, 1f, 1);
+            convertedPlayer.convertToPlayerOwned(24f, 0f, 4, new LinearBullet());
+            assertTrue(convertedPlayer.isPlayerOwned(), "Converted bullet reports isPlayerOwned() == true");
+
+            int pooledBeforeSlice = bm.getPooledCount();
+            int sliced = bm.clearEnemyBulletsInRect(activeSwing);
+            assertEqual(3, sliced, "Melee swing slices strictly the 3 overlapping enemy bullets");
+            assertEqual(3, slicedEventCount[0], "BULLET_SLICED feedback event published once per cut enemy bullet");
+            assertTrue(enemy1.isDestroyed() && enemy2.isDestroyed() && enemyBubble.isDestroyed(),
+                "Sliced enemy bullets are deactivated");
+            assertTrue(!convertedPlayer.isDestroyed() && !farEnemy.isDestroyed(),
+                "Player-owned converted bullet and out-of-range enemy bullet survive melee swing");
+            assertEqual(2, bm.getActiveBullets().size(),
+                "Only surviving bullets remain active (no BubbleBullet split shards emitted)");
+            assertEqual(pooledBeforeSlice + 3, bm.getPooledCount(),
+                "All 3 sliced enemy bullets returned cleanly to BulletManager Object Pool");
+
+            // Stepping BulletManager leaves active count untouched at 2
+            bm.update(0.05f);
+            assertEqual(2, bm.getActiveBullets().size(),
+                "No delayed split projectiles spawned from sliced BubbleBullet");
+
+            // Cleanup remaining test bullets
+            bm.clearAll();
+            assertEqual(initialPooled, bm.getPooledCount(), "All bullets accounted for in pool after cleanup");
+        } finally {
+            bus.unsubscribe(GameEventBus.GameEvent.BULLET_SLICED, sliceListener);
+        }
     }
 
     private static void assertNoTallInteriorWalls(BoxRoom room, String label) {

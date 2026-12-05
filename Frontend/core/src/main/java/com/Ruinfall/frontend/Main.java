@@ -1473,11 +1473,10 @@ public class Main extends ApplicationAdapter {
 
     private void checkStage1Collisions() {
         Rectangle playerCore = player.getCoreHitbox();
-        boolean isSwinging = player.getStateMachine().getCurrentState() == player.getSwingState();
-        Vector2 swingHitboxPos = isSwinging ? player.getSwingState().getHitboxOffset() : null;
-        Rectangle swingRect = isSwinging
-                ? scratchSwingRect.set(swingHitboxPos.x - 0.7f, swingHitboxPos.y - 0.7f, 1.4f, 1.4f)
-                : null;
+        Rectangle swingRect = player.getActiveSwingHitbox(scratchSwingRect);
+        if (swingRect != null && bulletManager != null) {
+            bulletManager.clearEnemyBulletsInRect(swingRect);
+        }
 
         for (LushCaveStage.SpikeHazard spike : stage.getSpikes()) {
             if (playerCore.overlaps(spike.bounds)) {
@@ -1803,12 +1802,10 @@ public class Main extends ApplicationAdapter {
         Rectangle playerCore = player.getCoreHitbox();
         boolean transitionProtected = player.isGrabbedByBoss()
                 || (fakeDragon != null && fakeDragon.isTransitionInvulnerable());
-        boolean isSwinging = !player.isGrabbedByBoss()
-                && player.getStateMachine().getCurrentState() == player.getSwingState();
-        Vector2 swingHitboxPos = isSwinging ? player.getSwingState().getHitboxOffset() : null;
-        Rectangle swingRect = isSwinging
-                ? scratchSwingRect.set(swingHitboxPos.x - 0.5f, swingHitboxPos.y - 0.5f, 1.0f, 1.0f)
-                : null;
+        Rectangle swingRect = player.getActiveSwingHitbox(scratchSwingRect);
+        if (swingRect != null && bulletManager != null) {
+            bulletManager.clearEnemyBulletsInRect(swingRect);
+        }
 
         for (int i = 0; i < stage2Stalactites.size(); i++) {
             Stalactite s = stage2Stalactites.get(i);

@@ -88,9 +88,9 @@ public class BoxRoom {
     private static final Color ALCOVE_STONE_COLOR = new Color(0.19f, 0.14f, 0.22f, 1.0f);
 
     private static final float TILE_WORLD_SIZE = 0.8f;
-    private static final Color CRYSTAL_TILE_TINT = new Color(0.88f, 0.94f, 1.0f, 1.0f);
+    private static final Color CRYSTAL_TILE_TINT = new Color(0.94f, 0.96f, 1.0f, 1.0f);
     private static final Color CRYSTAL_PLATFORM_TINT = new Color(1.0f, 1.0f, 1.0f, 1.0f);
-    private static final Color CRYSTAL_BREAKAWAY_TINT = new Color(0.76f, 0.92f, 1.0f, 1.0f);
+    private static final Color CRYSTAL_BREAKAWAY_TINT = new Color(0.84f, 0.94f, 1.0f, 1.0f);
     private static final Color VOLCANIC_TILE_TINT = new Color(0.86f, 0.56f, 0.54f, 1.0f);
     private static final Color VOLCANIC_PLATFORM_TINT = new Color(1.0f, 0.72f, 0.64f, 1.0f);
 
@@ -1068,7 +1068,8 @@ public class BoxRoom {
     public void render(SpriteBatch batch, Texture blockTexture) {
         prevBatchColor.set(batch.getColor());
         AssetManager assets = AssetManager.getInstance();
-        AssetManager.TileSetSlice crystalSet = assets.getCrystalTileSet();
+        AssetManager.TileSetSlice poolEdgesSet = assets.getPoolEdgesTileSet();
+        AssetManager.TileSetSlice woodStoneSet = assets.getWoodStoneEdgesTileSet();
         AssetManager.TileSetSlice volcanicSet = assets.getVolcanicTileSet();
 
         int totalBlocks = blocks.size();
@@ -1090,11 +1091,14 @@ public class BoxRoom {
                 batch.setColor(0.92f, 0.30f, 0.12f, 0.45f);
                 batch.draw(blockTexture, b.x, b.y + b.height - 0.10f, b.width, 0.10f);
             } else {
-                if (crystalSet != null) {
+                AssetManager.TileSetSlice chosenSet = (block.isOneWay() && woodStoneSet != null)
+                    ? woodStoneSet
+                    : poolEdgesSet;
+                if (chosenSet != null) {
                     Color tint = block.isBreakable()
                         ? CRYSTAL_BREAKAWAY_TINT
                         : (block.isOneWay() ? CRYSTAL_PLATFORM_TINT : CRYSTAL_TILE_TINT);
-                    block.renderTiled(batch, blockTexture, crystalSet, tint, TILE_WORLD_SIZE);
+                    block.renderTiled(batch, blockTexture, chosenSet, tint, TILE_WORLD_SIZE);
                 } else {
                     block.render(batch, blockTexture);
                 }

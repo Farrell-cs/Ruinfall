@@ -151,6 +151,10 @@ public class Bullet extends GameObject {
         return isPlayerBullet;
     }
 
+    public boolean isPlayerOwned() {
+        return isPlayerBullet;
+    }
+
     public boolean isConvertedByUltimate() {
         return convertedByUltimate;
     }

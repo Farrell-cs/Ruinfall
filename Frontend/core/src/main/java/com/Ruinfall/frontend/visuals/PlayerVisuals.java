@@ -2,6 +2,7 @@ package com.Ruinfall.frontend.visuals;
 
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.core.MovementMath;
+import com.Ruinfall.frontend.states.SwingState;
 import com.Ruinfall.frontend.systems.AssetManager;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -49,6 +50,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
     private final float scaleReturnSpeed = 12.0f;
     private final Rectangle scratchRenderBounds = new Rectangle();
     private final Rectangle scratchSpriteRect = new Rectangle();
+    private final Rectangle scratchSwingHitbox = new Rectangle();
     private final Color scratchTint = new Color();
     private final Color prevBatchColor = new Color();
 
@@ -340,49 +342,9 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             renderShieldBubble(batch, blockTexture, bounds);
         }
 
-        // Directional weapon slash arc overlay when in SwingState
-        if (player.getStateMachine().getCurrentState() == player.getSwingState()) {
-            Vector2 hitbox = player.getSwingState().getHitboxOffset();
-            Vector2 swingVec = player.getSwingState().getSwingVector();
-            float slashAngle = MathUtils.atan2(swingVec.y, swingVec.x) * MathUtils.radiansToDegrees;
-            batch.setColor(1.0f, 0.92f, 0.36f, 0.85f);
-            batch.draw(
-                blockTexture,
-                hitbox.x - 0.55f,
-                hitbox.y - 0.18f,
-                0.55f,
-                0.18f,
-                1.10f,
-                0.36f,
-                1f,
-                1f,
-                slashAngle,
-                0,
-                0,
-                blockTexture.getWidth(),
-                blockTexture.getHeight(),
-                false,
-                false
-            );
-            batch.setColor(1.0f, 0.99f, 0.85f, 0.95f);
-            batch.draw(
-                blockTexture,
-                hitbox.x - 0.38f,
-                hitbox.y - 0.08f,
-                0.38f,
-                0.08f,
-                0.76f,
-                0.16f,
-                1f,
-                1f,
-                slashAngle,
-                0,
-                0,
-                blockTexture.getWidth(),
-                blockTexture.getHeight(),
-                false,
-                false
-            );
+        // Directional weapon slash sprite (synced to swingTimer/swingDuration, matched to broadened hitbox)
+        if (player.isSwinging()) {
+            renderSwordSwingOverlay(batch, blockTexture, bounds);
         }
 
         // Dash cooldown indicator bar above player while recharging
@@ -422,6 +384,86 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         }
 
         batch.setColor(prevBatchColor);
+    }
+
+    private void renderSwordSwingOverlay(SpriteBatch batch, Texture blockTexture, Rectangle bounds) {
+        Rectangle swingBox = player.getActiveSwingHitbox(scratchSwingHitbox);
+        if (swingBox == null) return;
+
+        SwingState swing = player.getSwingState();
+        AssetManager assets = AssetManager.getInstance();
+        String swingKey = (swing.getSwingComboIndex() % 2 == 0) ? "sword_swing_1" : "sword_swing_2";
+        Animation<TextureRegion> swordAnim = assets.getPlayerAnimation(swingKey);
+        if (swordAnim == null) {
+            swordAnim = assets.getPlayerAnimation("sword_swing_1");
+        }
+
+        if (swordAnim != null) {
+            float progress = swing.getSwingProgress();
+            TextureRegion slashFrame = swordAnim.getKeyFrame(progress * swordAnim.getAnimationDuration(), false);
+            float aspect = slashFrame.getRegionWidth() / (float) Math.max(1, slashFrame.getRegionHeight());
+            float drawH = Math.max(swingBox.height * 1.18f, 2.55f);
+            float drawW = Math.max(swingBox.width * 1.08f, drawH * aspect);
+
+            float handX = bounds.x + bounds.width * 0.5f;
+            float handY = bounds.y + bounds.height * 0.52f;
+            float boxCx = swingBox.x + swingBox.width * 0.5f;
+            float boxCy = swingBox.y + swingBox.height * 0.5f;
+            float cx = MathUtils.lerp(handX, boxCx, 0.72f);
+            float cy = MathUtils.lerp(handY, boxCy, 0.72f);
+
+            int facing = player.getFacingDirection() < 0 ? -1 : 1;
+            float scaleX = facing;
+            float rotDeg = switch (swing.getCurrentDirection()) {
+                case UP -> facing < 0 ? -90f : 90f;
+                case DOWN -> facing < 0 ? 90f : -90f;
+                case DIAGONAL_UP -> facing < 0 ? -45f : 45f;
+                case DIAGONAL_DOWN -> facing < 0 ? 45f : -45f;
+                case FRONT -> 0f;
+            };
+
+            batch.setColor(1.0f, 1.0f, 1.0f, 0.96f);
+            batch.draw(
+                slashFrame,
+                cx - drawW * 0.5f,
+                cy - drawH * 0.5f,
+                drawW * 0.5f,
+                drawH * 0.5f,
+                drawW,
+                drawH,
+                scaleX,
+                1f,
+                rotDeg
+            );
+            return;
+        }
+
+        if (blockTexture == null) return;
+        Vector2 swingVec = swing.getSwingVector();
+        float slashAngle = MathUtils.atan2(swingVec.y, swingVec.x) * MathUtils.radiansToDegrees;
+        float arcLen = Math.max(swingBox.width, swingBox.height) * 0.82f;
+        float arcThick = 0.42f;
+        float cx = swingBox.x + swingBox.width * 0.5f;
+        float cy = swingBox.y + swingBox.height * 0.5f;
+
+        batch.setColor(1.0f, 0.92f, 0.36f, 0.85f);
+        batch.draw(
+            blockTexture,
+            cx - arcLen * 0.5f, cy - arcThick * 0.5f,
+            arcLen * 0.5f, arcThick * 0.5f,
+            arcLen, arcThick,
+            1f, 1f, slashAngle,
+            0, 0, blockTexture.getWidth(), blockTexture.getHeight(), false, false
+        );
+        batch.setColor(1.0f, 0.99f, 0.85f, 0.95f);
+        batch.draw(
+            blockTexture,
+            cx - arcLen * 0.36f, cy - 0.10f,
+            arcLen * 0.36f, 0.10f,
+            arcLen * 0.72f, 0.20f,
+            1f, 1f, slashAngle,
+            0, 0, blockTexture.getWidth(), blockTexture.getHeight(), false, false
+        );
     }
 
     private void renderShieldBubble(SpriteBatch batch, Texture tex, Rectangle bounds) {

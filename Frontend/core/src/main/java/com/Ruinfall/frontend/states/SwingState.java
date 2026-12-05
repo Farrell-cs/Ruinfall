@@ -1,5 +1,7 @@
 package com.Ruinfall.frontend.states;
 
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.commands.SwingCommand;
@@ -28,9 +30,11 @@ public class SwingState extends PlayerState {
     // Tune these values or pull them from PlayerMovementStats
     private float swingDuration = 0.22f;
     private float swingTimer = 0f;
-    private float reachDistance = 1.5f;
+    private float reachDistance = 1.65f;
     private float pogoBounceVelocity = 18.0f;
     private boolean hasHitThisSwing = false;
+    private int swingComboIndex = 0;
+    private boolean hasSwungOnce = false;
     private final Set<Enemy> hitEnemies = new HashSet<>();
 
     private SwingCommand lastCommand;
@@ -49,6 +53,11 @@ public class SwingState extends PlayerState {
         swingTimer = 0f;
         hasHitThisSwing = false;
         hitEnemies.clear();
+        if (hasSwungOnce) {
+            swingComboIndex++;
+        } else {
+            hasSwungOnce = true;
+        }
 
         determineSwingDirection();
         calculateHitboxOffset();
@@ -220,5 +229,71 @@ public class SwingState extends PlayerState {
 
     public void setPogoBounceVelocity(float pogoBounceVelocity) {
         this.pogoBounceVelocity = pogoBounceVelocity;
+    }
+
+    public float getSwingTimer() {
+        return swingTimer;
+    }
+
+    public float getSwingDuration() {
+        return swingDuration;
+    }
+
+    public float getSwingProgress() {
+        return MathUtils.clamp(swingTimer / Math.max(0.001f, swingDuration), 0f, 1f);
+    }
+
+    public int getSwingComboIndex() {
+        return swingComboIndex;
+    }
+
+    /**
+     * Populates {@code out} with the broadened directional melee hitbox anchored relative
+     * to the player's body and facing direction with zero heap allocations.
+     */
+    public Rectangle computeSwingHitbox(Rectangle out) {
+        Rectangle target = (out != null) ? out : new Rectangle();
+        Vector2 pos = player.getPosition();
+        Vector2 size = player.getMotor().getCurrentColliderSize();
+        float centerY = pos.y + size.y * 0.5f;
+        int facing = player.getFacingDirection();
+
+        float w;
+        float h;
+        float cx;
+        float cy;
+        switch (currentDirection) {
+            case UP -> {
+                w = 2.35f;
+                h = 2.20f;
+                cx = pos.x;
+                cy = centerY + 1.25f;
+            }
+            case DOWN -> {
+                w = 2.55f;
+                h = 2.15f;
+                cx = pos.x;
+                cy = pos.y + size.y * 0.25f - 0.85f;
+            }
+            case DIAGONAL_UP, DIAGONAL_DOWN -> {
+                w = 2.45f;
+                h = 2.25f;
+                cx = pos.x + swingVector.x * 1.30f;
+                cy = centerY + swingVector.y * 1.20f;
+            }
+            case FRONT -> {
+                w = 2.40f;
+                h = 2.15f;
+                cx = pos.x + facing * 1.35f;
+                cy = pos.y + size.y * 0.52f;
+            }
+            default -> {
+                w = 2.40f;
+                h = 2.15f;
+                cx = pos.x + facing * 1.35f;
+                cy = pos.y + size.y * 0.52f;
+            }
+        }
+        return target.set(cx - w * 0.5f, cy - h * 0.5f, w, h);
     }
 }
