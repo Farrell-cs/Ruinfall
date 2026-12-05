@@ -119,6 +119,9 @@ public class BubbleBullet implements IBulletBehavior {
                 float childSize = MathUtils.clamp(bullet.getWidth() * 0.75f, 0.28f, 0.65f);
                 child.setSize(childSize, childSize);
                 child.setScale(1.0f);
+                if (!isPlayer) {
+                    child.setVisualStyle(Bullet.VisualStyle.WATER_REFRACTED);
+                }
                 child.setBehavior(new LinearBullet(bounds, boundsMargin));
             }
         }

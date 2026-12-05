@@ -3,11 +3,13 @@ package com.Ruinfall.frontend.objects.hazards;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
 
 /**
@@ -17,7 +19,9 @@ import com.badlogic.gdx.math.Rectangle;
 public class SpikeHazard extends GameObject {
     public enum Orientation {
         UP,
-        DOWN
+        DOWN,
+        LEFT,
+        RIGHT
     }
 
     private final Orientation orientation;
@@ -25,6 +29,7 @@ public class SpikeHazard extends GameObject {
     private final float invulnerabilityDuration = 0.85f;
     private final float knockbackSpeedX = 9.0f;
     private final float knockbackSpeedY = 11.5f;
+    private final Color prevBatchColor = new Color();
 
     public SpikeHazard(float x, float y, float width, float height, Orientation orientation) {
         this(x, y, width, height, orientation, 1);
@@ -76,9 +81,13 @@ public class SpikeHazard extends GameObject {
 
         float spikeCenterX = x + width * 0.5f;
         float playerX = player.getPosition().x;
-        int pushDir = (playerX >= spikeCenterX) ? 1 : -1;
+        int pushDir = switch (orientation) {
+            case LEFT -> -1;
+            case RIGHT -> 1;
+            default -> (playerX >= spikeCenterX) ? 1 : -1;
+        };
 
-        float knockVy = (orientation == Orientation.UP) ? knockbackSpeedY : -4.5f;
+        float knockVy = (orientation == Orientation.DOWN) ? -4.5f : knockbackSpeedY;
         player.setVelocity(pushDir * knockbackSpeedX, knockVy);
         player.forceMoveX(pushDir, 0.14f);
         player.cancelVarJump();
@@ -93,9 +102,33 @@ public class SpikeHazard extends GameObject {
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
-        if (batch == null || blockTexture == null || !active) return;
+        if (batch == null || !active) return;
 
-        Color prev = batch.getColor();
+        prevBatchColor.set(batch.getColor());
+        TextureRegion[] variants = AssetManager.getInstance().getSpikeRegions(orientation);
+        if (variants != null && variants.length > 0) {
+            batch.setColor(Color.WHITE);
+            if (orientation == Orientation.LEFT || orientation == Orientation.RIGHT) {
+                int count = Math.max(1, Math.round(height / Math.max(0.35f, width * 0.9f)));
+                float cellH = height / count;
+                for (int i = 0; i < count; i++) {
+                    batch.draw(variants[i % variants.length], x, y + i * cellH, width, cellH);
+                }
+            } else {
+                int count = Math.max(1, Math.round(width / Math.max(0.35f, height * 0.9f)));
+                float cellW = width / count;
+                for (int i = 0; i < count; i++) {
+                    batch.draw(variants[i % variants.length], x + i * cellW, y, cellW, height);
+                }
+            }
+            batch.setColor(prevBatchColor);
+            return;
+        }
+
+        if (blockTexture == null) {
+            batch.setColor(prevBatchColor);
+            return;
+        }
         float baseH = height * 0.24f;
         float toothH = height - baseH;
         float baseY = (orientation == Orientation.UP) ? y : (y + height - baseH);
@@ -129,7 +162,7 @@ public class SpikeHazard extends GameObject {
             }
         }
 
-        batch.setColor(prev);
+        batch.setColor(prevBatchColor);
     }
 
     public Orientation getOrientation() {

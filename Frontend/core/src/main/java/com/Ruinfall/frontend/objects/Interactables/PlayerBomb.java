@@ -6,12 +6,14 @@ import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
 import com.Ruinfall.frontend.objects.enemies.DragonSegment;
 import com.Ruinfall.frontend.objects.enemies.FakeDragon;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.BulletManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 
@@ -26,6 +28,10 @@ public class PlayerBomb extends GameObject {
     public static final float DEFAULT_EXPLOSION_RADIUS = 4.2f;
     public static final int DEFAULT_EXPLOSION_DAMAGE = 45;
 
+    private static final Color FUSE_IDLE_COLOR = new Color(1.0f, 0.35f, 0.10f, 1.0f);
+    private static final Color FLASH_RED_COLOR = new Color(1.0f, 0.24f, 0.14f, 1.0f);
+
+    private final Color prevBatchColor = new Color();
     private float vx;
     private float vy;
     private final float gravity = 28.0f;
@@ -241,12 +247,45 @@ public class PlayerBomb extends GameObject {
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
-        if (batch == null || blockTexture == null || !active || detonated) return;
+        if (batch == null || !active || detonated) return;
 
-        Color prev = batch.getColor();
+        prevBatchColor.set(batch.getColor());
         float progress = getFuseProgress();
-        float blinkFreq = MathUtils.lerp(7.0f, 26.0f, progress);
+        float blinkFreq = MathUtils.lerp(7.0f, 30.0f, progress);
         boolean flashOn = MathUtils.sin(stateTime * blinkFreq) > 0f;
+
+        AssetManager assets = AssetManager.getInstance();
+        TextureRegion bombReg = assets.getItemRegion("item_bomb");
+        if (bombReg != null) {
+            float scale = 1.0f + (flashOn ? 0.12f * progress : 0f);
+            float drawW = width * 1.18f * scale;
+            float drawH = height * 1.18f * scale;
+            float drawX = x + (width - drawW) * 0.5f;
+            float drawY = y;
+
+            batch.setColor(Color.WHITE);
+            batch.draw(bombReg, drawX, drawY, drawW, drawH);
+
+            TextureRegion bombWhite = assets.getItemRegion("item_bomb_white");
+            if (flashOn && bombWhite != null) {
+                boolean redFlash = ((int) (stateTime * blinkFreq * 0.5f)) % 2 == 0;
+                float flashAlpha = 0.55f + 0.38f * progress;
+                if (redFlash) {
+                    batch.setColor(FLASH_RED_COLOR.r, FLASH_RED_COLOR.g, FLASH_RED_COLOR.b, flashAlpha);
+                } else {
+                    batch.setColor(1.0f, 1.0f, 1.0f, flashAlpha);
+                }
+                batch.draw(bombWhite, drawX, drawY, drawW, drawH);
+            }
+
+            batch.setColor(prevBatchColor);
+            return;
+        }
+
+        if (blockTexture == null) {
+            batch.setColor(prevBatchColor);
+            return;
+        }
 
         // Subtle pulse scale right before detonation
         float scale = 1.0f + (flashOn ? 0.08f * progress : 0f);
@@ -264,13 +303,13 @@ public class PlayerBomb extends GameObject {
         batch.draw(blockTexture, drawX, drawY, drawW, drawH);
 
         // Glowing fuse core & top wick
-        batch.setColor(flashOn ? Color.YELLOW : new Color(1.0f, 0.35f, 0.10f, 1.0f));
+        batch.setColor(flashOn ? Color.YELLOW : FUSE_IDLE_COLOR);
         float coreW = drawW * 0.44f;
         float coreH = drawH * 0.44f;
         batch.draw(blockTexture, drawX + (drawW - coreW) * 0.5f, drawY + (drawH - coreH) * 0.5f, coreW, coreH);
         batch.draw(blockTexture, drawX + drawW * 0.42f, drawY + drawH, drawW * 0.16f, 0.14f);
 
-        batch.setColor(prev);
+        batch.setColor(prevBatchColor);
     }
 
     public float getFuseProgress() {

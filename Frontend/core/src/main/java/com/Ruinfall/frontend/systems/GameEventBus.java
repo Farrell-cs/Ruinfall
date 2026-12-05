@@ -78,6 +78,7 @@ public class GameEventBus {
         BOSS_BLINK_TELEGRAPH,
         BOSS_BLINK,
         BULLET_HIT,
+        BULLET_SLICED,
         HUD_PLAYER_UPDATED,
         HUD_BOSS_UPDATED,
         HUD_TIMER_UPDATED

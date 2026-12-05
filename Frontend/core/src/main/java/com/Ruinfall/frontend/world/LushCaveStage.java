@@ -5,10 +5,12 @@ import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.items.ItemType;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.EntityFactory;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 
@@ -121,6 +123,8 @@ public class LushCaveStage {
     private final Color jadeMoss = new Color(0.22f, 0.66f, 0.42f, 1.0f);
     private final Color jadeMossBright = new Color(0.38f, 0.84f, 0.54f, 1.0f);
     private final Color gateColor = new Color(0.32f, 0.56f, 0.46f, 1.0f);
+    private final Color tiledStoneTint = new Color(0.80f, 0.96f, 0.90f, 1.0f);
+    private final Color tiledGateTint = new Color(0.65f, 1.0f, 0.84f, 1.0f);
     private final Color lavaGlowColor = new Color(0.95f, 0.36f, 0.12f, 0.88f);
     private final Color spikeColor = new Color(0.86f, 0.28f, 0.28f, 1.0f);
 
@@ -351,16 +355,25 @@ public class LushCaveStage {
         // Render shimmering reflective cave water pools (behind terrain edges)
         renderWaterPools(batch, blockTexture);
 
-        // Render solid geometry with procedural mossy cavern stone trim
+        AssetManager assets = AssetManager.getInstance();
+        AssetManager.TileSetSlice lushTiles = assets.getLushTileSet();
+
+        // Render solid geometry with foreground tileset (and procedural mossy cavern trim)
         for (SolidBlock block : blocks) {
             Rectangle b = block.getBounds();
-            block.render(batch, blockTexture);
+            if (lushTiles != null) {
+                Color tint = (block == arenaLeftGate || block == lavaShaftSeal) ? tiledGateTint : tiledStoneTint;
+                block.renderTiled(batch, blockTexture, lushTiles, tint, 0.8f);
+            } else {
+                block.render(batch, blockTexture);
+            }
 
             // Subtle carved stone bevel & bright jade moss cap on walkable tops (below ceiling)
             if (block != arenaLeftGate && block != lavaShaftSeal && b.y + b.height < 12.5f && b.width >= 2.0f) {
-                // Inner lighter stone rim
-                batch.setColor(stoneHighlight);
-                batch.draw(blockTexture, b.x + 0.08f, b.y + b.height - 0.45f, b.width - 0.16f, 0.22f);
+                if (lushTiles == null) {
+                    batch.setColor(stoneHighlight);
+                    batch.draw(blockTexture, b.x + 0.08f, b.y + b.height - 0.45f, b.width - 0.16f, 0.22f);
+                }
 
                 // Lush jade moss top layer
                 batch.setColor(jadeMoss);
@@ -381,16 +394,28 @@ public class LushCaveStage {
             }
         }
 
-        // Render spikes as procedural jagged crimson bars
-        batch.setColor(spikeColor);
+        // Render spikes cleanly tiled using hazards sprite sheet (fallback to procedural bars)
+        TextureRegion[] spikeRegions = assets.getLushSpikeRegions(
+            com.Ruinfall.frontend.objects.hazards.SpikeHazard.Orientation.UP
+        );
         for (SpikeHazard spike : spikes) {
             Rectangle r = spike.bounds;
-            int teeth = Math.max(2, (int) (r.width * 2.0f));
-            float toothW = r.width / teeth;
-            for (int i = 0; i < teeth; i++) {
-                float tx = r.x + i * toothW;
-                batch.draw(blockTexture, tx + toothW * 0.15f, r.y, toothW * 0.7f, r.height * 0.65f);
-                batch.draw(blockTexture, tx + toothW * 0.30f, r.y + r.height * 0.65f, toothW * 0.4f, r.height * 0.35f);
+            if (spikeRegions != null && spikeRegions.length > 0) {
+                batch.setColor(Color.WHITE);
+                int count = Math.max(1, Math.round(r.width / Math.max(0.35f, r.height * 0.9f)));
+                float cellW = r.width / count;
+                for (int i = 0; i < count; i++) {
+                    batch.draw(spikeRegions[i % spikeRegions.length], r.x + i * cellW, r.y, cellW, r.height);
+                }
+            } else {
+                batch.setColor(spikeColor);
+                int teeth = Math.max(2, (int) (r.width * 2.0f));
+                float toothW = r.width / teeth;
+                for (int i = 0; i < teeth; i++) {
+                    float tx = r.x + i * toothW;
+                    batch.draw(blockTexture, tx + toothW * 0.15f, r.y, toothW * 0.7f, r.height * 0.65f);
+                    batch.draw(blockTexture, tx + toothW * 0.30f, r.y + r.height * 0.65f, toothW * 0.4f, r.height * 0.35f);
+                }
             }
         }
         batch.setColor(Color.WHITE);

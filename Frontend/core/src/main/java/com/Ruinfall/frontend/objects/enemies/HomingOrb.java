@@ -4,12 +4,15 @@ import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.EntityShooter;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
 import com.Ruinfall.frontend.objects.patterns.bulletStrategy.TrackingBulletMovement;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.BulletManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 
@@ -20,9 +23,12 @@ import com.badlogic.gdx.math.Rectangle;
  */
 public class HomingOrb extends EntityShooter {
     public static final float DEFAULT_LIFESPAN = 6.0f;
+    private static final Color CORE_GLOW_COLOR = new Color(1.0f, 0.86f, 1.0f, 0.95f);
 
+    private final Color prevBatchColor = new Color();
     private final float anchorY;
     private final Rectangle arenaBounds;
+    private boolean volcanic = false;
     private int hp = 2;
     private final int maxHp = 2;
     private float lifeTimer = DEFAULT_LIFESPAN;
@@ -78,6 +84,7 @@ public class HomingOrb extends EntityShooter {
         );
         if (b != null) {
             b.setSize(0.50f, 0.50f);
+            b.setVisualStyle(volcanic ? Bullet.VisualStyle.FIRE_STAR : Bullet.VisualStyle.PURPLE_HOMING);
             b.setMovementPattern(new TrackingBulletMovement(player, speed, 2.6f, 4.2f, arenaBounds));
         }
     }
@@ -120,9 +127,17 @@ public class HomingOrb extends EntityShooter {
         return y + height * 0.5f;
     }
 
+    public boolean isVolcanic() {
+        return volcanic;
+    }
+
+    public void setVolcanic(boolean volcanic) {
+        this.volcanic = volcanic;
+    }
+
     public void render(SpriteBatch batch, Texture blockTexture) {
-        if (!active || batch == null || blockTexture == null) return;
-        Color prev = batch.getColor();
+        if (!active || batch == null) return;
+        prevBatchColor.set(batch.getColor());
         float pulseSpeed = lifeTimer < 1.2f ? 14.0f : 6.0f;
         float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * pulseSpeed);
         float fadeScale = lifeTimer < 0.35f ? MathUtils.clamp(lifeTimer / 0.35f, 0.25f, 1.0f) : 1.0f;
@@ -130,6 +145,51 @@ public class HomingOrb extends EntityShooter {
         float cy = y + height * 0.5f;
         float drawW = width * fadeScale;
         float drawH = height * fadeScale;
+
+        AssetManager assets = AssetManager.getInstance();
+        if (assets.hasBulletSprites()) {
+            Animation<TextureRegion> ringAnim = assets.getBulletAnimation(volcanic ? "bullet_fire_ring" : "bullet_purple_ring");
+            Animation<TextureRegion> vortexAnim = assets.getBulletAnimation(volcanic ? "bullet_fire_vortex" : "bullet_purple_vortex");
+            Animation<TextureRegion> orbAnim = assets.getBulletAnimation(volcanic ? "bullet_fire_orb" : "bullet_purple_orb");
+
+            if (ringAnim != null) {
+                TextureRegion ringFrame = ringAnim.getKeyFrame(stateTime, true);
+                float ringSize = drawW * (1.55f + 0.14f * pulse);
+                batch.setColor(1.0f, 1.0f, 1.0f, 0.72f * fadeScale);
+                batch.draw(
+                    ringFrame,
+                    cx - ringSize * 0.5f, cy - ringSize * 0.5f,
+                    ringSize * 0.5f, ringSize * 0.5f,
+                    ringSize, ringSize,
+                    1f, 1f, stateTime * 95f
+                );
+            }
+            if (vortexAnim != null) {
+                TextureRegion vortexFrame = vortexAnim.getKeyFrame(stateTime, true);
+                float vortexSize = drawW * 1.32f;
+                batch.setColor(hitFlashTimer > 0f ? Color.WHITE : Color.WHITE);
+                batch.draw(
+                    vortexFrame,
+                    cx - vortexSize * 0.5f, cy - vortexSize * 0.5f,
+                    vortexSize * 0.5f, vortexSize * 0.5f,
+                    vortexSize, vortexSize,
+                    1f, 1f, -stateTime * 140f
+                );
+            }
+            if (orbAnim != null) {
+                TextureRegion orbFrame = orbAnim.getKeyFrame(stateTime, true);
+                float coreSize = drawW * 0.92f;
+                batch.setColor(hitFlashTimer > 0f ? Color.WHITE : Color.WHITE);
+                batch.draw(orbFrame, cx - coreSize * 0.5f, cy - coreSize * 0.5f, coreSize, coreSize);
+            }
+            batch.setColor(prevBatchColor);
+            return;
+        }
+
+        if (blockTexture == null) {
+            batch.setColor(prevBatchColor);
+            return;
+        }
 
         // Outer aura
         float aura = drawW * (1.35f + 0.14f * pulse);
@@ -142,9 +202,9 @@ public class HomingOrb extends EntityShooter {
 
         // Glowing inner core
         float core = drawW * 0.45f;
-        batch.setColor(hitFlashTimer > 0f ? Color.WHITE : new Color(1.0f, 0.86f, 1.0f, 0.95f));
+        batch.setColor(hitFlashTimer > 0f ? Color.WHITE : CORE_GLOW_COLOR);
         batch.draw(blockTexture, cx - core * 0.5f, cy - core * 0.5f, core, core);
-        batch.setColor(prev);
+        batch.setColor(prevBatchColor);
     }
 
     public float getLifeTimer() {

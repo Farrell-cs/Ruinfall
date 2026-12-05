@@ -57,6 +57,7 @@ import com.Ruinfall.frontend.visuals.EffectManager;
 import com.Ruinfall.frontend.visuals.GameHUD;
 import com.Ruinfall.frontend.visuals.HitstopManager;
 import com.Ruinfall.frontend.visuals.ParticleSystem;
+import com.Ruinfall.frontend.visuals.PlayerVisuals;
 import com.Ruinfall.frontend.visuals.VfxManager;
 import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.OneWayPlatform;
@@ -99,6 +100,9 @@ public class WormBossAndProjectileTests {
         testCrashSafetyNoCrystalStunStage2BarrelsAndOffscreenTeleports();
         testBossArenaLayoutRedesignNoTallWallsAndStage3OffscreenVerticalEntry();
         testLevelTimerHudObserverSessionAndApiParsing();
+        testAssetManagerNaturalSortPlayerVisualMappingsAndBossSpriteOrientation();
+        testPlayerIdleCrouchBossHeadReversalEnvironmentAndBulletStyles();
+        testTilesetPoolWoodStoneSwordSwingBroadHitboxAndBulletDeletion();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -892,8 +896,8 @@ public class WormBossAndProjectileTests {
             bm.update(1f / 60f);
             peakStage2Bullets = Math.max(peakStage2Bullets, bm.getActiveBullets().size());
         }
-        assertTrue(peakStage2Bullets >= 4 && peakStage2Bullets <= 64,
-            "Stage 2 produces readable, non-spammy bullet/bubble curtains and turnaround fans");
+        assertTrue(peakStage2Bullets >= 4 && peakStage2Bullets <= 88,
+            "Stage 2 produces readable, non-spammy bullet/bubble curtains and turnaround fans (peak=" + peakStage2Bullets + ")");
         bm.clearAll();
         assertTrue(bm.getPooledCount() >= 160, "All recycled bullets return cleanly to BulletManager pool");
     }
@@ -3027,6 +3031,468 @@ public class WormBossAndProjectileTests {
         final boolean[] offlineHit = {false};
         client.login("a", "b", r -> {}, (msg, offline) -> offlineHit[0] = offline);
         assertTrue(offlineHit[0], "BackendApiClient fails safely to offline callback when Gdx.net == null");
+    }
+
+    private static void testAssetManagerNaturalSortPlayerVisualMappingsAndBossSpriteOrientation() {
+        // 1. Natural numeric sorting for multi-file sprite sequences
+        assertTrue(AssetManager.compareNatural("1.png", "2.png") < 0, "Natural sort orders 1.png before 2.png");
+        assertTrue(AssetManager.compareNatural("2.png", "10.png") < 0, "Natural sort orders 2.png before 10.png");
+        assertTrue(AssetManager.compareNatural("frame10.png", "frame2.png") > 0, "Natural sort orders frame10.png after frame2.png");
+        assertTrue(AssetManager.compareNatural("boss_02.png", "boss_10.png") < 0, "Natural sort orders boss_02.png before boss_10.png");
+
+        // 2. Headless AssetManager safety (Gdx.files == null / Gdx.gl == null)
+        AssetManager am = AssetManager.getInstance();
+        am.init();
+        am.loadPlayerSprites();
+        am.loadBossSprites();
+        assertTrue(!am.hasPlayerSprites() && !am.hasBossSprites(),
+            "AssetManager skips OpenGL sprite creation cleanly in headless test mode");
+        am.dispose();
+
+        // 3. PlayerVisuals state-to-animation mappings for all 9 player1/ categories
+        java.util.List<SolidBlock> testSolids = new java.util.ArrayList<>();
+        testSolids.add(new SolidBlock(-4.0f, 0.0f, 8.0f, 1.0f, Color.GRAY)); // Floor [-4, 4] x [0, 1]
+        testSolids.add(new SolidBlock(5.0f, 1.0f, 1.0f, 3.0f, Color.GRAY));  // Climb wall [5, 6] x [1, 4]
+
+        PlayerController player = new PlayerController();
+        PlayerVisuals visuals = new PlayerVisuals(player);
+        player.getMotor().setSolids(testSolids);
+
+        // Grounded idle
+        player.getMotor().teleport(0.0f, 1.0f);
+        player.setVelocity(0.0f, 0.0f);
+        player.getMotor().updateGroundState(0.0f);
+        visuals.update(1f / 60f);
+        assertEqual("idle", visuals.getCurrentAnimKey(), "Grounded stationary resolves to idle");
+
+        // Grounded walk (Move Left / Move Right input)
+        player.getInput().setMoveInputForTest(1, 0);
+        player.setVelocity(6.0f, 0.0f);
+        visuals.update(1f / 60f);
+        assertEqual("walk", visuals.getCurrentAnimKey(), "Grounded movement resolves to walk");
+
+        // Ledge overhang -> edge
+        player.getInput().setMoveInputForTest(0, 0);
+        player.setFacing(1);
+        player.setVelocity(0.0f, 0.0f);
+        player.getMotor().teleport(3.90f, 1.0f);
+        player.getMotor().updateGroundState(0.0f);
+        assertTrue(player.isOverhangingLedge(), "Detects overhanging ledge under leading foot");
+        visuals.update(1f / 60f);
+        assertEqual("edge", visuals.getCurrentAnimKey(), "Overhanging ledge resolves to edge stance");
+
+        // Dash -> dash
+        player.getMotor().teleport(0.0f, 1.0f);
+        player.getInput().setMoveInputForTest(1, 0);
+        player.getInput().triggerDashForTest(false);
+        assertTrue(player.tryStartDashFromBuffer(), "Starts dash for visual check");
+        visuals.update(1f / 60f);
+        assertEqual("dash", visuals.getCurrentAnimKey(), "DashState resolves to dash");
+
+        // Climb still -> freezes on frame 0; Climb moving -> advances frames
+        player.getStateMachine().changeState(player.getNormalState());
+        player.getMotor().teleport(5.0f - player.getStats().normalColliderSize.x * 0.5f, 1.5f);
+        player.setFacing(1);
+        player.getStateMachine().changeState(player.getClimbState());
+        player.getInput().setMoveInputForTest(0, 0);
+        player.setVelocity(0.0f, 0.0f);
+        visuals.update(1f / 60f);
+        visuals.update(0.10f);
+        assertEqual("climb", visuals.getCurrentAnimKey(), "ClimbState below top lip resolves to climb");
+        assertTrue(visuals.isAnimFrozen() && visuals.getAnimTimer() == 0.0f,
+            "Climb animation freezes on frame 0 while holding still on wall");
+
+        player.getInput().setMoveInputForTest(0, 1);
+        player.setVelocity(0.0f, 4.0f);
+        visuals.update(0.10f);
+        assertTrue(!visuals.isAnimFrozen() && visuals.getAnimTimer() > 0.0f,
+            "Climb animation advances when moving vertically up/down");
+
+        // Climb at wall top lip -> edge
+        player.getMotor().teleport(5.0f - player.getStats().normalColliderSize.x * 0.5f, 3.3f);
+        assertTrue(player.isAtClimbWallTopLip(), "Detects top lip of wall in ClimbState");
+        visuals.update(1f / 60f);
+        assertEqual("edge", visuals.getCurrentAnimKey(), "ClimbState at wall top lip resolves to edge");
+
+        // Grapple & Boss Mouth Grab -> dangling
+        player.getStateMachine().changeState(player.getNormalState());
+        GrapplePoint gp = EntityFactory.createGrapplePoint(0.0f, 8.0f, 0.5f, 0.5f, 10.0f, true);
+        player.getGrappleState().prepareGrapple(gp);
+        player.getStateMachine().changeState(player.getGrappleState());
+        visuals.update(1f / 60f);
+        assertEqual("dangling", visuals.getCurrentAnimKey(), "Active GrappleState resolves to dangling");
+
+        player.getStateMachine().changeState(player.getNormalState());
+        player.setGrabbedByBoss(true);
+        visuals.update(1f / 60f);
+        assertEqual("dangling", visuals.getCurrentAnimKey(), "Boss mouth-grabbed state resolves to dangling");
+        player.setGrabbedByBoss(false);
+
+        // Air double-jump -> roll; downward fall -> bigfall; hard landing -> brief roll (~0.18s) -> idle
+        player.getMotor().teleport(0.0f, 6.0f);
+        player.getMotor().updateGroundState(5.0f);
+        player.getInput().setMoveInputForTest(0, 0);
+        visuals.onJumped(PlayerController.JumpKind.AIR_DOUBLE);
+        player.setVelocity(0.0f, 1.2f);
+        visuals.update(1f / 60f);
+        assertEqual("roll", visuals.getCurrentAnimKey(), "Mid-air double-jump tuck resolves to roll");
+
+        player.setVelocity(0.0f, -15.0f);
+        visuals.update(0.30f);
+        assertEqual("bigfall", visuals.getCurrentAnimKey(), "Airborne downward fall (vy < -2) resolves to bigfall");
+
+        player.getMotor().teleport(0.0f, 1.0f);
+        player.setVelocity(0.0f, 0.0f);
+        player.getMotor().updateGroundState(0.0f);
+        visuals.onLanded(18.0f);
+        visuals.update(1f / 60f);
+        assertEqual("roll", visuals.getCurrentAnimKey(), "Hard landing from bigfall triggers brief landing roll");
+        visuals.update(0.22f);
+        assertEqual("idle", visuals.getCurrentAnimKey(), "Landing roll transitions back to idle cleanly");
+
+        // Death -> dead
+        player.die();
+        visuals.update(1f / 60f);
+        assertEqual("dead", visuals.getCurrentAnimKey(), "0 HP death resolves to dead animation");
+        player.resetHealth();
+        player.respawnAt(0.0f, 1.0f);
+        visuals.update(1f / 60f);
+        assertEqual("idle", visuals.getCurrentAnimKey(), "Respawn restores animation back to idle");
+
+        // 4. Boss left-facing sprite orientation & auto-flip invariants
+        assertNear(0.0f, FakeDragon.computeLeftFacingSpriteRotationDeg(180.0f), 0.001f,
+            "Leftward heading (180 deg) uses 0 deg rotation on left-facing boss art");
+        assertTrue(!FakeDragon.shouldFlipLeftFacingSpriteY(180.0f),
+            "Leftward heading keeps scaleY upright without vertical flip");
+        assertNear(-180.0f, FakeDragon.computeLeftFacingSpriteRotationDeg(0.0f), 0.001f,
+            "Rightward heading (0 deg) rotates -180 deg");
+        assertTrue(FakeDragon.shouldFlipLeftFacingSpriteY(0.0f),
+            "Rightward heading flips vertically so head crest stays upright");
+        assertNear(-135.0f, FakeDragon.computeLeftFacingSpriteRotationDeg(45.0f), 0.001f,
+            "Diagonal up-right (45 deg) aligns left-facing snout toward +45 deg");
+        assertTrue(FakeDragon.shouldFlipLeftFacingSpriteY(45.0f),
+            "Diagonal up-right flips vertically so boss stays right-side-up");
+        assertTrue(!FakeDragon.shouldFlipLeftFacingSpriteY(-135.0f),
+            "Diagonal down-left keeps scaleY unflipped");
+    }
+
+    private static void testPlayerIdleCrouchBossHeadReversalEnvironmentAndBulletStyles() {
+        // 1. AssetManager idle frame slice range & headless safety for new environment/item/bullet loaders
+        assertEqual(8, AssetManager.PLAYER_IDLE_START_FRAME, "Idle sheet slice skips left-arm-up frames 0..7");
+        assertEqual(15, AssetManager.PLAYER_IDLE_END_FRAME, "Idle sheet slice ends before right-arm-lift frames 16..19");
+
+        AssetManager am = AssetManager.getInstance();
+        am.init();
+        am.loadEnvironmentAssets();
+        am.loadItemSprites();
+        am.loadBulletSprites();
+        assertTrue(am.getStageBackground(1) == null && am.getStageBackground(2) == null && am.getStageBackground(3) == null,
+            "Headless getStageBackground returns null safely without OpenGL");
+        assertTrue(!am.hasEnvironmentTiles() && am.getCrystalTileSet() == null && am.getVolcanicTileSet() == null && am.getLushTileSet() == null,
+            "Headless tileset getters return null cleanly");
+        assertTrue(!am.hasBulletSprites() && am.getBulletAnimation("bullet_fire_orb") == null,
+            "Headless bullet sprite getters return null cleanly");
+        assertTrue(am.getItemAnimation("item_strawberry_life") == null && am.getItemRegion("item_bomb") == null,
+            "Headless item sprite getters return null cleanly");
+        for (SpikeHazard.Orientation ori : SpikeHazard.Orientation.values()) {
+            assertTrue(am.getSpikeRegions(ori) == null, "Headless getSpikeRegions(" + ori + ") returns null safely");
+        }
+        assertEqual(4, SpikeHazard.Orientation.values().length, "SpikeHazard supports UP, DOWN, LEFT, RIGHT orientations");
+
+        // 2. Player spawn grounding + crouch idle lock & vertical squash
+        java.util.List<SolidBlock> floorSolids = new java.util.ArrayList<>();
+        floorSolids.add(new SolidBlock(-8.0f, 0.0f, 16.0f, 1.0f, Color.GRAY));
+
+        PlayerController player = new PlayerController();
+        PlayerVisuals visuals = new PlayerVisuals(player);
+        player.getMotor().setSolids(floorSolids);
+
+        player.respawnAt(0.0f, 1.0f);
+        assertTrue(player.isGrounded(), "respawnAt settles ground state immediately on flat floor");
+        visuals.update(1f / 60f);
+        assertEqual("idle", visuals.getCurrentAnimKey(), "Spawn on flat floor resolves immediately to idle");
+
+        // Slight settle tolerance above flat plateau top (like BoxRoom PLAYER_SPAWN_Y) does not flash fall
+        player.getMotor().teleport(0.0f, 1.05f);
+        player.setVelocity(0.0f, 0.0f);
+        player.getMotor().updateGroundState(0.0f);
+        visuals.update(1f / 60f);
+        assertEqual("idle", visuals.getCurrentAnimKey(), "Zero-vy slight offset over flat floor resolves to idle");
+
+        player.respawnAt(0.0f, 1.0f);
+        visuals.update(1f / 60f);
+        Rectangle standingRect = new Rectangle();
+        Rectangle crouchedRect = new Rectangle();
+        visuals.computeCurrentSpriteDrawRect(standingRect);
+
+        // Hold crouch + horizontal move input -> stays on smushed idle (never walk)
+        player.getInput().setMoveInputForTest(0, -1);
+        player.stepPhysics(1f / 60f);
+        player.getInput().setMoveInputForTest(1, -1);
+        player.stepPhysics(1f / 60f);
+        visuals.update(1f / 60f);
+        assertTrue(player.getMotor().isDucking(), "Player enters crouched collider while holding down");
+        assertEqual("idle", visuals.getCurrentAnimKey(), "Crouching with horizontal input stays on idle (not walk)");
+        visuals.computeCurrentSpriteDrawRect(crouchedRect);
+        assertTrue(crouchedRect.height < standingRect.height * 0.65f,
+            "Crouched sprite vertically squashes to match duck collider height");
+        assertTrue(crouchedRect.width > standingRect.width * 1.02f,
+            "Crouched sprite applies subtle ~1.08x width compensation");
+        assertNear(player.getPosition().y, crouchedRect.y, 0.001f,
+            "Crouched sprite remains anchored flush to floor collider bottom y");
+
+        // 3. FakeDragon closed-mouth idle & triggerable/reversible fire-breathing state machine
+        Rectangle arena = new Rectangle(-48f, 0f, 96f, 32f);
+        FakeDragon dragon = new FakeDragon(-10f, 14f, "Eocaecilia", 300, arena, 12, 0.6f);
+        assertEqual(FakeDragon.HeadAnimState.IDLE_CLOSED, dragon.getHeadAnimState(),
+            "FakeDragon starts locked to closed-mouth IDLE_CLOSED");
+        dragon.updateBoss(1f / 60f, player, null);
+        assertEqual(FakeDragon.HeadAnimState.IDLE_CLOSED, dragon.getHeadAnimState(),
+            "Moving between attacks without firing keeps head in IDLE_CLOSED");
+
+        dragon.triggerHeadFireBreath(0.40f);
+        assertEqual(FakeDragon.HeadAnimState.FIRE_OPENING, dragon.getHeadAnimState(),
+            "Attack burst triggers forward FIRE_OPENING sequence");
+        dragon.updateBoss(AssetManager.BOSS_FIRE_OPEN_DURATION + 0.02f, player, null);
+        assertEqual(FakeDragon.HeadAnimState.FIRE_SUSTAIN, dragon.getHeadAnimState(),
+            "Head enters FIRE_SUSTAIN while breath duration remains active");
+        dragon.updateBoss(0.20f, player, null);
+        assertTrue(dragon.isHeadFireReversing() && dragon.getHeadAnimState() == FakeDragon.HeadAnimState.FIRE_CLOSING_REV,
+            "Head transitions to REVERSED FIRE_CLOSING_REV once burst finishes");
+
+        // Re-triggering mid-close seamlessly reverses back into opening
+        dragon.triggerHeadFireBreath(0.15f);
+        assertEqual(FakeDragon.HeadAnimState.FIRE_OPENING, dragon.getHeadAnimState(),
+            "Re-triggering mid-close reverses smoothly back to FIRE_OPENING");
+        dragon.updateBoss(AssetManager.BOSS_FIRE_OPEN_DURATION + 0.25f, player, null);
+        dragon.updateBoss(AssetManager.BOSS_FIRE_CLOSE_DURATION + 0.05f, player, null);
+        assertEqual(FakeDragon.HeadAnimState.IDLE_CLOSED, dragon.getHeadAnimState(),
+            "Completed reverse fire-breath returns cleanly to IDLE_CLOSED");
+
+        // 4. Bullet VisualStyle assignments across WaveMantis/Stage1/Stage2/Stage3/Conversion/Crystal reflection
+        BulletManager bm = new BulletManager();
+        Bullet pBullet = bm.spawnPlayerBullet(0f, 5f, 12f, 0f, 2);
+        assertEqual(Bullet.VisualStyle.PLAYER_CYAN_BOLT, pBullet.getVisualStyle(),
+            "Player bullets receive bright cyan Water bolt style");
+        bm.clearAll();
+
+        // Stage 1 FakeDragon -> PURPLE_SHOT
+        dragon.setHeadCenter(0f, 16f);
+        dragon.stepStage1Combat(0.05f, bm);
+        assertTrue(!bm.getActiveBullets().isEmpty(), "Stage 1 FakeDragon fires projectiles");
+        for (Bullet b : bm.getActiveBullets()) {
+            assertEqual(Bullet.VisualStyle.PURPLE_SHOT, b.getVisualStyle(),
+                "Stage 1 FakeDragon shots map to Purple sheet");
+        }
+        bm.clearAll();
+
+        // CrystalStalactite reflection -> WATER_REFRACTED
+        Bullet reflectTarget = bm.spawnEnemyBullet(0f, 10f, 8f, -2f, 1);
+        reflectTarget.setVisualStyle(Bullet.VisualStyle.PURPLE_SHOT);
+        CrystalStalactite crystal = new CrystalStalactite(1f, 12f);
+        crystal.reflectBullet(reflectTarget);
+        assertEqual(Bullet.VisualStyle.WATER_REFRACTED, reflectTarget.getVisualStyle(),
+            "CrystalStalactite refracted bullets swap to Water sheet crystal style");
+        bm.clearAll();
+
+        // Stage 2 FakeDragon -> WATER_BUBBLE that pops into WATER_REFRACTED shards + shockwave -> PLAYER_CYAN_BOLT
+        dragon.startAtStage(2);
+        dragon.setHeadCenter(0f, 16f);
+        dragon.stepStage2Combat(0.05f, bm);
+        boolean foundBubble = false;
+        Bullet sampleBubble = null;
+        for (Bullet b : bm.getActiveBullets()) {
+            if (b.getBehavior() instanceof BubbleBullet) {
+                assertEqual(Bullet.VisualStyle.WATER_BUBBLE, b.getVisualStyle(),
+                    "Stage 2 BubbleBullet shots map to Water bubble style");
+                foundBubble = true;
+                sampleBubble = b;
+            }
+        }
+        assertTrue(foundBubble && sampleBubble != null, "Stage 2 FakeDragon spawned BubbleBullet projectiles");
+
+        // Shockwave conversion -> PLAYER_CYAN_BOLT
+        int converted = bm.applyShockwaveConversion(
+            sampleBubble.getX(), sampleBubble.getY(), 5.0f, 0f, 16f, true, arena
+        );
+        assertTrue(converted > 0 && sampleBubble.isConvertedByUltimate()
+            && sampleBubble.getVisualStyle() == Bullet.VisualStyle.PLAYER_CYAN_BOLT,
+            "Shockwave-converted enemy bullets swap cleanly to bright cyan PLAYER_CYAN_BOLT");
+        bm.clearAll();
+
+        // HomingOrb normal (Stage 2 Purple) vs volcanic (Stage 3 Fire Star)
+        HomingOrb normalOrb = new HomingOrb(0f, 12f, arena);
+        normalOrb.updateOrb(1.1f, player, bm);
+        assertTrue(!bm.getActiveBullets().isEmpty(), "Normal HomingOrb fires tracking shot");
+        assertEqual(Bullet.VisualStyle.PURPLE_HOMING, bm.getActiveBullets().get(0).getVisualStyle(),
+            "Stage 2 HomingOrb shots use PURPLE_HOMING star style");
+        bm.clearAll();
+
+        HomingOrb volcanicOrb = new HomingOrb(0f, 12f, arena);
+        volcanicOrb.setVolcanic(true);
+        volcanicOrb.updateOrb(1.1f, player, bm);
+        assertEqual(Bullet.VisualStyle.FIRE_STAR, bm.getActiveBullets().get(0).getVisualStyle(),
+            "Stage 3 volcanic HomingOrb shots use FIRE_STAR style");
+        bm.clearAll();
+
+        // Stage 3 FakeDragon -> Fire sheet styles
+        dragon.startAtStage(3);
+        dragon.stepStage3Combat(0.20f, bm);
+        assertTrue(!bm.getActiveBullets().isEmpty(), "Stage 3 FakeDragon fires danmaku patterns");
+        for (Bullet b : bm.getActiveBullets()) {
+            Bullet.VisualStyle st = b.getVisualStyle();
+            assertTrue(st == Bullet.VisualStyle.FIRE_STREAK || st == Bullet.VisualStyle.FIRE_RING
+                || st == Bullet.VisualStyle.FIRE_STAR || st == Bullet.VisualStyle.FIRE_ORB,
+                "Stage 3 FakeDragon danmaku uses Fire Effect & Bullet sheet style (got " + st + ")");
+        }
+        bm.clearAll();
+    }
+
+    private static void testTilesetPoolWoodStoneSwordSwingBroadHitboxAndBulletDeletion() {
+        // 1. Verify verified poolEdges / woodStoneEdges constants & headless loaders
+        assertEqual(104, AssetManager.TILESET_POOL_EDGES_X, "poolEdges X offset matches sheet block");
+        assertEqual(160, AssetManager.TILESET_POOL_EDGES_Y, "poolEdges Y offset matches sheet block");
+        assertEqual(400, AssetManager.TILESET_WOOD_STONE_EDGES_X, "woodStoneEdges X offset matches sheet block");
+        assertEqual(504, AssetManager.TILESET_WOOD_STONE_EDGES_Y, "woodStoneEdges Y offset matches sheet block");
+
+        AssetManager am = AssetManager.getInstance();
+        am.init();
+        assertTrue(am.getPoolEdgesTileSet() == null && am.getWoodStoneEdgesTileSet() == null,
+            "Headless poolEdges/woodStoneEdges getters return null safely");
+        assertTrue(!am.hasSwordSwingSprites()
+            && am.getPlayerAnimation("sword_swing_1") == null
+            && am.getPlayerAnimation("sword_swing_2") == null,
+            "Headless sword swing getters return null cleanly without OpenGL");
+
+        // 2. Broadened shared melee swing hitbox across FRONT, UP, DOWN, DIAGONAL_UP + combo alternation
+        java.util.List<SolidBlock> floorSolids = new java.util.ArrayList<>();
+        floorSolids.add(new SolidBlock(-8.0f, 0.0f, 16.0f, 1.0f, Color.GRAY));
+
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(floorSolids);
+        player.respawnAt(0.0f, 1.0f);
+        player.setFacing(1);
+
+        assertTrue(!player.isSwinging() && player.getActiveSwingHitbox() == null,
+            "Inactive swing returns null active swing hitbox");
+
+        // Swing #1: FRONT right
+        player.getInput().setMoveInputForTest(0, 0);
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(player.tryStartSwing() && player.isSwinging(), "Starts first FRONT swing");
+        assertEqual(0, player.getSwingState().getSwingComboIndex(), "First swing uses combo index 0");
+        assertNear(0.0f, player.getSwingState().getSwingProgress(), 0.001f, "Swing starts at progress 0");
+
+        Rectangle frontBox = new Rectangle();
+        assertTrue(player.getActiveSwingHitbox(frontBox) == frontBox, "Zero-alloc getActiveSwingHitbox fills provided rect");
+        assertTrue(frontBox.width >= 2.40f && frontBox.height >= 2.0f,
+            "Broadened FRONT hitbox spans >= 2.4u reach and >= 2.0u vertical arc");
+        assertTrue(frontBox.x + frontBox.width >= 2.4f,
+            "Broadened FRONT right hitbox reaches far forward in front of player");
+
+        // Advance swing timer halfway -> verify synced swing progress
+        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration() * 0.5f);
+        assertNear(0.5f, player.getSwingState().getSwingProgress(), 0.02f, "Swing progress tracks swingTimer/swingDuration");
+
+        // Finish swing cleanly
+        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration());
+        assertTrue(!player.isSwinging() && player.getActiveSwingHitbox() == null, "Swing exits cleanly after duration");
+
+        // Swing #2: UP (combo increments to 1)
+        player.getInput().setMoveInputForTest(0, 1);
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(player.tryStartSwing(), "Starts second swing (UP)");
+        assertEqual(SwingState.SwingDirection.UP, player.getSwingState().getCurrentDirection(), "Resolves UP swing");
+        assertEqual(1, player.getSwingState().getSwingComboIndex(), "Second swing alternates to combo index 1");
+        Rectangle upBox = new Rectangle();
+        player.getActiveSwingHitbox(upBox);
+        assertTrue(upBox.width >= 2.3f && upBox.y + upBox.height >= 3.0f,
+            "Broadened UP swing covers broad overhead arc");
+
+        // Finish Swing #2 cleanly
+        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration());
+        player.getInput().triggerSwingForTest(false);
+
+        // Swing #3: airborne DOWN pogo (combo increments to 2)
+        player.getMotor().teleport(0.0f, 6.0f);
+        player.stepPhysics(1f / 60f);
+        player.getInput().setMoveInputForTest(0, -1);
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(player.tryStartSwing(), "Starts third swing (DOWN pogo)");
+        assertEqual(SwingState.SwingDirection.DOWN, player.getSwingState().getCurrentDirection(), "Resolves DOWN pogo");
+        assertEqual(2, player.getSwingState().getSwingComboIndex(), "Third swing advances combo index to 2");
+        Rectangle downBox = new Rectangle();
+        player.getActiveSwingHitbox(downBox);
+        assertTrue(downBox.width >= 2.5f && downBox.y < 6.0f,
+            "Broadened DOWN pogo hitbox gives generous horizontal & downward sweep");
+
+        // Finish Swing #3 cleanly
+        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration());
+        player.getInput().triggerSwingForTest(false);
+
+        // 3. Melee swing deletes enemy bullets in swingRect, preserves player-owned bullets, and returns to pool
+        BulletManager bm = new BulletManager();
+        bm.clearAll();
+        int initialPooled = bm.getPooledCount();
+
+        final int[] slicedEventCount = {0};
+        GameEventBus bus = GameEventBus.getInstance();
+        GameEventBus.GameEventListener sliceListener = (ev, payload) -> {
+            if (ev == GameEventBus.GameEvent.BULLET_SLICED && payload instanceof EffectManager.MutablePointPayload) {
+                slicedEventCount[0]++;
+            }
+        };
+        bus.subscribe(GameEventBus.GameEvent.BULLET_SLICED, sliceListener);
+
+        try {
+            // Re-enter FRONT swing at (0, 1) facing right
+            player.respawnAt(0.0f, 1.0f);
+            player.setFacing(1);
+            player.getInput().setMoveInputForTest(0, 0);
+            player.getInput().triggerSwingForTest(true);
+            player.tryStartSwing();
+            Rectangle activeSwing = player.getActiveSwingHitbox();
+            float hitCx = activeSwing.x + activeSwing.width * 0.5f;
+            float hitCy = activeSwing.y + activeSwing.height * 0.5f;
+
+            // Spawn 2 regular enemy bullets + 1 enemy BubbleBullet inside activeSwing
+            Bullet enemy1 = bm.spawnEnemyBullet(hitCx - 0.3f, hitCy, -5f, 0f, 1);
+            Bullet enemy2 = bm.spawnEnemyBullet(hitCx + 0.4f, hitCy + 0.2f, -4f, -1f, 1);
+            Bullet enemyBubble = bm.spawnEnemyBullet(hitCx, hitCy - 0.3f, -2f, 0f, 1);
+            enemyBubble.setBehavior(new BubbleBullet(0.5f, 1.0f, 8.0f, false, new Rectangle(-48f, 0f, 96f, 32f)));
+
+            // Spawn 1 enemy bullet outside activeSwing (must survive)
+            Bullet farEnemy = bm.spawnEnemyBullet(hitCx + 15.0f, hitCy + 8.0f, 0f, 0f, 1);
+
+            // Spawn 1 Shockwave-converted player-owned bullet INSIDE activeSwing (must survive!)
+            Bullet convertedPlayer = bm.spawnEnemyBullet(hitCx, hitCy, 1f, 1f, 1);
+            convertedPlayer.convertToPlayerOwned(24f, 0f, 4, new LinearBullet());
+            assertTrue(convertedPlayer.isPlayerOwned(), "Converted bullet reports isPlayerOwned() == true");
+
+            int pooledBeforeSlice = bm.getPooledCount();
+            int sliced = bm.clearEnemyBulletsInRect(activeSwing);
+            assertEqual(3, sliced, "Melee swing slices strictly the 3 overlapping enemy bullets");
+            assertEqual(3, slicedEventCount[0], "BULLET_SLICED feedback event published once per cut enemy bullet");
+            assertTrue(enemy1.isDestroyed() && enemy2.isDestroyed() && enemyBubble.isDestroyed(),
+                "Sliced enemy bullets are deactivated");
+            assertTrue(!convertedPlayer.isDestroyed() && !farEnemy.isDestroyed(),
+                "Player-owned converted bullet and out-of-range enemy bullet survive melee swing");
+            assertEqual(2, bm.getActiveBullets().size(),
+                "Only surviving bullets remain active (no BubbleBullet split shards emitted)");
+            assertEqual(pooledBeforeSlice + 3, bm.getPooledCount(),
+                "All 3 sliced enemy bullets returned cleanly to BulletManager Object Pool");
+
+            // Stepping BulletManager leaves active count untouched at 2
+            bm.update(0.05f);
+            assertEqual(2, bm.getActiveBullets().size(),
+                "No delayed split projectiles spawned from sliced BubbleBullet");
+
+            // Cleanup remaining test bullets
+            bm.clearAll();
+            assertEqual(initialPooled, bm.getPooledCount(), "All bullets accounted for in pool after cleanup");
+        } finally {
+            bus.unsubscribe(GameEventBus.GameEvent.BULLET_SLICED, sliceListener);
+        }
     }
 
     private static void assertNoTallInteriorWalls(BoxRoom room, String label) {

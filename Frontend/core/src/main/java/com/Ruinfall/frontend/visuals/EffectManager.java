@@ -100,6 +100,10 @@ public class EffectManager {
         }
     }
 
+    public static final class MutablePointPayload {
+        public float x, y;
+    }
+
     public static final class ShockwaveUltimatePayload {
         public final float x, y, radius;
         public final int convertedCount;
@@ -222,10 +226,14 @@ public class EffectManager {
     private static final Color COL_MOUTH_GRAB = new Color(1.0f, 0.42f, 0.24f, 0.95f);
     private static final Color COL_CARRY_CRYSTAL = new Color(0.55f, 0.88f, 1.0f, 0.92f);
     private static final Color COL_FLOOR_RING = new Color(1.0f, 0.48f, 0.16f, 0.96f);
+    private static final Color COL_SLASH_CUT_CORE = new Color(1.0f, 0.98f, 0.86f, 0.96f);
+    private static final Color COL_SLASH_CUT_SPARK = new Color(0.55f, 0.96f, 1.0f, 0.92f);
+    private static final Color COL_SLASH_CUT_END = new Color(0.45f, 0.92f, 1.0f, 0.0f);
 
     private ParticleSystem particles = new ParticleSystem();
     private final CameraShake cameraShake = new CameraShake();
     private final HitstopManager hitstop = new HitstopManager();
+    private final MutablePointPayload slashCutPayload = new MutablePointPayload();
     private VfxManager runtimeVfx;
     private CameraFollow runtimeCamera;
 
@@ -748,6 +756,30 @@ public class EffectManager {
             3.0f, 4.0f, 0.20f, 0.22f, 0.38f, COL_BREACH_IN
         );
         addTrauma(0.08f);
+    }
+
+    /**
+     * Emits a crisp zero-allocation slash-cut spark burst when a melee swing slices an enemy bullet.
+     */
+    public void onBulletSliced(float x, float y) {
+        for (int i = 0; i < 6; i++) {
+            float angle = i * (MathUtils.PI2 / 6.0f) + MathUtils.random(-0.35f, 0.35f);
+            float speed = MathUtils.random(3.8f, 9.2f);
+            Color start = (i % 2 == 0) ? COL_SLASH_CUT_CORE : COL_SLASH_CUT_SPARK;
+            particles.emitSpark(
+                x, y,
+                MathUtils.cos(angle) * speed,
+                MathUtils.sin(angle) * speed,
+                MathUtils.random(0.10f, 0.16f),
+                MathUtils.random(0.14f, 0.24f),
+                start,
+                COL_SLASH_CUT_END,
+                true
+            );
+        }
+        slashCutPayload.x = x;
+        slashCutPayload.y = y;
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.BULLET_SLICED, slashCutPayload);
     }
 
     public void triggerFlash(Color color, float duration) {

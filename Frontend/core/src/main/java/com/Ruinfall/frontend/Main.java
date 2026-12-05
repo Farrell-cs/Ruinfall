@@ -48,7 +48,9 @@ import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -187,6 +189,7 @@ public class Main extends ApplicationAdapter {
     @Override
     public void create() {
         batch = new SpriteBatch();
+        AssetManager.getInstance().init();
         blockTexture = AssetManager.getInstance().getBlockTexture();
 
         camera = new OrthographicCamera();
@@ -931,6 +934,7 @@ public class Main extends ApplicationAdapter {
             particles.update(dt);
             hintRenderer.update(dt);
             gameHud.update(dt);
+            visuals.setDyingOverride(vfx.isDeathActive());
             visuals.update(dt);
             if (inStage2) {
                 if (fakeDragon != null && fakeDragon.isDying()) {
@@ -966,9 +970,7 @@ public class Main extends ApplicationAdapter {
             renderStage1World(px, py);
         }
 
-        if (!vfx.isDeathActive()) {
-            visuals.render(batch, blockTexture);
-        }
+        visuals.render(batch, blockTexture);
 
         particles.render(batch, camera);
         batch.end();
@@ -1217,11 +1219,7 @@ public class Main extends ApplicationAdapter {
 
         for (Item item : activeItems) {
             if (item.isActive()) {
-                Color itemColor = (item.getItemTypeEnum() == ItemType.MANTIS_CLAW)
-                        ? COLOR_CLAW_GREEN
-                        : (item.getColor() != null ? item.getColor() : Color.YELLOW);
-                batch.setColor(itemColor);
-                batch.draw(blockTexture, item.getX(), item.getY(), item.getWidth(), item.getHeight());
+                item.render(batch, blockTexture);
             }
         }
         batch.setColor(Color.WHITE);
@@ -1230,16 +1228,13 @@ public class Main extends ApplicationAdapter {
     }
 
     private void renderStage2World(float playerCenterX, float playerCenterY) {
-        // Stage 1 environmental cavern backdrop & background particle layer (behind terrain & entities)
+        // Stage background artwork + cavern atmosphere behind terrain, particles & entities
         if (boxRoom.isTransitionOpen()) {
-            boolean savedVolc = atmosphere.isVolcanicTheme();
-            atmosphere.setVolcanicTheme(false);
-            atmosphere.renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getTransitionSourceArenaBounds());
-            atmosphere.setVolcanicTheme(boxRoom.getTransitionToLayout() == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
-            atmosphere.renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getTransitionDestArenaBounds());
-            atmosphere.setVolcanicTheme(savedVolc);
+            atmosphere.renderBossTransitionBackdrop(batch, blockTexture, camera, boxRoom);
         } else {
-            atmosphere.renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getArenaBounds());
+            atmosphere.renderBossCavernBackdrop(
+                batch, blockTexture, camera, boxRoom.getArenaBounds(), boxRoom.getCurrentLayout()
+            );
         }
         stage2BgParticles.render(batch, camera);
         batch.setColor(Color.WHITE);
@@ -1311,19 +1306,7 @@ public class Main extends ApplicationAdapter {
 
         for (Item item : activeItems) {
             if (item.isActive()) {
-                Color col = item.getColor() != null ? item.getColor() : Color.YELLOW;
-                float pulse = 0.5f + 0.5f * MathUtils.sin(item.getStateTime() * 6.0f);
-                float haloPad = 0.14f + 0.06f * pulse;
-                batch.setColor(col.r, col.g, col.b, 0.28f + 0.14f * pulse);
-                batch.draw(
-                    blockTexture,
-                    item.getX() - haloPad,
-                    item.getY() - haloPad,
-                    item.getWidth() + haloPad * 2f,
-                    item.getHeight() + haloPad * 2f
-                );
-                batch.setColor(col);
-                batch.draw(blockTexture, item.getX(), item.getY(), item.getWidth(), item.getHeight());
+                item.render(batch, blockTexture);
             }
         }
 
@@ -1490,11 +1473,10 @@ public class Main extends ApplicationAdapter {
 
     private void checkStage1Collisions() {
         Rectangle playerCore = player.getCoreHitbox();
-        boolean isSwinging = player.getStateMachine().getCurrentState() == player.getSwingState();
-        Vector2 swingHitboxPos = isSwinging ? player.getSwingState().getHitboxOffset() : null;
-        Rectangle swingRect = isSwinging
-                ? scratchSwingRect.set(swingHitboxPos.x - 0.7f, swingHitboxPos.y - 0.7f, 1.4f, 1.4f)
-                : null;
+        Rectangle swingRect = player.getActiveSwingHitbox(scratchSwingRect);
+        if (swingRect != null && bulletManager != null) {
+            bulletManager.clearEnemyBulletsInRect(swingRect);
+        }
 
         for (LushCaveStage.SpikeHazard spike : stage.getSpikes()) {
             if (playerCore.overlaps(spike.bounds)) {
@@ -1820,12 +1802,10 @@ public class Main extends ApplicationAdapter {
         Rectangle playerCore = player.getCoreHitbox();
         boolean transitionProtected = player.isGrabbedByBoss()
                 || (fakeDragon != null && fakeDragon.isTransitionInvulnerable());
-        boolean isSwinging = !player.isGrabbedByBoss()
-                && player.getStateMachine().getCurrentState() == player.getSwingState();
-        Vector2 swingHitboxPos = isSwinging ? player.getSwingState().getHitboxOffset() : null;
-        Rectangle swingRect = isSwinging
-                ? scratchSwingRect.set(swingHitboxPos.x - 0.5f, swingHitboxPos.y - 0.5f, 1.0f, 1.0f)
-                : null;
+        Rectangle swingRect = player.getActiveSwingHitbox(scratchSwingRect);
+        if (swingRect != null && bulletManager != null) {
+            bulletManager.clearEnemyBulletsInRect(swingRect);
+        }
 
         for (int i = 0; i < stage2Stalactites.size(); i++) {
             Stalactite s = stage2Stalactites.get(i);
@@ -2170,12 +2150,23 @@ public class Main extends ApplicationAdapter {
             fakeDragon.render(batch, blockTexture);
         }
 
+        AssetManager assets = AssetManager.getInstance();
+        boolean useBulletSprites = assets.hasBulletSprites();
+        boolean bossVolcanic = fakeDragon != null && fakeDragon.isVolcanicForm();
+
         for (Bullet b : bulletManager.getActiveBullets()) {
             if (b.isDestroyed()) continue;
             float bw = b.getWidth() * b.getScale();
             float bh = b.getHeight() * b.getScale();
             float bx = b.getX() + (b.getWidth() - bw) * 0.5f;
             float by = b.getY() + (b.getHeight() - bh) * 0.5f;
+            float cx = bx + bw * 0.5f;
+            float cy = by + bh * 0.5f;
+
+            if (useBulletSprites && renderSpriteBullet(assets, b, bw, bh, cx, cy, bossVolcanic)) {
+                continue;
+            }
+
             if (b.getBehavior() instanceof BubbleBullet) {
                 float wobble = 1.0f + 0.14f * MathUtils.sin(b.getStateTime() * 10.0f);
                 float w = bw * wobble;
@@ -2218,6 +2209,121 @@ public class Main extends ApplicationAdapter {
                 batch.draw(blockTexture, bx, by, bw, bh);
             }
         }
+    }
+
+    private boolean renderSpriteBullet(
+        AssetManager assets,
+        Bullet b,
+        float bw,
+        float bh,
+        float cx,
+        float cy,
+        boolean bossVolcanic
+    ) {
+        float t = b.getStateTime();
+        float velDeg = Bullet.computeVelocityAngleDeg(b.getVx(), b.getVy(), b.getAngle() - 90f);
+        Bullet.VisualStyle style = b.getVisualStyle();
+
+        if (b.getIsPlayerBullet() || b.isConvertedByUltimate() || style == Bullet.VisualStyle.PLAYER_CYAN_BOLT) {
+            Animation<TextureRegion> ringAnim = assets.getBulletAnimation("bullet_water_ring");
+            Animation<TextureRegion> boltAnim = assets.getBulletAnimation("bullet_water_bolt");
+            if (ringAnim != null) {
+                TextureRegion ring = ringAnim.getKeyFrame(t, true);
+                float ringW = bw * 2.10f;
+                float ringH = bh * 2.10f;
+                batch.setColor(0.55f, 0.98f, 1.0f, 0.72f);
+                batch.draw(ring, cx - ringW * 0.5f, cy - ringH * 0.5f, ringW, ringH);
+            }
+            if (boltAnim != null) {
+                TextureRegion bolt = boltAnim.getKeyFrame(t, true);
+                float visW = bw * 1.95f;
+                float visH = bh * 1.95f;
+                batch.setColor(0.85f, 1.0f, 1.0f, 1.0f);
+                batch.draw(
+                    bolt,
+                    cx - visW * 0.5f, cy - visH * 0.5f,
+                    visW * 0.5f, visH * 0.5f,
+                    visW, visH,
+                    1f, 1f, velDeg
+                );
+                return true;
+            }
+            return false;
+        }
+
+        if (b.getBehavior() instanceof BubbleBullet || style == Bullet.VisualStyle.WATER_BUBBLE) {
+            Animation<TextureRegion> bubbleAnim = assets.getBulletAnimation("bullet_water_bubble");
+            if (bubbleAnim == null) return false;
+            TextureRegion frame = bubbleAnim.getKeyFrame(t, true);
+            float wobble = 1.0f + 0.14f * MathUtils.sin(t * 10.0f);
+            float visW = bw * 1.65f * wobble;
+            float visH = bh * 1.65f * (2.0f - wobble);
+            batch.setColor(Color.WHITE);
+            batch.draw(frame, cx - visW * 0.5f, cy - visH * 0.5f, visW, visH);
+            return true;
+        }
+
+        String animKey;
+        float rotationDeg = 0f;
+        switch (style) {
+            case WATER_REFRACTED -> {
+                animKey = "bullet_water_refracted";
+                rotationDeg = velDeg;
+            }
+            case PURPLE_HOMING -> {
+                animKey = "bullet_purple_homing";
+                rotationDeg = t * 240f;
+            }
+            case PURPLE_SHOT -> {
+                animKey = "bullet_purple_shot";
+                rotationDeg = velDeg;
+            }
+            case FIRE_STREAK -> {
+                animKey = "bullet_fire_streak";
+                rotationDeg = velDeg;
+            }
+            case FIRE_STAR -> {
+                animKey = "bullet_fire_star";
+                rotationDeg = t * 220f;
+            }
+            case FIRE_RING -> animKey = "bullet_fire_ring";
+            case FIRE_ORB -> animKey = "bullet_fire_orb";
+            case GREEN_CRESCENT -> {
+                animKey = "bullet_green_crescent";
+                rotationDeg = velDeg;
+            }
+            case GREEN_ORB -> animKey = "bullet_green_orb";
+            case DEFAULT -> {
+                if (b.getBulletType() == BulletType.TRACKING) {
+                    animKey = "bullet_purple_homing";
+                    rotationDeg = t * 240f;
+                } else if (bossVolcanic) {
+                    animKey = "bullet_fire_orb";
+                } else {
+                    animKey = "bullet_purple_shot";
+                    rotationDeg = velDeg;
+                }
+            }
+            default -> {
+                animKey = "bullet_purple_shot";
+                rotationDeg = velDeg;
+            }
+        }
+
+        Animation<TextureRegion> anim = assets.getBulletAnimation(animKey);
+        if (anim == null) return false;
+        TextureRegion frame = anim.getKeyFrame(t, true);
+        float visW = bw * 1.85f;
+        float visH = bh * 1.85f;
+        batch.setColor(Color.WHITE);
+        batch.draw(
+            frame,
+            cx - visW * 0.5f, cy - visH * 0.5f,
+            visW * 0.5f, visH * 0.5f,
+            visW, visH,
+            1f, 1f, rotationDeg
+        );
+        return true;
     }
 
     private void populateStage2ArenaEntities() {

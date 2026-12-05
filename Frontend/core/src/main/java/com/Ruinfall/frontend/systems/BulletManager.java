@@ -3,6 +3,7 @@ package com.Ruinfall.frontend.systems;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
 import com.Ruinfall.frontend.objects.bullets.BulletType;
 import com.Ruinfall.frontend.objects.patterns.projectile.LinearBullet;
+import com.Ruinfall.frontend.visuals.EffectManager;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 
@@ -42,6 +43,7 @@ public class BulletManager {
     public Bullet spawnPlayerBullet(float x, float y, float vx, float vy, int damage, String spriteKey) {
         Bullet bullet = obtain();
         bullet.init(x, y, vx, vy, BulletType.AMULET, damage, true);
+        bullet.setVisualStyle(Bullet.VisualStyle.PLAYER_CYAN_BOLT);
         activeBullets.add(bullet);
         return bullet;
     }
@@ -60,6 +62,7 @@ public class BulletManager {
     public Bullet spawnTrackingBullet(float x, float y, float vx, float vy, int damage) {
         Bullet bullet = obtain();
         bullet.init(x, y, vx, vy, BulletType.TRACKING, damage, false);
+        bullet.setVisualStyle(Bullet.VisualStyle.PURPLE_HOMING);
         activeBullets.add(bullet);
         return bullet;
     }
@@ -175,6 +178,33 @@ public class BulletManager {
             converted++;
         }
         return converted;
+    }
+
+    /**
+     * Deletes every enemy-owned projectile overlapping {@code swingRect} via a reverse indexed loop,
+     * returning each cut bullet directly to the Object Pool without triggering BubbleBullet child
+     * splits and emitting slash-cut spark feedback while strictly preserving player-owned bullets.
+     */
+    public int clearEnemyBulletsInRect(Rectangle swingRect) {
+        if (swingRect == null || activeBullets.isEmpty()) {
+            return 0;
+        }
+        int sliced = 0;
+        for (int i = activeBullets.size() - 1; i >= 0; i--) {
+            Bullet b = activeBullets.get(i);
+            if (b.isDestroyed() || b.isPlayerOwned()) {
+                continue;
+            }
+            if (swingRect.overlaps(b.getCoreHitbox())) {
+                float cx = b.getX() + b.getWidth() * 0.5f;
+                float cy = b.getY() + b.getHeight() * 0.5f;
+                activeBullets.remove(i);
+                free(b);
+                EffectManager.getInstance().onBulletSliced(cx, cy);
+                sliced++;
+            }
+        }
+        return sliced;
     }
 
     /**

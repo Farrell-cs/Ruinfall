@@ -16,6 +16,7 @@ public class KinematicMotor2D {
     private final Vector2 duckingSize = new Vector2(0.8f, 0.75f);
 
     private final List<ISolid> solids = new ArrayList<>();
+    private final Rectangle scratchEdgeProbe = new Rectangle();
     private final Vector2 rawLiftSpeed = new Vector2();
     private final Vector2 maxLiftBoost = new Vector2(31.25f, 16.25f);
 
@@ -246,6 +247,73 @@ public class KinematicMotor2D {
             currentColliderSize.y - SKIN_WIDTH * 2.0f
         );
         return !overlapsAnySolid(testBox);
+    }
+
+    public boolean hasFloorAtX(float probeX, float probeDepth) {
+        float left = probeX - 0.04f;
+        float right = probeX + 0.04f;
+        float minY = position.y - probeDepth - 0.02f;
+        float maxY = position.y + 0.03f;
+        for (int i = 0; i < solids.size(); i++) {
+            ISolid solid = solids.get(i);
+            Rectangle s = solid.getBounds();
+            if (right <= s.x || left >= s.x + s.width) {
+                continue;
+            }
+            if (solid.isOneWay()) {
+                if (dropThroughTimer > 0.0f) {
+                    continue;
+                }
+                if (position.y < s.y + s.height - 0.06f) {
+                    continue;
+                }
+            }
+            float top = s.y + s.height;
+            if (top >= minY && s.y <= maxY) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isOverhangingLedge(int facingDir) {
+        if (!isGrounded || facingDir == 0) {
+            return false;
+        }
+        float leadX = position.x + facingDir * (currentColliderSize.x * 0.44f);
+        float trailX = position.x - facingDir * (currentColliderSize.x * 0.28f);
+        return !hasFloorAtX(leadX, 0.16f) && hasFloorAtX(trailX, 0.16f);
+    }
+
+    public boolean hasWallAtHeight(int dirX, float probeDistance, float heightOffset) {
+        if (dirX == 0) {
+            return false;
+        }
+        float halfW = currentColliderSize.x * 0.5f - SKIN_WIDTH;
+        float py = position.y + heightOffset;
+        if (dirX > 0) {
+            scratchEdgeProbe.set(position.x + halfW - 0.01f, py, probeDistance + SKIN_WIDTH + 0.02f, 0.10f);
+        } else {
+            scratchEdgeProbe.set(position.x - halfW - probeDistance - SKIN_WIDTH - 0.01f, py, probeDistance + SKIN_WIDTH + 0.02f, 0.10f);
+        }
+        for (int i = 0; i < solids.size(); i++) {
+            ISolid solid = solids.get(i);
+            if (solid.isOneWay()) {
+                continue;
+            }
+            if (scratchEdgeProbe.overlaps(solid.getBounds())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isAtClimbWallTopLip(int wallDir) {
+        if (wallDir == 0) {
+            return false;
+        }
+        return hasWallAtHeight(wallDir, 0.14f, currentColliderSize.y * 0.25f)
+            && !hasWallAtHeight(wallDir, 0.16f, currentColliderSize.y * 0.90f);
     }
 
     public Rectangle getBounds() {

@@ -16,6 +16,7 @@ import com.Ruinfall.frontend.objects.patterns.entityStrategy.Stage1BurrowStrateg
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.Stage2CrystalBlitzStrategy;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.Stage3BulletHellStrategy;
 import com.Ruinfall.frontend.objects.patterns.projectile.BubbleBullet;
+import com.Ruinfall.frontend.objects.bullets.Bullet;
 import com.Ruinfall.frontend.objects.patterns.projectile.IBulletBehavior;
 import com.Ruinfall.frontend.objects.patterns.projectile.IShootingPattern;
 import com.Ruinfall.frontend.objects.patterns.projectile.LinearBullet;
@@ -23,6 +24,7 @@ import com.Ruinfall.frontend.objects.patterns.projectile.RadialBurst;
 import com.Ruinfall.frontend.objects.patterns.projectile.SingleShot;
 import com.Ruinfall.frontend.objects.patterns.projectile.SpiralStream;
 import com.Ruinfall.frontend.objects.patterns.projectile.SpreadShot;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.BulletManager;
 import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
@@ -32,7 +34,9 @@ import com.Ruinfall.frontend.world.BoxRoom;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
@@ -71,6 +75,13 @@ public class FakeDragon extends Boss {
         GRAB_LATCH,
         TRAVERSE_AND_SMASH,
         RELEASE_AND_SEAL
+    }
+
+    public enum HeadAnimState {
+        IDLE_CLOSED,
+        FIRE_OPENING,
+        FIRE_SUSTAIN,
+        FIRE_CLOSING_REV
     }
 
     public enum DamageSource {
@@ -161,6 +172,9 @@ public class FakeDragon extends Boss {
 
     // Hit-flash & Stage 2 telegraph state
     private float hitFlashTimer = 0f;
+    private float headFireAnimTimer = 0f;
+    private HeadAnimState headAnimState = HeadAnimState.IDLE_CLOSED;
+    private float headAnimTimer = 0f;
     private boolean telegraphing = false;
 
     // Swappable BossStageStrategy & EntityMovementPattern strategies
@@ -486,9 +500,69 @@ public class FakeDragon extends Boss {
         }
     }
 
+    /**
+     * Triggers the forward fire-breathing mouth sequence on attack bursts/telegraphs,
+     * smoothly reversing back toward open if re-triggered mid-close.
+     */
+    public void triggerHeadFireBreath(float sustainSeconds) {
+        headFireAnimTimer = Math.max(headFireAnimTimer, Math.max(0.05f, sustainSeconds));
+        if (headAnimState == HeadAnimState.IDLE_CLOSED) {
+            headAnimState = HeadAnimState.FIRE_OPENING;
+            headAnimTimer = 0f;
+        } else if (headAnimState == HeadAnimState.FIRE_CLOSING_REV) {
+            float closeFrac = MathUtils.clamp(headAnimTimer / AssetManager.BOSS_FIRE_CLOSE_DURATION, 0f, 1f);
+            headAnimState = HeadAnimState.FIRE_OPENING;
+            headAnimTimer = (1f - closeFrac) * AssetManager.BOSS_FIRE_OPEN_DURATION;
+        }
+    }
+
+    public HeadAnimState getHeadAnimState() {
+        return headAnimState;
+    }
+
+    public boolean isHeadFireReversing() {
+        return headAnimState == HeadAnimState.FIRE_CLOSING_REV;
+    }
+
+    public float getHeadAnimTimer() {
+        return headAnimTimer;
+    }
+
     private void tickCooldowns(float dt) {
         if (hitFlashTimer > 0f) {
             hitFlashTimer = Math.max(0f, hitFlashTimer - dt);
+        }
+        if (headFireAnimTimer > 0f) {
+            headFireAnimTimer = Math.max(0f, headFireAnimTimer - dt);
+        }
+        if (telegraphing) {
+            triggerHeadFireBreath(0.10f);
+        }
+        switch (headAnimState) {
+            case IDLE_CLOSED:
+                headAnimTimer = 0f;
+                break;
+            case FIRE_OPENING:
+                headAnimTimer += dt;
+                if (headAnimTimer >= AssetManager.BOSS_FIRE_OPEN_DURATION) {
+                    headAnimState = (headFireAnimTimer > 0f) ? HeadAnimState.FIRE_SUSTAIN : HeadAnimState.FIRE_CLOSING_REV;
+                    headAnimTimer = 0f;
+                }
+                break;
+            case FIRE_SUSTAIN:
+                headAnimTimer += dt;
+                if (headFireAnimTimer <= 0f) {
+                    headAnimState = HeadAnimState.FIRE_CLOSING_REV;
+                    headAnimTimer = 0f;
+                }
+                break;
+            case FIRE_CLOSING_REV:
+                headAnimTimer += dt;
+                if (headAnimTimer >= AssetManager.BOSS_FIRE_CLOSE_DURATION) {
+                    headAnimState = HeadAnimState.IDLE_CLOSED;
+                    headAnimTimer = 0f;
+                }
+                break;
         }
         if (shieldDeflectCooldown > 0f) {
             shieldDeflectCooldown = Math.max(0f, shieldDeflectCooldown - dt);
@@ -521,6 +595,7 @@ public class FakeDragon extends Boss {
 
         if (isInsideMapBounds() && bulletManager != null) {
             if (stage1Pattern != null) {
+                int bulletsBefore = bulletManager.getActiveBullets().size();
                 stage1Pattern.update(
                     dt,
                     getHeadCenterX(),
@@ -531,6 +606,10 @@ public class FakeDragon extends Boss {
                     stage1Behavior,
                     false
                 );
+                if (bulletManager.getActiveBullets().size() > bulletsBefore) {
+                    tagNewlySpawnedBullets(bulletManager, bulletsBefore, Bullet.VisualStyle.PURPLE_SHOT);
+                    triggerHeadFireBreath(0.32f);
+                }
             }
 
             // Trailing 2-way burst volley along the body's arc
@@ -546,9 +625,10 @@ public class FakeDragon extends Boss {
                     float speed = 13.5f;
                     for (int i = -1; i <= 1; i += 2) {
                         float a = baseAngle + i * spreadRad;
-                        com.Ruinfall.frontend.objects.bullets.Bullet b = bulletManager.spawnEnemyBullet(
+                        Bullet b = bulletManager.spawnEnemyBullet(
                             sx, sy, MathUtils.cos(a) * speed, MathUtils.sin(a) * speed, 1
                         );
+                        b.setVisualStyle(Bullet.VisualStyle.PURPLE_SHOT);
                         b.setBehavior(stage1Behavior != null ? stage1Behavior.copy() : new LinearBullet(mapBounds, 4.0f));
                     }
                 }
@@ -563,7 +643,16 @@ public class FakeDragon extends Boss {
         }
     }
 
+    private static void tagNewlySpawnedBullets(BulletManager bm, int startIndex, Bullet.VisualStyle style) {
+        if (bm == null || style == null) return;
+        List<Bullet> list = bm.getActiveBullets();
+        for (int i = Math.max(0, startIndex); i < list.size(); i++) {
+            list.get(i).setVisualStyle(style);
+        }
+    }
+
     private void fireTierSweepVolley(BulletManager bulletManager) {
+        triggerHeadFireBreath(0.35f);
         float[] tierOffsets = {2.5f, 5.8f, 13.0f};
         float sweepY = mapBounds.y + tierOffsets[tierSweepIndex % tierOffsets.length];
         tierSweepIndex++;
@@ -576,9 +665,10 @@ public class FakeDragon extends Boss {
         float speed = 14.8f;
         for (int i = -1; i <= 1; i++) {
             float a = baseAngle + (i * 12.0f * MathUtils.degreesToRadians);
-            com.Ruinfall.frontend.objects.bullets.Bullet b = bulletManager.spawnEnemyBullet(
+            Bullet b = bulletManager.spawnEnemyBullet(
                 hx, hy, MathUtils.cos(a) * speed, MathUtils.sin(a) * speed, 1
             );
+            b.setVisualStyle(Bullet.VisualStyle.PURPLE_SHOT);
             b.setBehavior(stage1Behavior != null ? stage1Behavior.copy() : new LinearBullet(mapBounds, 4.0f));
         }
     }
@@ -588,6 +678,7 @@ public class FakeDragon extends Boss {
 
         // 1. Fire sweeping BubbleBullet clusters during passes (Crystal Cave palette & zero fire embers)
         if (stage2Pattern != null && bulletManager != null && isInsideMapBounds()) {
+            int bulletsBefore = bulletManager.getActiveBullets().size();
             stage2Pattern.update(
                 dt,
                 getHeadCenterX(),
@@ -598,6 +689,10 @@ public class FakeDragon extends Boss {
                 stage2Behavior,
                 false
             );
+            if (bulletManager.getActiveBullets().size() > bulletsBefore) {
+                tagNewlySpawnedBullets(bulletManager, bulletsBefore, Bullet.VisualStyle.WATER_BUBBLE);
+                triggerHeadFireBreath(0.32f);
+            }
         }
 
         // 2. Trailing segments drop gravity-driven SlimeHazard blobs that flatten into wide puddles
@@ -635,14 +730,16 @@ public class FakeDragon extends Boss {
             stage2DartBurstTimer += dt;
             if (stage2DartBurstTimer >= stage2DartBurstInterval) {
                 stage2DartBurstTimer = 0f;
+                triggerHeadFireBreath(0.28f);
                 float hx = getHeadCenterX();
                 float hy = getHeadCenterY();
                 float speed = 10.5f;
                 for (int side = -1; side <= 1; side += 2) {
                     float angle = currentHeadingRad + side * (110f * MathUtils.degreesToRadians);
-                    com.Ruinfall.frontend.objects.bullets.Bullet b = bulletManager.spawnEnemyBullet(
+                    Bullet b = bulletManager.spawnEnemyBullet(
                         hx, hy, MathUtils.cos(angle) * speed, MathUtils.sin(angle) * speed, 1
                     );
+                    b.setVisualStyle(Bullet.VisualStyle.PURPLE_SHOT);
                     b.setBehavior(new LinearBullet(mapBounds, 2.2f));
                 }
             }
@@ -760,13 +857,15 @@ public class FakeDragon extends Boss {
         if (lastBulletManager == null || count <= 0) {
             return;
         }
+        triggerHeadFireBreath(0.35f);
         float startDeg = centerDeg - arcDeg * 0.5f;
         float stepDeg = count > 1 ? arcDeg / (count - 1) : 0f;
         for (int i = 0; i < count; i++) {
             float rad = (startDeg + i * stepDeg) * MathUtils.degreesToRadians;
-            com.Ruinfall.frontend.objects.bullets.Bullet b = lastBulletManager.spawnEnemyBullet(
+            Bullet b = lastBulletManager.spawnEnemyBullet(
                 ox, oy, MathUtils.cos(rad) * speed, MathUtils.sin(rad) * speed, 1
             );
+            b.setVisualStyle(Bullet.VisualStyle.PURPLE_SHOT);
             b.setBehavior(new LinearBullet(mapBounds, 1.8f));
         }
     }
@@ -1089,6 +1188,7 @@ public class FakeDragon extends Boss {
             IShootingPattern activePattern = stage3Patterns.get(stage3PatternIndex);
             float coreOriginX = coreColumnHitbox.x + coreColumnHitbox.width * 0.5f;
             float coreOriginY = coreColumnHitbox.y + coreColumnHitbox.height * 0.5f;
+            int bulletsBefore = bulletManager.getActiveBullets().size();
             activePattern.update(
                 dt,
                 coreOriginX,
@@ -1099,6 +1199,17 @@ public class FakeDragon extends Boss {
                 stage3Behavior,
                 false
             );
+            if (bulletManager.getActiveBullets().size() > bulletsBefore) {
+                Bullet.VisualStyle fireStyle = switch (stage3PatternIndex % 3) {
+                    case 0 -> Bullet.VisualStyle.FIRE_STREAK;
+                    case 1 -> (((int) (stage3CycleTimer * 3f)) % 2 == 0)
+                        ? Bullet.VisualStyle.FIRE_RING
+                        : Bullet.VisualStyle.FIRE_STAR;
+                    default -> Bullet.VisualStyle.FIRE_ORB;
+                };
+                tagNewlySpawnedBullets(bulletManager, bulletsBefore, fireStyle);
+                triggerHeadFireBreath(0.35f);
+            }
         }
     }
 
@@ -1137,6 +1248,7 @@ public class FakeDragon extends Boss {
                 mapBounds.x + mapBounds.width - edgePadX
             );
             HomingOrb orb = EntityFactory.createHomingOrb(ox, oy, mapBounds);
+            orb.setVolcanic(true);
             orb.setFireTimer(0.85f + i * 0.35f);
             homingOrbs.add(orb);
         }
@@ -1293,23 +1405,26 @@ public class FakeDragon extends Boss {
         if (bm == null) {
             return;
         }
+        triggerHeadFireBreath(0.40f);
         // Radial burst from the rift point + aimed 3-way volley toward the player
         int ringCount = 12;
         float ringOffset = MathUtils.random(0f, MathUtils.PI2);
         float ringSpeed = 10.5f;
         for (int i = 0; i < ringCount; i++) {
             float a = ringOffset + (i * MathUtils.PI2 / ringCount);
-            com.Ruinfall.frontend.objects.bullets.Bullet b = bm.spawnEnemyBullet(
+            Bullet b = bm.spawnEnemyBullet(
                 safeX, destY, MathUtils.cos(a) * ringSpeed, MathUtils.sin(a) * ringSpeed, 1
             );
+            b.setVisualStyle(Bullet.VisualStyle.FIRE_RING);
             b.setBehavior(stage3Behavior != null ? stage3Behavior.copy() : new LinearBullet(mapBounds, 4.0f));
         }
         float aim = MathUtils.atan2(targetY - destY, targetX - safeX);
         for (int i = -1; i <= 1; i++) {
             float a = aim + i * 14f * MathUtils.degreesToRadians;
-            com.Ruinfall.frontend.objects.bullets.Bullet b = bm.spawnEnemyBullet(
+            Bullet b = bm.spawnEnemyBullet(
                 safeX, destY, MathUtils.cos(a) * 13.5f, MathUtils.sin(a) * 13.5f, 1
             );
+            b.setVisualStyle(Bullet.VisualStyle.FIRE_STREAK);
             b.setBehavior(stage3Behavior != null ? stage3Behavior.copy() : new LinearBullet(mapBounds, 4.0f));
         }
     }
@@ -1607,6 +1722,9 @@ public class FakeDragon extends Boss {
         dissolvedSegmentCount = 0;
         waitingForFinisher = false;
         hitFlashTimer = 0f;
+        headFireAnimTimer = 0f;
+        headAnimState = HeadAnimState.IDLE_CLOSED;
+        headAnimTimer = 0f;
         shieldFlashTimer = 0f;
         shieldDeflectCooldown = 0f;
         telegraphing = false;
@@ -1658,6 +1776,9 @@ public class FakeDragon extends Boss {
     private void onStageTransition(Stage from, Stage to) {
         cleanupHazards(lastBulletManager, lastPlayer);
         telegraphing = false;
+        headFireAnimTimer = 0f;
+        headAnimState = HeadAnimState.IDLE_CLOSED;
+        headAnimTimer = 0f;
         resetStagePatterns();
         if (from == Stage.STAGE_1_BURROW_RUSH && to == Stage.STAGE_2_SIDE_SWEEPS) {
             float centerX = mapBounds.x + mapBounds.width * 0.5f;
@@ -1903,6 +2024,9 @@ public class FakeDragon extends Boss {
         deathSequenceComplete = false;
         deathSequenceTimer = 0f;
         dissolvedSegmentCount = 0;
+        headFireAnimTimer = 0f;
+        headAnimState = HeadAnimState.IDLE_CLOSED;
+        headAnimTimer = 0f;
         hitFlashTimer = deathDissolveDuration;
         active = true; // remain active while segments dissolve visually
 
@@ -2058,46 +2182,173 @@ public class FakeDragon extends Boss {
 
         boolean volcanicForm = isVolcanicForm();
         float effectiveFlash = dying ? 1.0f : hitFlashTimer;
-        for (int i = segments.size() - 1; i >= 0; i--) {
-            segments.get(i).render(batch, blockTexture, effectiveFlash, telegraphPulse, volcanicForm);
+        AssetManager assets = AssetManager.getInstance();
+        boolean hasBossSprites = assets.hasBossSprites();
+        boolean isVerticalColumn = (currentStage == Stage.STAGE_3_BULLET_HELL_CORE && !useSegmentedHitboxes);
+
+        Animation<TextureRegion> bodyAnim = null;
+        Animation<TextureRegion> whiteBodyAnim = null;
+        if (hasBossSprites) {
+            String bodyKey = isVerticalColumn ? "boss_body_front" : "boss_body_side";
+            bodyAnim = assets.getBossAnimation(bodyKey);
+            whiteBodyAnim = assets.getBossAnimation(bodyKey + "_white");
         }
 
-        // Eocaecilia head with crest & eye accents (molten crimson-red in Stage 2/3 Volcanic Form)
+        int segCount = segments.size();
+        for (int i = segCount - 1; i >= 0; i--) {
+            DragonSegment seg = segments.get(i);
+            if (bodyAnim != null) {
+                float prevX = (i == 0) ? getHeadCenterX() : segments.get(i - 1).getCenterX();
+                float prevY = (i == 0) ? getHeadCenterY() : segments.get(i - 1).getCenterY();
+                float dx = prevX - seg.getCenterX();
+                float dy = prevY - seg.getCenterY();
+                float tangentDeg = (dx * dx + dy * dy > 0.0001f)
+                    ? (MathUtils.atan2(dy, dx) * MathUtils.radiansToDegrees)
+                    : seg.getRotationDeg();
+                float segFrac = i / (float) Math.max(1, segCount - 1);
+                float tailTaper = (segFrac > 0.72f)
+                    ? MathUtils.lerp(1.0f, 0.55f, (segFrac - 0.72f) / 0.28f)
+                    : 1.0f;
+                float sampleTime = stateTime + i * 0.045f;
+                TextureRegion bodyFrame = bodyAnim.getKeyFrame(sampleTime);
+                TextureRegion whiteBodyFrame = (whiteBodyAnim != null) ? whiteBodyAnim.getKeyFrame(sampleTime) : null;
+                seg.render(
+                    batch,
+                    blockTexture,
+                    bodyFrame,
+                    whiteBodyFrame,
+                    tangentDeg,
+                    isVerticalColumn,
+                    effectiveFlash,
+                    telegraphPulse,
+                    volcanicForm,
+                    tailTaper
+                );
+            } else {
+                seg.render(batch, blockTexture, effectiveFlash, telegraphPulse, volcanicForm);
+            }
+        }
+
+        // Eocaecilia head sprite (closed-mouth idle + triggerable/reversible fire-breathing)
         float headDeg = currentHeadingRad * MathUtils.radiansToDegrees;
         float magmaPulse = volcanicForm ? (0.5f + 0.5f * MathUtils.sin(stateTime * 11f)) : 0f;
-        if (hitFlashTimer > 0f) {
-            batch.setColor(Color.WHITE);
-        } else if (volcanicForm) {
-            batch.setColor(1.0f, 0.22f + 0.16f * magmaPulse, 0.10f, 1.0f);
-        } else if (telegraphing) {
-            batch.setColor(0.55f + 0.40f * telegraphPulse, 0.88f + 0.12f * telegraphPulse, 1.0f, 1.0f);
-        } else {
-            batch.setColor(color);
+        Animation<TextureRegion> headAnim = null;
+        Animation<TextureRegion> whiteHeadAnim = null;
+        float headSampleTime = 0f;
+        if (hasBossSprites) {
+            String headKey;
+            if (isVerticalColumn) {
+                switch (headAnimState) {
+                    case FIRE_OPENING -> {
+                        headKey = "boss_head_front_open";
+                        headSampleTime = headAnimTimer;
+                    }
+                    case FIRE_SUSTAIN -> {
+                        headKey = "boss_head_front_sustain";
+                        headSampleTime = headAnimTimer;
+                    }
+                    case FIRE_CLOSING_REV -> {
+                        headKey = "boss_head_front_reverse";
+                        headSampleTime = headAnimTimer;
+                    }
+                    case IDLE_CLOSED -> {
+                        headKey = "boss_head_front_idle";
+                        headSampleTime = stateTime;
+                    }
+                    default -> {
+                        headKey = "boss_head_front_idle";
+                        headSampleTime = stateTime;
+                    }
+                }
+            } else if (mouthGrabLatched) {
+                headKey = "boss_head_open";
+                headSampleTime = transitionPhaseTimer;
+            } else {
+                switch (headAnimState) {
+                    case FIRE_OPENING -> {
+                        headKey = "boss_head_fire";
+                        headSampleTime = headAnimTimer;
+                    }
+                    case FIRE_SUSTAIN -> {
+                        headKey = "boss_head_fire_sustain";
+                        headSampleTime = headAnimTimer;
+                    }
+                    case FIRE_CLOSING_REV -> {
+                        headKey = "boss_head_fire_reverse";
+                        headSampleTime = headAnimTimer;
+                    }
+                    case IDLE_CLOSED -> {
+                        headKey = "boss_head_idle";
+                        headSampleTime = 0f;
+                    }
+                    default -> {
+                        headKey = "boss_head_idle";
+                        headSampleTime = 0f;
+                    }
+                }
+            }
+            headAnim = assets.getBossAnimation(headKey);
+            whiteHeadAnim = assets.getBossAnimation(headKey + "_white");
         }
-        batch.draw(
-            blockTexture,
-            x, y,
-            width * 0.5f, height * 0.5f,
-            width, height,
-            1.08f, 0.92f,
-            headDeg,
-            0, 0,
-            blockTexture.getWidth(),
-            blockTexture.getHeight(),
-            false, false
-        );
 
-        // Glowing eye accent
-        float cos = MathUtils.cos(currentHeadingRad);
-        float sin = MathUtils.sin(currentHeadingRad);
-        float eyeX = getHeadCenterX() + cos * (width * 0.24f);
-        float eyeY = getHeadCenterY() + sin * (height * 0.24f);
-        batch.setColor(hitFlashTimer > 0f
-            ? Color.WHITE
-            : (volcanicForm
-                ? VOLCANIC_EYE_COLOR
-                : (telegraphing ? Color.YELLOW : NORMAL_EYE_COLOR)));
-        batch.draw(blockTexture, eyeX - 0.14f, eyeY - 0.14f, 0.28f, 0.28f);
+        if (headAnim != null) {
+            TextureRegion headFrame = headAnim.getKeyFrame(headSampleTime);
+            TextureRegion whiteHeadFrame = (whiteHeadAnim != null) ? whiteHeadAnim.getKeyFrame(headSampleTime) : null;
+            float aspect = headFrame.getRegionWidth() / (float) Math.max(1, headFrame.getRegionHeight());
+            float headDrawH = height * 1.62f;
+            float headDrawW = headDrawH * aspect;
+            float drawRot = isVerticalColumn ? 0f : computeLeftFacingSpriteRotationDeg(headDeg);
+            float scaleY = isVerticalColumn ? 1f : (shouldFlipLeftFacingSpriteY(headDeg) ? -1f : 1f);
+            DragonSegment.drawTintedBossSprite(
+                batch,
+                headFrame,
+                whiteHeadFrame,
+                getHeadCenterX(),
+                getHeadCenterY(),
+                headDrawW,
+                headDrawH,
+                drawRot,
+                scaleY,
+                effectiveFlash,
+                telegraphPulse,
+                volcanicForm,
+                magmaPulse
+            );
+        } else {
+            if (effectiveFlash > 0f) {
+                batch.setColor(Color.WHITE);
+            } else if (volcanicForm) {
+                batch.setColor(1.0f, 0.22f + 0.16f * magmaPulse, 0.10f, 1.0f);
+            } else if (telegraphing) {
+                batch.setColor(0.55f + 0.40f * telegraphPulse, 0.88f + 0.12f * telegraphPulse, 1.0f, 1.0f);
+            } else {
+                batch.setColor(color);
+            }
+            batch.draw(
+                blockTexture,
+                x, y,
+                width * 0.5f, height * 0.5f,
+                width, height,
+                1.08f, 0.92f,
+                headDeg,
+                0, 0,
+                blockTexture.getWidth(),
+                blockTexture.getHeight(),
+                false, false
+            );
+
+            // Glowing eye accent
+            float cos = MathUtils.cos(currentHeadingRad);
+            float sin = MathUtils.sin(currentHeadingRad);
+            float eyeX = getHeadCenterX() + cos * (width * 0.24f);
+            float eyeY = getHeadCenterY() + sin * (height * 0.24f);
+            batch.setColor(effectiveFlash > 0f
+                ? Color.WHITE
+                : (volcanicForm
+                    ? VOLCANIC_EYE_COLOR
+                    : (telegraphing ? Color.YELLOW : NORMAL_EYE_COLOR)));
+            batch.draw(blockTexture, eyeX - 0.14f, eyeY - 0.14f, 0.28f, 0.28f);
+        }
 
         if (isShieldActive()) {
             renderShieldField(batch, blockTexture);
@@ -2387,6 +2638,22 @@ public class FakeDragon extends Boss {
         while (angleRad > MathUtils.PI) angleRad -= MathUtils.PI2;
         while (angleRad < -MathUtils.PI) angleRad += MathUtils.PI2;
         return angleRad;
+    }
+
+    /**
+     * Left-facing boss art sheets point their snout toward -X (180 deg) with the dorsal crest at +Y;
+     * rotating by {@code travelAngleDeg - 180f} aligns the snout along any heading angle.
+     */
+    public static float computeLeftFacingSpriteRotationDeg(float travelAngleDeg) {
+        return travelAngleDeg - 180.0f;
+    }
+
+    /**
+     * Flips left-facing boss sprites vertically when heading rightward ({@code cosDeg > 0}) so the
+     * head, jaws, and dorsal crest remain upright rather than inverted upside-down.
+     */
+    public static boolean shouldFlipLeftFacingSpriteY(float travelAngleDeg) {
+        return MathUtils.cosDeg(travelAngleDeg) > 0.001f;
     }
 
     public Stage getCurrentStage() {

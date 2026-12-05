@@ -14,11 +14,29 @@ import com.Ruinfall.frontend.objects.patterns.projectile.IBulletBehavior;
 import com.Ruinfall.frontend.systems.BulletManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
+import com.badlogic.gdx.math.MathUtils;
 
 public class Bullet extends GameObject {
+    public enum VisualStyle {
+        DEFAULT,
+        GREEN_CRESCENT,
+        GREEN_ORB,
+        PURPLE_SHOT,
+        PURPLE_HOMING,
+        WATER_BUBBLE,
+        WATER_REFRACTED,
+        FIRE_ORB,
+        FIRE_STAR,
+        FIRE_STREAK,
+        FIRE_RING,
+        PLAYER_CYAN_BOLT
+    }
+
     public static final float DEFAULT_BULLET_SIZE = 0.45f;
+    private static final Color CONVERTED_CYAN_COLOR = new Color(0.32f, 0.96f, 1.0f, 1.0f);
 
     private BulletType bulletType;
+    private VisualStyle visualStyle = VisualStyle.DEFAULT;
     private int damage;
     private float vx = 20, vy = 20;
     private float angle = 90f;
@@ -38,6 +56,7 @@ public class Bullet extends GameObject {
         this.width = DEFAULT_BULLET_SIZE;
         this.height = DEFAULT_BULLET_SIZE;
         this.scale = 1.0f;
+        this.visualStyle = VisualStyle.DEFAULT;
         this.sprite = null;
         this.animation = null;
         this.color = Color.YELLOW;
@@ -132,6 +151,10 @@ public class Bullet extends GameObject {
         return isPlayerBullet;
     }
 
+    public boolean isPlayerOwned() {
+        return isPlayerBullet;
+    }
+
     public boolean isConvertedByUltimate() {
         return convertedByUltimate;
     }
@@ -152,8 +175,23 @@ public class Bullet extends GameObject {
         this.behavior = replacementBehavior;
         this.destroyHookInvoked = false;
         this.grazed = true;
-        this.color = new Color(0.32f, 0.96f, 1.0f, 1.0f);
+        this.visualStyle = VisualStyle.PLAYER_CYAN_BOLT;
+        this.color = CONVERTED_CYAN_COLOR;
         this.scale = Math.max(this.scale, 1.25f);
+    }
+
+    public VisualStyle getVisualStyle() {
+        return visualStyle;
+    }
+
+    public void setVisualStyle(VisualStyle visualStyle) {
+        this.visualStyle = (visualStyle != null) ? visualStyle : VisualStyle.DEFAULT;
+    }
+
+    public static float computeVelocityAngleDeg(float vx, float vy, float fallbackDeg) {
+        return (vx * vx + vy * vy > 0.0001f)
+            ? (MathUtils.atan2(vy, vx) * MathUtils.radiansToDegrees)
+            : fallbackDeg;
     }
 
     public float getVx() {

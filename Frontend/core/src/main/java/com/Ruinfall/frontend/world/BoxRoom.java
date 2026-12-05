@@ -8,6 +8,7 @@ import com.Ruinfall.frontend.objects.Interactables.ShieldPillar;
 import com.Ruinfall.frontend.objects.hazards.LavaHazard;
 import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.ItemType;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.badlogic.gdx.graphics.Color;
@@ -85,6 +86,13 @@ public class BoxRoom {
 
     private static final Color JAGGED_WALL_COLOR = new Color(0.26f, 0.19f, 0.28f, 1.0f);
     private static final Color ALCOVE_STONE_COLOR = new Color(0.19f, 0.14f, 0.22f, 1.0f);
+
+    private static final float TILE_WORLD_SIZE = 0.8f;
+    private static final Color CRYSTAL_TILE_TINT = new Color(0.94f, 0.96f, 1.0f, 1.0f);
+    private static final Color CRYSTAL_PLATFORM_TINT = new Color(1.0f, 1.0f, 1.0f, 1.0f);
+    private static final Color CRYSTAL_BREAKAWAY_TINT = new Color(0.84f, 0.94f, 1.0f, 1.0f);
+    private static final Color VOLCANIC_TILE_TINT = new Color(0.86f, 0.56f, 0.54f, 1.0f);
+    private static final Color VOLCANIC_PLATFORM_TINT = new Color(1.0f, 0.72f, 0.64f, 1.0f);
 
     private final List<SolidBlock> blocks = new ArrayList<>();
     private final List<SolidBlock> floorPlateaus = new ArrayList<>();
@@ -1059,6 +1067,11 @@ public class BoxRoom {
 
     public void render(SpriteBatch batch, Texture blockTexture) {
         prevBatchColor.set(batch.getColor());
+        AssetManager assets = AssetManager.getInstance();
+        AssetManager.TileSetSlice poolEdgesSet = assets.getPoolEdgesTileSet();
+        AssetManager.TileSetSlice woodStoneSet = assets.getWoodStoneEdgesTileSet();
+        AssetManager.TileSetSlice volcanicSet = assets.getVolcanicTileSet();
+
         int totalBlocks = blocks.size();
         for (int i = 0; i < totalBlocks; i++) {
             SolidBlock block = blocks.get(i);
@@ -1068,12 +1081,27 @@ public class BoxRoom {
             Rectangle b = block.getBounds();
 
             if (blockVolcanic) {
-                batch.setColor(0.24f, 0.11f, 0.11f, 1.0f);
-                batch.draw(blockTexture, b.x, b.y, b.width, b.height);
-                batch.setColor(0.88f, 0.28f, 0.12f, 0.48f);
+                if (volcanicSet != null) {
+                    Color tint = block.isOneWay() ? VOLCANIC_PLATFORM_TINT : VOLCANIC_TILE_TINT;
+                    block.renderTiled(batch, blockTexture, volcanicSet, tint, TILE_WORLD_SIZE);
+                } else {
+                    batch.setColor(0.24f, 0.11f, 0.11f, 1.0f);
+                    batch.draw(blockTexture, b.x, b.y, b.width, b.height);
+                }
+                batch.setColor(0.92f, 0.30f, 0.12f, 0.45f);
                 batch.draw(blockTexture, b.x, b.y + b.height - 0.10f, b.width, 0.10f);
             } else {
-                block.render(batch, blockTexture);
+                AssetManager.TileSetSlice chosenSet = (block.isOneWay() && woodStoneSet != null)
+                    ? woodStoneSet
+                    : poolEdgesSet;
+                if (chosenSet != null) {
+                    Color tint = block.isBreakable()
+                        ? CRYSTAL_BREAKAWAY_TINT
+                        : (block.isOneWay() ? CRYSTAL_PLATFORM_TINT : CRYSTAL_TILE_TINT);
+                    block.renderTiled(batch, blockTexture, chosenSet, tint, TILE_WORLD_SIZE);
+                } else {
+                    block.render(batch, blockTexture);
+                }
                 if (block.isBreakable()) {
                     // Subtle crystal fissure highlight showing the physical breakaway barrier
                     batch.setColor(0.55f, 0.84f, 1.0f, 0.36f);
