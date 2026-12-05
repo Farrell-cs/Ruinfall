@@ -32,10 +32,10 @@ public class CaveGecko extends AnimalGuide {
 
     private void buildFrames() {
         Map<Character, Color> pal = new HashMap<>();
-        pal.put('o', Color.valueOf("121e2cff"));
-        pal.put('b', ProloguePalette.BIO_VIOLET);
+        pal.put('o', Color.valueOf("0c1a1fff"));
+        pal.put('b', ProloguePalette.MOSS_MID);
         pal.put('t', ProloguePalette.BIO_TEAL);
-        pal.put('s', ProloguePalette.FLASH_WHITE);
+        pal.put('s', ProloguePalette.AMBER_LIGHT);
 
         // 6x12 vertical wall pose frames
         frames[0] = buildSprite(new String[]{
@@ -152,6 +152,6 @@ public class CaveGecko extends AnimalGuide {
 
     @Override
     protected Color getGlowColor() {
-        return ProloguePalette.BIO_VIOLET;
+        return ProloguePalette.BIO_TEAL;
     }
 }

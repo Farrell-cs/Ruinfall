@@ -81,15 +81,15 @@ public class PromptBubble {
         float bx = PrologueCamera.snapToPixel(anchorX - (scaledW * 0.5f) * px);
         float by = PrologueCamera.snapToPixel(anchorY + 0.6f);
 
-        // Dark border + indigo fill + crisp tail
-        batch.setColor(ProloguePalette.BIO_TEAL);
+        // Dark forest-teal fill + jade-teal border + crisp tail (stage-1-tutorial harmonized)
+        batch.setColor(ProloguePalette.WATER_TOP);
         batch.draw(whitePixel, bx - px, by - px, (scaledW + 2) * px, (scaledH + 2) * px);
-        batch.setColor(ProloguePalette.BG_DEEP);
+        batch.setColor(ProloguePalette.BG_MID);
         batch.draw(whitePixel, bx, by, scaledW * px, scaledH * px);
 
         // Tail triangle (3x2 pixels centered)
         float tailX = PrologueCamera.snapToPixel(anchorX - px);
-        batch.setColor(ProloguePalette.BIO_TEAL);
+        batch.setColor(ProloguePalette.WATER_TOP);
         batch.draw(whitePixel, tailX, by - 2 * px, 2 * px, px);
         batch.draw(whitePixel, tailX + px * 0.5f, by - 3 * px, px, px);
 
@@ -99,10 +99,9 @@ public class PromptBubble {
         }
 
         // Draw key-cap badge + text + 7x7 mini-animation via 320x180 pixel grid coordinates
-        // Note: PixelFont.draw treats x,y in whatever units batch uses; for 1px = 1/8 unit we draw directly in pixel quads
         float contentX = bx + 2 * px;
         float contentY = by + 9 * px;
-        drawMiniText(batch, whitePixel, keyLabel, contentX, contentY, px, ProloguePalette.HAIR_AMBER);
+        drawMiniText(batch, whitePixel, keyLabel, contentX, contentY, px, ProloguePalette.AMBER_LIGHT);
         drawMiniText(batch, whitePixel, actionLabel, contentX + (PixelFont.measureWidth(keyLabel, 1) + 2) * px, contentY, px, ProloguePalette.FLASH_WHITE);
 
         // 7x7 mini looping animation on right side of lower strip

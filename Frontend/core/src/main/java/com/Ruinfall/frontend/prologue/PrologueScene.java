@@ -85,6 +85,13 @@ public class PrologueScene {
     private float bridgePulseHoldTimer = 0f;
     private boolean wasClimbing = false;
 
+    // Celeste dash ripple ring & slow-motion atmospheric wash
+    private boolean dashRippleActive = false;
+    private float dashRippleTimer = 0f;
+    private float dashRippleX = 0f;
+    private float dashRippleY = 0f;
+    private float slowMoWash = 0f;
+
     public PrologueScene(SpriteBatch batch) {
         this.batch = batch;
         this.level = new PrologueLevel();
@@ -137,6 +144,11 @@ public class PrologueScene {
                 sceneFreeze = player.getStats().dashFreezeTime;
                 camera.triggerDirectionalShake(dir.x, dir.y, 2.0f, 0.15f);
                 avatar.onDashed(dir);
+                Vector2 p = player.getMotor().getPosition();
+                dashRippleActive = true;
+                dashRippleTimer = 0f;
+                dashRippleX = p.x;
+                dashRippleY = p.y + 0.7f;
                 audio.playSfx("dash", 0.88f);
             }
 
@@ -208,7 +220,17 @@ public class PrologueScene {
 
         Vector2 pos = player.getMotor().getPosition();
         camera.update(dt, pos.x, pos.y, player.getFacingDirection());
-        particles.update(dt * timeScale, camera.getCamera().position.x, camera.getCamera().position.y, level);
+        particles.update(dt * timeScale, camera.getCamera().position.x, camera.getCamera().position.y, level, currentRoom.index);
+
+        if (dashRippleActive) {
+            dashRippleTimer += dt;
+            if (dashRippleTimer >= 0.24f) {
+                dashRippleActive = false;
+            }
+        }
+        float targetWash = awakening.isAwakeningActive() ? 1.0f : 0.0f;
+        slowMoWash = MathUtils.clamp(slowMoWash + Math.signum(targetWash - slowMoWash) * Math.min(Math.abs(targetWash - slowMoWash), 6.0f * dt), 0f, 1f);
+
         if (particles.consumeDripLanded()) {
             audio.playSfx("drip", 0.50f);
         }
@@ -424,6 +446,15 @@ public class PrologueScene {
         // 4. Interactive hanging vines & floor moss tufts
         flora.render(batch, whitePixel, camera.getCamera().position.x);
 
+        // Slow-motion atmospheric wash behind Moth & Protagonist during Dash Awakening
+        if (slowMoWash > 0.01f && whitePixel != null) {
+            batch.setColor(0.03f, 0.09f, 0.12f, 0.34f * slowMoWash);
+            float cl = camera.getCamera().position.x - PrologueCamera.VIEW_W * 0.5f;
+            float cb = camera.getCamera().position.y - PrologueCamera.VIEW_H * 0.5f;
+            batch.draw(whitePixel, cl, cb, PrologueCamera.VIEW_W, PrologueCamera.VIEW_H);
+            batch.setColor(Color.WHITE);
+        }
+
         // 4b. Animated pixel-art animal guides (soft glow pass + sprite + prompt bubbles)
         batch.flush();
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
@@ -462,6 +493,22 @@ public class PrologueScene {
         batch.flush();
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
         particles.render(batch, whitePixel, true);
+        if (dashRippleActive && whitePixel != null) {
+            float t = MathUtils.clamp(dashRippleTimer / 0.24f, 0f, 1f);
+            float radius = MathUtils.lerp(0.35f, 2.5f, t);
+            float a = 1.0f - t;
+            Color c = t < 0.35f ? ProloguePalette.FLASH_WHITE : ProloguePalette.HAIR_CYAN;
+            batch.setColor(c.r, c.g, c.b, a * 0.85f);
+            final float px = 1.0f / 8.0f;
+            int steps = 20;
+            for (int i = 0; i < steps; i++) {
+                float ang = i * (MathUtils.PI2 / steps);
+                float rx = PrologueCamera.snapToPixel(dashRippleX + MathUtils.cos(ang) * radius);
+                float ry = PrologueCamera.snapToPixel(dashRippleY + MathUtils.sin(ang) * radius);
+                batch.draw(whitePixel, rx, ry, px, px);
+            }
+            batch.setColor(Color.WHITE);
+        }
         batch.flush();
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 
@@ -608,7 +655,7 @@ public class PrologueScene {
         for (int i = 0; i < 120; i++) {
             art.update(FIXED_DT);
             stepFixed(FIXED_DT);
-            particles.update(FIXED_DT, camera.getCamera().position.x, camera.getCamera().position.y, level);
+            particles.update(FIXED_DT, camera.getCamera().position.x, camera.getCamera().position.y, level, target.index);
             Vector2 p = player.getMotor().getPosition();
             for (AnimalGuide animal : animals) {
                 animal.update(FIXED_DT, p.x, p.y, false, false);
