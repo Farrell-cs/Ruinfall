@@ -42,6 +42,10 @@ public class PrologueScene {
     private final PixelParticles particles;
     private final PlayerAvatar avatar;
     private final CaveFlora flora;
+    private final GlowFrog frog;
+    private final CaveGecko gecko;
+    private final CrystalMoth moth;
+    private final AnimalGuide[] animals;
     private final OrthographicCamera pixelUiCam;
     private final FrameBuffer fbo;
     private final Texture whitePixel;
@@ -83,6 +87,10 @@ public class PrologueScene {
         this.art = new PrologueArt();
         this.particles = new PixelParticles();
         this.flora = new CaveFlora(level);
+        this.frog = new GlowFrog();
+        this.gecko = new CaveGecko();
+        this.moth = new CrystalMoth();
+        this.animals = new AnimalGuide[]{ frog, gecko, moth };
 
         this.pixelUiCam = new OrthographicCamera(NATIVE_W, NATIVE_H);
         this.pixelUiCam.position.set(NATIVE_W * 0.5f, NATIVE_H * 0.5f, 0f);
@@ -173,6 +181,9 @@ public class PrologueScene {
         Vector2 pos = player.getMotor().getPosition();
         camera.update(dt, pos.x, pos.y, player.getFacingDirection());
         particles.update(dt * timeScale, camera.getCamera().position.x, camera.getCamera().position.y, level);
+        for (AnimalGuide animal : animals) {
+            animal.update(dt, pos.x, pos.y, false, false);
+        }
     }
 
     private void stepFixed(float dt) {
@@ -325,6 +336,20 @@ public class PrologueScene {
 
         // 4. Interactive hanging vines & floor moss tufts
         flora.render(batch, whitePixel, camera.getCamera().position.x);
+
+        // 4b. Animated pixel-art animal guides (soft glow pass + sprite + prompt bubbles)
+        batch.flush();
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+        for (AnimalGuide animal : animals) {
+            animal.renderGlow(batch, art);
+        }
+        batch.flush();
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+
+        boolean usingPad = player.getInput().isLastInputWasGamepad();
+        for (AnimalGuide animal : animals) {
+            animal.render(batch, art, whitePixel, usingPad);
+        }
 
         // 5. Protagonist sprite, trailing hair, and dash afterimages
         if (deathPhase != DeathPhase.BURST_OUT && deathPhase != DeathPhase.IRIS_CLOSE) {
@@ -490,6 +515,10 @@ public class PrologueScene {
             art.update(FIXED_DT);
             stepFixed(FIXED_DT);
             particles.update(FIXED_DT, camera.getCamera().position.x, camera.getCamera().position.y, level);
+            Vector2 p = player.getMotor().getPosition();
+            for (AnimalGuide animal : animals) {
+                animal.update(FIXED_DT, p.x, p.y, false, false);
+            }
         }
         camera.snapToRoom(target, player.getMotor().getPosition().x, player.getMotor().getPosition().y, 1);
 
@@ -535,6 +564,9 @@ public class PrologueScene {
 
     public void dispose() {
         stopAudio();
+        for (AnimalGuide animal : animals) {
+            animal.dispose();
+        }
         art.dispose();
         fbo.dispose();
     }
