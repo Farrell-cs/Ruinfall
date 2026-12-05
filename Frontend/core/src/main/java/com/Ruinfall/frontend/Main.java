@@ -3,6 +3,7 @@ package com.Ruinfall.frontend;
 import com.Ruinfall.frontend.network.BackendApiClient;
 import com.Ruinfall.frontend.network.LevelIds;
 import com.Ruinfall.frontend.network.PlayerSession;
+import com.Ruinfall.frontend.prologue.PrologueScene;
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
 import com.Ruinfall.frontend.objects.Interactables.CrystalStalactite;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
@@ -47,6 +48,8 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.MathUtils;
@@ -153,6 +156,10 @@ public class Main extends ApplicationAdapter {
     private float pendingStage1CompleteTimer = 0f;
     private int leaderboardRequestSeq = 0;
     private float menuTime = 0f;
+
+    // Stage 0: Bioluminescent Cave Prologue
+    private PrologueScene prologue;
+    private boolean inPrologue = false;
 
     // Stage 2: Crystal Cave + FakeDragon (Eocaecilia)
     private boolean inStage2 = false;
@@ -291,9 +298,31 @@ public class Main extends ApplicationAdapter {
         });
 
         enterTitleScreen();
+
+        boolean snapshotRequested = "1".equals(System.getenv("PROLOGUE_SNAPSHOT"))
+            || (Gdx.files != null && Gdx.files.local("prologue_snapshot.flag").exists());
+        if (snapshotRequested) {
+            runPrologueSnapshots();
+        }
+    }
+
+    private void runPrologueSnapshots() {
+        enterPrologue();
+        java.io.File outDir = new java.io.File(System.getProperty("user.dir"), "../build/prologue_snapshots");
+        outDir.mkdirs();
+        for (int i = 0; i < 4; i++) {
+            Pixmap pm = prologue.captureRoomSnapshot(i, false);
+            PixmapIO.writePNG(new com.badlogic.gdx.files.FileHandle(new java.io.File(outDir, "room" + (i + 1) + ".png")), pm);
+            pm.dispose();
+        }
+        Pixmap dbg = prologue.captureRoomSnapshot(0, true);
+        PixmapIO.writePNG(new com.badlogic.gdx.files.FileHandle(new java.io.File(outDir, "room1_debug.png")), dbg);
+        dbg.dispose();
+        Gdx.app.exit();
     }
 
     public void enterTitleScreen() {
+        exitPrologue();
         setupMenuBackdrop();
         appState = AppState.TITLE_SCREEN;
         isPaused = false;
@@ -306,6 +335,7 @@ public class Main extends ApplicationAdapter {
     }
 
     public void enterMainMenu() {
+        exitPrologue();
         setupMenuBackdrop();
         appState = AppState.MAIN_MENU;
         isPaused = false;
@@ -637,7 +667,34 @@ public class Main extends ApplicationAdapter {
         }
     }
 
+    private void exitPrologue() {
+        inPrologue = false;
+        if (prologue != null) {
+            prologue.stopAudio();
+            prologue.dispose();
+            prologue = null;
+        }
+    }
+
+    public void enterPrologue() {
+        exitPrologue();
+        appState = AppState.PLAYING;
+        isPaused = false;
+        isLevelComplete = false;
+        pendingStage1Complete = false;
+        pendingStage1CompleteTimer = 0f;
+        inStage2 = false;
+        inPrologue = true;
+        leaderboardRequestSeq++;
+        levelTimer.resetAndStart();
+        prologue = new PrologueScene(batch);
+        if (Gdx.graphics != null) {
+            prologue.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        }
+    }
+
     public void enterStage1LushCave() {
+        exitPrologue();
         appState = AppState.PLAYING;
         isPaused = false;
         isLevelComplete = false;
@@ -678,6 +735,7 @@ public class Main extends ApplicationAdapter {
     }
 
     public void enterStage2FakeDragon() {
+        exitPrologue();
         stage2LayoutEpoch++;
         appState = AppState.PLAYING;
         isPaused = false;
@@ -840,12 +898,20 @@ public class Main extends ApplicationAdapter {
             return;
         }
 
-        // Quick stage-selection hotkeys for testing both stages seamlessly
+        if (inPrologue && prologue != null) {
+            renderPrologueFrame(dt);
+            return;
+        }
+
+        // Quick stage-selection hotkeys for testing stages seamlessly
         if (!isLevelComplete && !menuRenderer.isAwaitingKeybind()) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.F1)) {
                 enterStage1LushCave();
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.F2)) {
                 enterStage2FakeDragon();
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.F4)) {
+                enterPrologue();
+                return;
             }
         }
 
@@ -1003,6 +1069,48 @@ public class Main extends ApplicationAdapter {
         }
     }
 
+    private void renderPrologueFrame(float dt) {
+        if (!menuRenderer.isAwaitingKeybind()) {
+            if (Gdx.input.isKeyJustPressed(Input.Keys.F1)) {
+                enterStage1LushCave();
+                return;
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.F2)) {
+                enterStage2FakeDragon();
+                return;
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.F4)) {
+                enterPrologue();
+                return;
+            }
+        }
+
+        if (!menuRenderer.isAwaitingKeybind() && prologue.isPauseJustPressed()) {
+            if (!isPaused) {
+                isPaused = true;
+                menuRenderer.resetPauseState();
+            } else if (menuRenderer.isInControlsSubwindow()) {
+                menuRenderer.closeControlsSubwindow();
+            } else if (menuRenderer.isInPauseSubmenu()) {
+                menuRenderer.backToPauseRoot();
+            } else {
+                isPaused = false;
+            }
+        }
+
+        if (!isPaused) {
+            prologue.update(dt);
+        }
+
+        prologue.render();
+
+        if (isPaused) {
+            menuRenderer.update(dt);
+            MenuOverlayRenderer.MenuAction action = menuRenderer.updateAndRenderPauseMenu(batch);
+            handleMenuAction(action);
+        } else if (prologue.isComplete()) {
+            enterStage1LushCave();
+        }
+    }
+
     private void renderMenuState(float dt) {
         menuTime += dt;
         menuRenderer.update(dt);
@@ -1103,7 +1211,7 @@ public class Main extends ApplicationAdapter {
                 menuRenderer.resetMainMenuState();
                 break;
             case START_STAGE_1:
-                enterStage1LushCave();
+                enterPrologue();
                 break;
             case START_STAGE_2:
             case NEXT_LEVEL:
@@ -1112,7 +1220,9 @@ public class Main extends ApplicationAdapter {
                 break;
             case PLAY_AGAIN:
                 isLevelComplete = false;
-                if (inStage2) {
+                if (inPrologue) {
+                    enterPrologue();
+                } else if (inStage2) {
                     enterStage2FakeDragon();
                 } else {
                     enterStage1LushCave();
@@ -1123,7 +1233,9 @@ public class Main extends ApplicationAdapter {
                 break;
             case RESTART_LEVEL:
                 isPaused = false;
-                if (inStage2) {
+                if (inPrologue) {
+                    enterPrologue();
+                } else if (inStage2) {
                     enterStage2FakeDragon();
                 } else {
                     enterStage1LushCave();
@@ -2355,6 +2467,9 @@ public class Main extends ApplicationAdapter {
             return;
         }
         viewport.update(width, height);
+        if (prologue != null) {
+            prologue.resize(width, height);
+        }
         if (cameraFollow != null && inStage2 && boxRoom != null) {
             cameraFollow.updateWorldBounds(boxRoom.getOuterBounds(), viewport);
         }
@@ -2362,6 +2477,7 @@ public class Main extends ApplicationAdapter {
 
     @Override
     public void dispose() {
+        exitPrologue();
         batch.dispose();
         vfx.dispose();
         atmosphere.dispose();

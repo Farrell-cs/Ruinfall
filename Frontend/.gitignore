@@ -154,6 +154,10 @@ Thumbs.db
 *#*#
 /.kotlin/
 /assets/assets.txt
+generated_audio/
+/assets/generated_audio/
+prologue_snapshot.flag
+/assets/prologue_snapshot.flag
 
 ## Special cases:
 

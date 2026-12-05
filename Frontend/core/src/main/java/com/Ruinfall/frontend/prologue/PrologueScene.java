@@ -1,0 +1,529 @@
+package com.Ruinfall.frontend.prologue;
+
+import com.Ruinfall.frontend.PlayerController;
+import com.Ruinfall.frontend.core.ISolid;
+import com.Ruinfall.frontend.input.PlayerInputHandler;
+import com.Ruinfall.frontend.systems.AssetManager;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.graphics.glutils.FrameBuffer;
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.utils.ScreenUtils;
+
+/**
+ * Orchestrates the 320x180 pixel-art Bioluminescent Cave Prologue stage:
+ * fixed 60 Hz Celeste simulation, discrete room transitions, death iris wipe,
+ * completion sequence, and integer-scaled FrameBuffer rendering.
+ */
+public class PrologueScene {
+    public static final int NATIVE_W = 320;
+    public static final int NATIVE_H = 180;
+    private static final float FIXED_DT = 1.0f / 60.0f;
+
+    private enum DeathPhase {
+        NONE,
+        BURST_OUT,
+        IRIS_CLOSE,
+        IRIS_OPEN
+    }
+
+    private final SpriteBatch batch;
+    private final PrologueLevel level;
+    private final PrologueCamera camera;
+    private final PlayerController player;
+    private final OrthographicCamera pixelUiCam;
+    private final FrameBuffer fbo;
+    private final Texture whitePixel;
+
+    private PrologueRoom currentRoom;
+    private float accumulator = 0f;
+    private float timeScale = 1.0f;
+    private float sceneFreeze = 0f;
+
+    // Death & instant respawn state
+    private DeathPhase deathPhase = DeathPhase.NONE;
+    private float deathTimer = 0f;
+    private float deathOriginX = 0f;
+    private float deathOriginY = 0f;
+    private int deathScreenX = NATIVE_W / 2;
+    private int deathScreenY = NATIVE_H / 2;
+
+    // Completion state
+    private boolean completing = false;
+    private float completeTimer = 0f;
+    private boolean complete = false;
+    private boolean berryCollected = false;
+
+    // Debug toggle
+    private boolean debugEnabled = false;
+
+    // Screen size for integer letterboxed scaling
+    private int screenW = 1280;
+    private int screenH = 720;
+
+    // Simple animation timer for Phase 1 placeholder sprite
+    private float animTimer = 0f;
+
+    public PrologueScene(SpriteBatch batch) {
+        this.batch = batch;
+        this.level = new PrologueLevel();
+        this.camera = new PrologueCamera();
+        this.whitePixel = AssetManager.getInstance().getWhitePixel();
+        AssetManager.getInstance().init();
+
+        this.pixelUiCam = new OrthographicCamera(NATIVE_W, NATIVE_H);
+        this.pixelUiCam.position.set(NATIVE_W * 0.5f, NATIVE_H * 0.5f, 0f);
+        this.pixelUiCam.update();
+
+        this.fbo = new FrameBuffer(Pixmap.Format.RGBA8888, NATIVE_W, NATIVE_H, false);
+        this.fbo.getColorBufferTexture().setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+
+        this.player = new PlayerController();
+        this.player.getInput().setProfile(PlayerInputHandler.Profile.PROLOGUE);
+        this.player.getStats().maxAirJumps = 0;
+        this.player.getStats().jumpBufferTime = 5.0f / 60.0f;
+        this.player.applyConfiguration();
+        this.player.setCanDash(false);
+        this.player.setHitInvulnerabilityEnabled(false);
+        this.player.getMotor().setSolids(level.getLiveSolids());
+
+        this.currentRoom = level.getRooms().get(0);
+        this.player.respawnAt(currentRoom.spawnX, currentRoom.spawnY);
+        this.camera.snapToRoom(currentRoom, currentRoom.spawnX, currentRoom.spawnY, 1);
+
+        this.player.setEventListener(new PlayerController.PlayerEventListener() {
+            @Override
+            public void onJumped(PlayerController.JumpKind kind) {}
+
+            @Override
+            public void onDashed(Vector2 dir) {
+                sceneFreeze = player.getStats().dashFreezeTime;
+                camera.triggerDirectionalShake(dir.x, dir.y, 2.0f, 0.15f);
+            }
+
+            @Override
+            public void onLanded(float impactSpeed) {}
+
+            @Override
+            public void onRespawned() {}
+        });
+
+        if (Gdx.graphics != null) {
+            this.screenW = Math.max(1, Gdx.graphics.getWidth());
+            this.screenH = Math.max(1, Gdx.graphics.getHeight());
+        }
+    }
+
+    public void update(float dt) {
+        if (complete) return;
+        animTimer += dt;
+
+        if (player.getInput().isDebugTogglePressed()) {
+            debugEnabled = !debugEnabled;
+        }
+
+        if (completing) {
+            completeTimer += dt;
+            if (completeTimer >= 1.25f) {
+                complete = true;
+            }
+            return;
+        }
+
+        updateDeathSequence(dt);
+
+        boolean simBlocked = camera.isPanning()
+            || deathPhase == DeathPhase.BURST_OUT
+            || deathPhase == DeathPhase.IRIS_CLOSE;
+
+        if (!simBlocked) {
+            player.updateInput();
+        }
+
+        float clampedDt = Math.min(dt, 0.25f);
+        accumulator += clampedDt * timeScale;
+        while (accumulator >= FIXED_DT) {
+            accumulator -= FIXED_DT;
+            if (!simBlocked) {
+                stepFixed(FIXED_DT);
+            }
+        }
+
+        Vector2 pos = player.getMotor().getPosition();
+        camera.update(dt, pos.x, pos.y, player.getFacingDirection());
+    }
+
+    private void stepFixed(float dt) {
+        if (sceneFreeze > 0f) {
+            sceneFreeze = Math.max(0f, sceneFreeze - dt);
+            player.stepPhysics(dt);
+            return;
+        }
+
+        player.stepPhysics(dt);
+        Vector2 pos = player.getMotor().getPosition();
+        float halfW = player.getMotor().getCurrentColliderSize().x * 0.5f;
+
+        boolean solidsChanged = level.updateCollapsibles(dt, pos.x, pos.y, player.getMotor().isGrounded(), halfW);
+        if (solidsChanged) {
+            player.getMotor().setSolids(level.getLiveSolids());
+        }
+
+        // Check completion trigger at Room 4 exit
+        if (currentRoom.index == 3 && pos.x >= PrologueLevel.EXIT_TRIGGER_X) {
+            completing = true;
+            completeTimer = 0f;
+            return;
+        }
+
+        // Check hazards (thorns or falling below room floor)
+        Rectangle pBox = player.getCoreHitbox();
+        for (Rectangle thorn : level.getThornHazards()) {
+            if (pBox.overlaps(thorn)) {
+                triggerDeath();
+                return;
+            }
+        }
+        if (pos.y < currentRoom.minY() - 1.0f) {
+            triggerDeath();
+            return;
+        }
+
+        // Check room transitions
+        float centerY = pos.y + player.getMotor().getCurrentColliderSize().y * 0.5f;
+        PrologueRoom nextRoom = level.findRoomAt(pos.x, centerY);
+        if (nextRoom != null && nextRoom != currentRoom) {
+            nudgePlayerIntoRoom(currentRoom, nextRoom);
+            currentRoom = nextRoom;
+            Vector2 updatedPos = player.getMotor().getPosition();
+            camera.startRoomTransition(currentRoom, updatedPos.x, updatedPos.y, player.getFacingDirection());
+        }
+    }
+
+    private void nudgePlayerIntoRoom(PrologueRoom prev, PrologueRoom next) {
+        Vector2 pos = player.getMotor().getPosition();
+        float nx = pos.x;
+        float ny = pos.y;
+        if (next.minX() >= prev.maxX() - 0.1f) {
+            nx = Math.max(nx, next.minX() + 0.5f);
+        } else if (next.maxX() <= prev.minX() + 0.1f) {
+            nx = Math.min(nx, next.maxX() - 0.5f);
+        }
+        player.getMotor().teleport(nx, ny);
+    }
+
+    private void triggerDeath() {
+        if (deathPhase != DeathPhase.NONE && deathPhase != DeathPhase.IRIS_OPEN) return;
+        Vector2 pos = player.getMotor().getPosition();
+        deathOriginX = pos.x;
+        deathOriginY = pos.y + player.getMotor().getCurrentColliderSize().y * 0.5f;
+        updateDeathScreenCoords(deathOriginX, deathOriginY);
+        deathPhase = DeathPhase.BURST_OUT;
+        deathTimer = 0f;
+        camera.triggerDirectionalShake(0f, 1f, 3.0f, 0.25f);
+    }
+
+    private void updateDeathScreenCoords(float worldX, float worldY) {
+        OrthographicCamera cam = camera.getCamera();
+        float relX = (worldX - (cam.position.x - PrologueCamera.VIEW_W * 0.5f)) / PrologueCamera.VIEW_W;
+        float relY = (worldY - (cam.position.y - PrologueCamera.VIEW_H * 0.5f)) / PrologueCamera.VIEW_H;
+        deathScreenX = MathUtils.clamp(Math.round(relX * NATIVE_W), 0, NATIVE_W);
+        deathScreenY = MathUtils.clamp(Math.round(relY * NATIVE_H), 0, NATIVE_H);
+    }
+
+    private void updateDeathSequence(float dt) {
+        if (deathPhase == DeathPhase.NONE) return;
+        deathTimer += dt;
+
+        if (deathPhase == DeathPhase.BURST_OUT && deathTimer >= 0.40f) {
+            deathPhase = DeathPhase.IRIS_CLOSE;
+            deathTimer = 0f;
+        } else if (deathPhase == DeathPhase.IRIS_CLOSE && deathTimer >= 0.20f) {
+            performRespawn();
+            deathPhase = DeathPhase.IRIS_OPEN;
+            deathTimer = 0f;
+        } else if (deathPhase == DeathPhase.IRIS_OPEN && deathTimer >= 0.25f) {
+            deathPhase = DeathPhase.NONE;
+            deathTimer = 0f;
+        }
+    }
+
+    private void performRespawn() {
+        level.resetRoomCollapsibles(currentRoom.index);
+        player.getMotor().setSolids(level.getLiveSolids());
+        player.respawnAt(currentRoom.spawnX, currentRoom.spawnY);
+        player.getStamina().refill();
+        player.getDashes().forceRefill();
+        camera.snapToRoom(currentRoom, currentRoom.spawnX, currentRoom.spawnY, 1);
+        updateDeathScreenCoords(currentRoom.spawnX, currentRoom.spawnY + 0.7f);
+        accumulator = 0f;
+        sceneFreeze = 0f;
+    }
+
+    public void render() {
+        renderIntoFbo();
+        drawFboToScreen();
+    }
+
+    private void renderIntoFbo() {
+        fbo.begin();
+        Gdx.gl.glViewport(0, 0, NATIVE_W, NATIVE_H);
+        ScreenUtils.clear(0.055f, 0.063f, 0.133f, 1.0f);
+
+        batch.setProjectionMatrix(camera.getCamera().combined);
+        batch.begin();
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+
+        // Water decor
+        for (Rectangle pool : level.getWaterPools()) {
+            batch.setColor(0.10f, 0.36f, 0.45f, 0.75f);
+            batch.draw(whitePixel, pool.x, pool.y, pool.width, pool.height);
+        }
+
+        // Static solids
+        batch.setColor(0.24f, 0.28f, 0.26f, 1.0f);
+        for (PrologueLevel.StaticSolid s : level.getStaticSolids()) {
+            batch.draw(whitePixel, s.bounds.x, s.bounds.y, s.bounds.width, s.bounds.height);
+        }
+
+        // Collapsing tiles
+        for (CollapsingTile ct : level.getCollapsingTiles()) {
+            if (ct.getState() == CollapsingTile.State.GONE) continue;
+            float rx = PrologueCamera.snapToPixel(ct.getTileX() + ct.getJitterX());
+            float ry = PrologueCamera.snapToPixel(ct.getTileY() + ct.getFallOffsetY() + ct.getJitterY());
+            batch.setColor(0.42f, 0.30f, 0.22f, ct.getAlpha());
+            batch.draw(whitePixel, rx, ry, 1.0f, 1.0f);
+        }
+
+        // Thorns
+        batch.setColor(0.75f, 0.22f, 0.32f, 1.0f);
+        for (Rectangle thorn : level.getThornHazards()) {
+            batch.draw(whitePixel, thorn.x, thorn.y, thorn.width, thorn.height);
+        }
+
+        // Player (hidden during BURST_OUT and IRIS_CLOSE)
+        if (deathPhase != DeathPhase.BURST_OUT && deathPhase != DeathPhase.IRIS_CLOSE) {
+            renderPlayerPlaceholder();
+        }
+
+        // Death / Respawn 8-orb ring
+        if (deathPhase == DeathPhase.BURST_OUT) {
+            float progress = MathUtils.clamp(deathTimer / 0.40f, 0f, 1f);
+            drawOrbs(deathOriginX, deathOriginY, progress * 3.5f, 1f - progress * 0.3f);
+        } else if (deathPhase == DeathPhase.IRIS_OPEN) {
+            float progress = MathUtils.clamp(deathTimer / 0.25f, 0f, 1f);
+            Vector2 pos = player.getMotor().getPosition();
+            drawOrbs(pos.x, pos.y + 0.7f, (1f - progress) * 3.2f, 1f - progress);
+        }
+
+        batch.end();
+
+        // Screen-space pixel UI (320x180)
+        batch.setProjectionMatrix(pixelUiCam.combined);
+        batch.begin();
+        renderIrisWipe();
+        renderCompletionOverlay();
+        renderDebugOverlay();
+        batch.end();
+
+        fbo.end();
+    }
+
+    private void renderPlayerPlaceholder() {
+        Vector2 pos = player.getMotor().getPosition();
+        float px = PrologueCamera.snapToPixel(pos.x - 1.0f);
+        float py = PrologueCamera.snapToPixel(pos.y);
+        Animation<TextureRegion> idle = AssetManager.getInstance().getPlayerAnimation("idle");
+        if (idle != null) {
+            TextureRegion frame = idle.getKeyFrame(animTimer);
+            batch.setColor(Color.WHITE);
+            if (player.getFacingDirection() < 0) {
+                batch.draw(frame, px + 2.0f, py, -2.0f, 2.0f);
+            } else {
+                batch.draw(frame, px, py, 2.0f, 2.0f);
+            }
+        } else {
+            Rectangle box = player.getCoreHitbox();
+            batch.setColor(0.95f, 0.50f, 0.35f, 1.0f);
+            batch.draw(whitePixel, box.x, box.y, box.width, box.height);
+        }
+    }
+
+    private void drawOrbs(float cx, float cy, float radius, float alpha) {
+        if (whitePixel == null) return;
+        batch.setColor(0.30f, 0.95f, 0.85f, alpha);
+        for (int i = 0; i < 8; i++) {
+            float ang = i * (MathUtils.PI2 / 8.0f);
+            float ox = PrologueCamera.snapToPixel(cx + MathUtils.cos(ang) * radius - 0.1875f);
+            float oy = PrologueCamera.snapToPixel(cy + MathUtils.sin(ang) * radius - 0.1875f);
+            batch.draw(whitePixel, ox, oy, 0.375f, 0.375f);
+        }
+        batch.setColor(Color.WHITE);
+    }
+
+    private void renderIrisWipe() {
+        if (whitePixel == null) return;
+        float radius;
+        if (deathPhase == DeathPhase.IRIS_CLOSE) {
+            float t = MathUtils.clamp(deathTimer / 0.20f, 0f, 1f);
+            radius = MathUtils.lerp(200f, 0f, t);
+        } else if (deathPhase == DeathPhase.IRIS_OPEN) {
+            float t = MathUtils.clamp(deathTimer / 0.25f, 0f, 1f);
+            radius = MathUtils.lerp(0f, 200f, t);
+        } else {
+            return;
+        }
+
+        batch.setColor(0f, 0f, 0f, 1f);
+        float r2 = radius * radius;
+        for (int y = 0; y < NATIVE_H; y++) {
+            float dy = y - deathScreenY;
+            float rem = r2 - dy * dy;
+            if (rem <= 0f) {
+                batch.draw(whitePixel, 0, y, NATIVE_W, 1);
+            } else {
+                int dx = (int) Math.sqrt(rem);
+                int leftW = Math.max(0, deathScreenX - dx);
+                int rightX = Math.min(NATIVE_W, deathScreenX + dx);
+                if (leftW > 0) {
+                    batch.draw(whitePixel, 0, y, leftW, 1);
+                }
+                if (rightX < NATIVE_W) {
+                    batch.draw(whitePixel, rightX, y, NATIVE_W - rightX, 1);
+                }
+            }
+        }
+        batch.setColor(Color.WHITE);
+    }
+
+    private void renderCompletionOverlay() {
+        if (!completing || whitePixel == null) return;
+        float alpha = MathUtils.clamp(completeTimer / 1.0f, 0f, 1f);
+        batch.setColor(0f, 0f, 0f, alpha * 0.92f);
+        batch.draw(whitePixel, 0, 0, NATIVE_W, NATIVE_H);
+
+        String title = "PROLOGUE COMPLETE";
+        String sub = "BERRY " + (berryCollected ? "1/1" : "0/1");
+        int titleW = PixelFont.measureWidth(title, 2);
+        int subW = PixelFont.measureWidth(sub, 1);
+        Color col = new Color(0.95f, 0.98f, 0.90f, alpha);
+        Color subCol = berryCollected ? new Color(1.0f, 0.45f, 0.62f, alpha) : new Color(0.55f, 0.85f, 0.82f, alpha);
+        PixelFont.drawShadowed(batch, whitePixel, title, (NATIVE_W - titleW) * 0.5f, 96, 2, col);
+        PixelFont.drawShadowed(batch, whitePixel, sub, (NATIVE_W - subW) * 0.5f, 76, 1, subCol);
+        batch.setColor(Color.WHITE);
+    }
+
+    private void renderDebugOverlay() {
+        if (!debugEnabled || whitePixel == null) return;
+        String txt = "ROOM " + (currentRoom.index + 1) + ": " + currentRoom.name;
+        PixelFont.drawShadowed(batch, whitePixel, txt, 4, NATIVE_H - 9, 1, Color.YELLOW);
+    }
+
+    private void drawFboToScreen() {
+        Gdx.gl.glViewport(0, 0, screenW, screenH);
+        ScreenUtils.clear(0f, 0f, 0f, 1f);
+
+        int intScale = Math.min(screenW / NATIVE_W, screenH / NATIVE_H);
+        float drawW;
+        float drawH;
+        if (intScale >= 1) {
+            drawW = NATIVE_W * intScale;
+            drawH = NATIVE_H * intScale;
+        } else {
+            float fit = Math.min((float) screenW / NATIVE_W, (float) screenH / NATIVE_H);
+            drawW = NATIVE_W * fit;
+            drawH = NATIVE_H * fit;
+        }
+        float drawX = (float) Math.floor((screenW - drawW) * 0.5f);
+        float drawY = (float) Math.floor((screenH - drawH) * 0.5f);
+
+        OrthographicCamera screenCam = new OrthographicCamera(screenW, screenH);
+        screenCam.position.set(screenW * 0.5f, screenH * 0.5f, 0f);
+        screenCam.update();
+
+        batch.setProjectionMatrix(screenCam.combined);
+        batch.begin();
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        batch.setColor(Color.WHITE);
+        Texture fboTex = fbo.getColorBufferTexture();
+        batch.draw(fboTex, drawX, drawY, drawW, drawH, 0f, 0f, 1f, 1f);
+        batch.end();
+
+        // Leave SpriteBatch clean for Main's pause/HUD overlays
+        batch.setColor(Color.WHITE);
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    /**
+     * Captures a 320x180 Pixmap of a specific room for automated visual verification.
+     */
+    public Pixmap captureRoomSnapshot(int roomIndex, boolean withDebug) {
+        PrologueRoom target = level.getRooms().get(MathUtils.clamp(roomIndex, 0, level.getRooms().size() - 1));
+        currentRoom = target;
+        deathPhase = DeathPhase.NONE;
+        completing = false;
+        complete = false;
+        debugEnabled = withDebug;
+        level.resetRoomCollapsibles(target.index);
+        player.getMotor().setSolids(level.getLiveSolids());
+        player.respawnAt(target.spawnX, target.spawnY);
+        camera.snapToRoom(target, target.spawnX, target.spawnY, 1);
+        for (int i = 0; i < 120; i++) {
+            stepFixed(FIXED_DT);
+        }
+        camera.snapToRoom(target, player.getMotor().getPosition().x, player.getMotor().getPosition().y, 1);
+
+        renderIntoFbo();
+        fbo.begin();
+        Pixmap raw = Pixmap.createFromFrameBuffer(0, 0, NATIVE_W, NATIVE_H);
+        fbo.end();
+
+        // Flip vertically because OpenGL framebuffer origin is bottom-left
+        Pixmap flipped = new Pixmap(NATIVE_W, NATIVE_H, Pixmap.Format.RGBA8888);
+        for (int y = 0; y < NATIVE_H; y++) {
+            flipped.drawPixmap(raw, 0, y, 0, NATIVE_H - 1 - y, NATIVE_W, 1);
+        }
+        raw.dispose();
+        return flipped;
+    }
+
+    public void resize(int width, int height) {
+        if (width <= 0 || height <= 0) return;
+        this.screenW = width;
+        this.screenH = height;
+    }
+
+    public boolean isPauseJustPressed() {
+        return player.getInput().isPauseJustPressed();
+    }
+
+    public boolean isComplete() {
+        return complete;
+    }
+
+    public PlayerController getPlayer() {
+        return player;
+    }
+
+    public PrologueLevel getLevel() {
+        return level;
+    }
+
+    public void stopAudio() {
+        // Wired in Phase 4
+    }
+
+    public void dispose() {
+        stopAudio();
+        fbo.dispose();
+    }
+}

@@ -20,8 +20,12 @@ import java.util.EnumMap;
 import java.util.Map;
 
 public class PlayerInputHandler {
+    public enum Profile { DEFAULT, PROLOGUE }
+
     private final Map<GameSettings.Action, Command> actionCommands = new EnumMap<>(GameSettings.Action.class);
     private final Vector2 rawMove = new Vector2();
+    private final GamepadState gamepadState = new GamepadState();
+    private Profile profile = Profile.DEFAULT;
     private int moveX;
     private int moveY;
 
@@ -41,12 +45,24 @@ public class PlayerInputHandler {
     private float jumpBufferDuration = 0.10f;
     private float dashBufferDuration = 0.10f;
 
+    public void setProfile(Profile profile) {
+        this.profile = profile != null ? profile : Profile.DEFAULT;
+    }
+
+    public Profile getProfile() {
+        return profile;
+    }
+
     public void configure(float jumpBuffer, float dashBuffer) {
         jumpBufferDuration = jumpBuffer;
         dashBufferDuration = dashBuffer;
     }
 
     public void update() {
+        if (profile == Profile.PROLOGUE) {
+            updatePrologue();
+            return;
+        }
         GameSettings settings = GameSettings.getInstance();
         int leftKey = settings.getKeybind(GameSettings.Action.MOVE_LEFT);
         int rightKey = settings.getKeybind(GameSettings.Action.MOVE_RIGHT);
@@ -111,9 +127,70 @@ public class PlayerInputHandler {
         toggleDashesPressedThisFrame = Gdx.input.isKeyJustPressed(Input.Keys.T);
     }
 
+    private void updatePrologue() {
+        gamepadState.update();
+
+        boolean kLeft = Gdx.input.isKeyPressed(Input.Keys.LEFT) || Gdx.input.isKeyPressed(Input.Keys.A);
+        boolean kRight = Gdx.input.isKeyPressed(Input.Keys.RIGHT) || Gdx.input.isKeyPressed(Input.Keys.D);
+        boolean kDown = Gdx.input.isKeyPressed(Input.Keys.DOWN) || Gdx.input.isKeyPressed(Input.Keys.S);
+        boolean kUp = Gdx.input.isKeyPressed(Input.Keys.UP) || Gdx.input.isKeyPressed(Input.Keys.W);
+
+        int kx = (kRight ? 1 : 0) - (kLeft ? 1 : 0);
+        int ky = (kUp ? 1 : 0) - (kDown ? 1 : 0);
+
+        boolean kJumpPressed = Gdx.input.isKeyJustPressed(Input.Keys.Z) || Gdx.input.isKeyJustPressed(Input.Keys.SPACE);
+        boolean kJumpHeld = Gdx.input.isKeyPressed(Input.Keys.Z) || Gdx.input.isKeyPressed(Input.Keys.SPACE);
+
+        boolean kDashPressed = Gdx.input.isKeyJustPressed(Input.Keys.X)
+            || Gdx.input.isKeyJustPressed(Input.Keys.SHIFT_LEFT)
+            || Gdx.input.isKeyJustPressed(Input.Keys.SHIFT_RIGHT);
+
+        boolean kGrabHeld = Gdx.input.isKeyPressed(Input.Keys.C)
+            || Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
+            || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
+
+        if (kx != 0 || ky != 0 || kJumpHeld || kDashPressed || kGrabHeld) {
+            gamepadState.clearGamepadFlag();
+        }
+
+        moveX = kx != 0 ? kx : gamepadState.getMoveX();
+        moveY = ky != 0 ? ky : gamepadState.getMoveY();
+        rawMove.set(moveX, moveY);
+
+        if (kJumpPressed || gamepadState.isJumpJustPressed()) {
+            jumpBufferTimer = jumpBufferDuration;
+        }
+        jumpHeld = kJumpHeld || gamepadState.isJumpHeld();
+
+        if (kDashPressed || gamepadState.isDashJustPressed()) {
+            dashBufferTimer = dashBufferDuration;
+            crouchDashBuffered = false;
+        }
+
+        grabActive = kGrabHeld || gamepadState.isGrabHeld();
+        grapplePressed = false;
+        swingPressed = false;
+        bombPressed = false;
+        ultimatePressed = false;
+        toggleDashesPressedThisFrame = false;
+    }
+
+    public boolean isLastInputWasGamepad() {
+        return gamepadState.isLastInputWasGamepad();
+    }
+
+    public boolean isDebugTogglePressed() {
+        boolean keyPressed = Gdx.input != null && Gdx.input.isKeyJustPressed(Input.Keys.F3);
+        return keyPressed || gamepadState.isDebugJustPressed();
+    }
+
     public boolean isPauseJustPressed() {
         int pauseKey = GameSettings.getInstance().getKeybind(GameSettings.Action.PAUSE);
-        return Gdx.input.isKeyJustPressed(pauseKey) || Gdx.input.isKeyJustPressed(Input.Keys.P);
+        boolean keyPause = Gdx.input != null && (Gdx.input.isKeyJustPressed(pauseKey) || Gdx.input.isKeyJustPressed(Input.Keys.P));
+        if (profile == Profile.PROLOGUE) {
+            return keyPause || gamepadState.isPauseJustPressed();
+        }
+        return keyPause;
     }
 
     public void tickBuffers(float dt) {
