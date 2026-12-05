@@ -10,9 +10,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
@@ -40,6 +38,10 @@ public class PrologueScene {
     private final PrologueLevel level;
     private final PrologueCamera camera;
     private final PlayerController player;
+    private final PrologueArt art;
+    private final PixelParticles particles;
+    private final PlayerAvatar avatar;
+    private final CaveFlora flora;
     private final OrthographicCamera pixelUiCam;
     private final FrameBuffer fbo;
     private final Texture whitePixel;
@@ -70,8 +72,7 @@ public class PrologueScene {
     private int screenW = 1280;
     private int screenH = 720;
 
-    // Simple animation timer for Phase 1 placeholder sprite
-    private float animTimer = 0f;
+    private float pebbleSpawnTimer = 0f;
 
     public PrologueScene(SpriteBatch batch) {
         this.batch = batch;
@@ -79,6 +80,9 @@ public class PrologueScene {
         this.camera = new PrologueCamera();
         this.whitePixel = AssetManager.getInstance().getWhitePixel();
         AssetManager.getInstance().init();
+        this.art = new PrologueArt();
+        this.particles = new PixelParticles();
+        this.flora = new CaveFlora(level);
 
         this.pixelUiCam = new OrthographicCamera(NATIVE_W, NATIVE_H);
         this.pixelUiCam.position.set(NATIVE_W * 0.5f, NATIVE_H * 0.5f, 0f);
@@ -98,23 +102,31 @@ public class PrologueScene {
 
         this.currentRoom = level.getRooms().get(0);
         this.player.respawnAt(currentRoom.spawnX, currentRoom.spawnY);
+        this.avatar = new PlayerAvatar(this.player, this.particles);
         this.camera.snapToRoom(currentRoom, currentRoom.spawnX, currentRoom.spawnY, 1);
 
         this.player.setEventListener(new PlayerController.PlayerEventListener() {
             @Override
-            public void onJumped(PlayerController.JumpKind kind) {}
+            public void onJumped(PlayerController.JumpKind kind) {
+                avatar.onJumped();
+            }
 
             @Override
             public void onDashed(Vector2 dir) {
                 sceneFreeze = player.getStats().dashFreezeTime;
                 camera.triggerDirectionalShake(dir.x, dir.y, 2.0f, 0.15f);
+                avatar.onDashed(dir);
             }
 
             @Override
-            public void onLanded(float impactSpeed) {}
+            public void onLanded(float impactSpeed) {
+                avatar.onLanded(impactSpeed);
+            }
 
             @Override
-            public void onRespawned() {}
+            public void onRespawned() {
+                avatar.resetHair();
+            }
         });
 
         if (Gdx.graphics != null) {
@@ -125,7 +137,6 @@ public class PrologueScene {
 
     public void update(float dt) {
         if (complete) return;
-        animTimer += dt;
 
         if (player.getInput().isDebugTogglePressed()) {
             debugEnabled = !debugEnabled;
@@ -140,6 +151,7 @@ public class PrologueScene {
         }
 
         updateDeathSequence(dt);
+        art.update(dt);
 
         boolean simBlocked = camera.isPanning()
             || deathPhase == DeathPhase.BURST_OUT
@@ -160,6 +172,7 @@ public class PrologueScene {
 
         Vector2 pos = player.getMotor().getPosition();
         camera.update(dt, pos.x, pos.y, player.getFacingDirection());
+        particles.update(dt * timeScale, camera.getCamera().position.x, camera.getCamera().position.y, level);
     }
 
     private void stepFixed(float dt) {
@@ -171,12 +184,28 @@ public class PrologueScene {
 
         player.stepPhysics(dt);
         Vector2 pos = player.getMotor().getPosition();
+        Vector2 vel = player.getVelocity();
         float halfW = player.getMotor().getCurrentColliderSize().x * 0.5f;
 
         boolean solidsChanged = level.updateCollapsibles(dt, pos.x, pos.y, player.getMotor().isGrounded(), halfW);
         if (solidsChanged) {
             player.getMotor().setSolids(level.getLiveSolids());
         }
+
+        // Emit bridge/crumble pebbles when tiles shake or break away
+        pebbleSpawnTimer -= dt;
+        boolean allowShakePebble = pebbleSpawnTimer <= 0f;
+        if (allowShakePebble) pebbleSpawnTimer = 0.08f;
+        for (CollapsingTile ct : level.getCollapsingTiles()) {
+            if (ct.consumeJustStartedFalling()) {
+                particles.emitPebbles(ct.getTileX(), ct.getTileY(), 4);
+            } else if (allowShakePebble && ct.getState() == CollapsingTile.State.SHAKING) {
+                particles.emitPebbles(ct.getTileX(), ct.getTileY(), 1);
+            }
+        }
+
+        avatar.update(dt);
+        flora.update(dt, pos.x, pos.y, vel.x, vel.y);
 
         // Check completion trigger at Room 4 exit
         if (currentRoom.index == 3 && pos.x >= PrologueLevel.EXIT_TRIGGER_X) {
@@ -277,42 +306,29 @@ public class PrologueScene {
     private void renderIntoFbo() {
         fbo.begin();
         Gdx.gl.glViewport(0, 0, NATIVE_W, NATIVE_H);
-        ScreenUtils.clear(0.055f, 0.063f, 0.133f, 1.0f);
+        ScreenUtils.clear(ProloguePalette.BG_DEEP.r, ProloguePalette.BG_DEEP.g, ProloguePalette.BG_DEEP.b, 1.0f);
 
         batch.setProjectionMatrix(camera.getCamera().combined);
         batch.begin();
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 
-        // Water decor
-        for (Rectangle pool : level.getWaterPools()) {
-            batch.setColor(0.10f, 0.36f, 0.45f, 0.75f);
-            batch.draw(whitePixel, pool.x, pool.y, pool.width, pool.height);
-        }
+        // 1. Parallax cavern layers
+        art.renderParallax(batch, camera);
 
-        // Static solids
-        batch.setColor(0.24f, 0.28f, 0.26f, 1.0f);
-        for (PrologueLevel.StaticSolid s : level.getStaticSolids()) {
-            batch.draw(whitePixel, s.bounds.x, s.bounds.y, s.bounds.width, s.bounds.height);
-        }
+        // 2. Back decor & additive radial lights
+        art.renderBackDecorAndLights(batch, level, camera, whitePixel,
+            PrologueLevel.BERRY_X, PrologueLevel.BERRY_Y, false,
+            PrologueLevel.CRYSTAL_X, PrologueLevel.CRYSTAL_Y, false);
 
-        // Collapsing tiles
-        for (CollapsingTile ct : level.getCollapsingTiles()) {
-            if (ct.getState() == CollapsingTile.State.GONE) continue;
-            float rx = PrologueCamera.snapToPixel(ct.getTileX() + ct.getJitterX());
-            float ry = PrologueCamera.snapToPixel(ct.getTileY() + ct.getFallOffsetY() + ct.getJitterY());
-            batch.setColor(0.42f, 0.30f, 0.22f, ct.getAlpha());
-            batch.draw(whitePixel, rx, ry, 1.0f, 1.0f);
-        }
+        // 3. Autotiled 8x8 terrain, thorns, and collapsing planks/crumble lips
+        art.renderTiles(batch, level, camera);
 
-        // Thorns
-        batch.setColor(0.75f, 0.22f, 0.32f, 1.0f);
-        for (Rectangle thorn : level.getThornHazards()) {
-            batch.draw(whitePixel, thorn.x, thorn.y, thorn.width, thorn.height);
-        }
+        // 4. Interactive hanging vines & floor moss tufts
+        flora.render(batch, whitePixel, camera.getCamera().position.x);
 
-        // Player (hidden during BURST_OUT and IRIS_CLOSE)
+        // 5. Protagonist sprite, trailing hair, and dash afterimages
         if (deathPhase != DeathPhase.BURST_OUT && deathPhase != DeathPhase.IRIS_CLOSE) {
-            renderPlayerPlaceholder();
+            avatar.render(batch, whitePixel);
         }
 
         // Death / Respawn 8-orb ring
@@ -325,9 +341,20 @@ public class PrologueScene {
             drawOrbs(pos.x, pos.y + 0.7f, (1f - progress) * 3.2f, 1f - progress);
         }
 
+        // 6. Pooled pixel particles (normal then additive glow pass)
+        particles.render(batch, whitePixel, false);
+        batch.flush();
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+        particles.render(batch, whitePixel, true);
+        batch.flush();
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+
+        // 7. Foreground daylight shafts
+        art.renderForegroundLightShafts(batch, level, camera);
+
         batch.end();
 
-        // Screen-space pixel UI (320x180)
+        // 8. Screen-space pixel UI (320x180)
         batch.setProjectionMatrix(pixelUiCam.combined);
         batch.begin();
         renderIrisWipe();
@@ -336,26 +363,6 @@ public class PrologueScene {
         batch.end();
 
         fbo.end();
-    }
-
-    private void renderPlayerPlaceholder() {
-        Vector2 pos = player.getMotor().getPosition();
-        float px = PrologueCamera.snapToPixel(pos.x - 1.0f);
-        float py = PrologueCamera.snapToPixel(pos.y);
-        Animation<TextureRegion> idle = AssetManager.getInstance().getPlayerAnimation("idle");
-        if (idle != null) {
-            TextureRegion frame = idle.getKeyFrame(animTimer);
-            batch.setColor(Color.WHITE);
-            if (player.getFacingDirection() < 0) {
-                batch.draw(frame, px + 2.0f, py, -2.0f, 2.0f);
-            } else {
-                batch.draw(frame, px, py, 2.0f, 2.0f);
-            }
-        } else {
-            Rectangle box = player.getCoreHitbox();
-            batch.setColor(0.95f, 0.50f, 0.35f, 1.0f);
-            batch.draw(whitePixel, box.x, box.y, box.width, box.height);
-        }
     }
 
     private void drawOrbs(float cx, float cy, float radius, float alpha) {
@@ -476,9 +483,13 @@ public class PrologueScene {
         level.resetRoomCollapsibles(target.index);
         player.getMotor().setSolids(level.getLiveSolids());
         player.respawnAt(target.spawnX, target.spawnY);
+        avatar.resetHair();
+        particles.clear();
         camera.snapToRoom(target, target.spawnX, target.spawnY, 1);
         for (int i = 0; i < 120; i++) {
+            art.update(FIXED_DT);
             stepFixed(FIXED_DT);
+            particles.update(FIXED_DT, camera.getCamera().position.x, camera.getCamera().position.y, level);
         }
         camera.snapToRoom(target, player.getMotor().getPosition().x, player.getMotor().getPosition().y, 1);
 
@@ -524,6 +535,7 @@ public class PrologueScene {
 
     public void dispose() {
         stopAudio();
+        art.dispose();
         fbo.dispose();
     }
 }
