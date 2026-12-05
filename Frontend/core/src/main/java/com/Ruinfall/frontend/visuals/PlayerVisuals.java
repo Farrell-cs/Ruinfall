@@ -12,11 +12,6 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 
-/**
- * Renders the player using the pixel-art sprite sheet from AssetManager
- * (with automatic procedural fallback), squash-and-stretch, facing flips,
- * dash-state tinting, low-stamina blink, and ghost trails.
- */
 public class PlayerVisuals implements PlayerController.PlayerEventListener {
     private static final Color ONE_DASH_COLOR = new Color(0.92f, 0.23f, 0.23f, 1.0f);
     private static final Color ZERO_DASH_COLOR = new Color(0.18f, 0.68f, 1.00f, 1.0f);

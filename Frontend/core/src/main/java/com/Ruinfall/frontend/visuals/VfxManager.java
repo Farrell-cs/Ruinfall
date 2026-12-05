@@ -12,13 +12,6 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
-/**
- * Procedural special effects manager for Stage 1 (zero external assets):
- * - Hit-stop (freeze frames on dash, parry, stalactite crush, and boss defeat)
- * - Celeste dash ripple (cyan-to-white expanding ring + short freeze frame)
- * - Celeste spike death burst (8 radial orbs + quick screen wipe + instant respawn)
- * - Parry flash (world-space starburst + expanding ring + screen flash)
- */
 public class VfxManager {
 
     private static class ExpandingRing {

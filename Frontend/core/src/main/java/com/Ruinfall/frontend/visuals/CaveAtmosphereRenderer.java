@@ -14,14 +14,6 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
-/**
- * Procedural Lush Mossy Caverns / Reflection-inspired background renderer (zero external assets):
- * - Deep forest-teal parallax cavern rock silhouettes & pillars
- * - Warm golden-amber diagonal light shafts filtering through ceiling cracks
- * - Glowing jade-amber cave crystals with soft pulsing halos
- * - Gently swaying mossy hanging vines from the cavern ceiling
- * - Camera-culled Celeste-style ambient moss spores, light-shaft motes, water drips/splashes & lava embers
- */
 public class CaveAtmosphereRenderer {
 
     private static final class CeilingDroplet {
