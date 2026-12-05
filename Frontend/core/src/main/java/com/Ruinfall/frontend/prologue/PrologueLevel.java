@@ -402,6 +402,19 @@ public class PrologueLevel {
         return segAFrontActive || segBFrontActive;
     }
 
+    public boolean isStandingOnCollapsingTile(float playerX, float playerY, float halfW) {
+        for (CollapsingTile ct : collapsingTiles) {
+            if (!ct.isSolid()) continue;
+            float top = ct.getTileY() + 1.0f;
+            if (Math.abs(playerY - top) <= 0.1f
+                    && playerX + halfW > ct.getTileX()
+                    && playerX - halfW < ct.getTileX() + 1.0f) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public PrologueRoom findRoomAt(float x, float y) {
         for (PrologueRoom r : rooms) {
             if (r.contains(x, y)) return r;

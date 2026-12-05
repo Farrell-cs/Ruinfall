@@ -46,6 +46,9 @@ public class PrologueScene {
     private final CaveGecko gecko;
     private final CrystalMoth moth;
     private final AnimalGuide[] animals;
+    private final DashCrystal dashCrystal;
+    private final BerryCollectible berry;
+    private final DashAwakeningController awakening;
     private final OrthographicCamera pixelUiCam;
     private final FrameBuffer fbo;
     private final Texture whitePixel;
@@ -91,6 +94,9 @@ public class PrologueScene {
         this.gecko = new CaveGecko();
         this.moth = new CrystalMoth();
         this.animals = new AnimalGuide[]{ frog, gecko, moth };
+        this.dashCrystal = new DashCrystal(PrologueLevel.CRYSTAL_X, PrologueLevel.CRYSTAL_Y);
+        this.berry = new BerryCollectible(PrologueLevel.BERRY_X, PrologueLevel.BERRY_Y);
+        this.awakening = new DashAwakeningController();
 
         this.pixelUiCam = new OrthographicCamera(NATIVE_W, NATIVE_H);
         this.pixelUiCam.position.set(NATIVE_W * 0.5f, NATIVE_H * 0.5f, 0f);
@@ -167,6 +173,18 @@ public class PrologueScene {
 
         if (!simBlocked) {
             player.updateInput();
+            if (currentRoom.index == 3) {
+                Vector2 pPos = player.getMotor().getPosition();
+                boolean isDashing = player.getStateMachine().getCurrentState() == player.getDashState();
+                awakening.update(dt, pPos.x, player.getMotor().isGrounded(), isDashing);
+                if (awakening.consumeJustTriggered()) {
+                    player.setCanDash(true);
+                    player.getDashes().forceRefill();
+                }
+                timeScale = awakening.getTimeScale();
+            } else {
+                timeScale = 1.0f;
+            }
         }
 
         float clampedDt = Math.min(dt, 0.25f);
@@ -182,7 +200,7 @@ public class PrologueScene {
         camera.update(dt, pos.x, pos.y, player.getFacingDirection());
         particles.update(dt * timeScale, camera.getCamera().position.x, camera.getCamera().position.y, level);
         for (AnimalGuide animal : animals) {
-            animal.update(dt, pos.x, pos.y, false, false);
+            animal.update(dt, pos.x, pos.y, awakening.isAwakeningActive(), awakening.isCrossedChasm());
         }
     }
 
@@ -218,6 +236,26 @@ public class PrologueScene {
         avatar.update(dt);
         flora.update(dt, pos.x, pos.y, vel.x, vel.y);
 
+        Rectangle pBox = player.getCoreHitbox();
+        if (dashCrystal.update(dt, pBox, player.getDashes().getCurrentDashes(), player.getDashes().getMaxDashes())) {
+            player.getDashes().forceRefill();
+            particles.emitSparkles(dashCrystal.getX(), dashCrystal.getY(), ProloguePalette.BIO_TEAL, 10);
+        }
+        if (dashCrystal.consumeJustRespawned()) {
+            particles.emitSparkles(dashCrystal.getX(), dashCrystal.getY(), ProloguePalette.FLASH_WHITE, 6);
+        }
+
+        Vector2 hairTip = avatar.getHairTipWorld();
+        boolean onCollapsing = level.isStandingOnCollapsingTile(pos.x, pos.y, halfW);
+        berry.update(dt, pBox, hairTip.x, hairTip.y, player.getMotor().isGrounded(), onCollapsing);
+        if (berry.consumeJustPickedUp()) {
+            particles.emitSparkles(berry.getX(), berry.getY(), ProloguePalette.GLOW_PINK, 8);
+        }
+        if (berry.consumeJustCollected()) {
+            berryCollected = true;
+            particles.emitSparkles(berry.getX(), berry.getY(), ProloguePalette.GLOW_PINK, 14);
+        }
+
         // Check completion trigger at Room 4 exit
         if (currentRoom.index == 3 && pos.x >= PrologueLevel.EXIT_TRIGGER_X) {
             completing = true;
@@ -226,7 +264,6 @@ public class PrologueScene {
         }
 
         // Check hazards (thorns or falling below room floor)
-        Rectangle pBox = player.getCoreHitbox();
         for (Rectangle thorn : level.getThornHazards()) {
             if (pBox.overlaps(thorn)) {
                 triggerDeath();
@@ -301,6 +338,11 @@ public class PrologueScene {
         level.resetRoomCollapsibles(currentRoom.index);
         player.getMotor().setSolids(level.getLiveSolids());
         player.respawnAt(currentRoom.spawnX, currentRoom.spawnY);
+        avatar.resetHair();
+        dashCrystal.reset();
+        berry.resetOnDeath();
+        awakening.resetOnDeath();
+        timeScale = 1.0f;
         player.getStamina().refill();
         player.getDashes().forceRefill();
         camera.snapToRoom(currentRoom, currentRoom.spawnX, currentRoom.spawnY, 1);
@@ -328,8 +370,8 @@ public class PrologueScene {
 
         // 2. Back decor & additive radial lights
         art.renderBackDecorAndLights(batch, level, camera, whitePixel,
-            PrologueLevel.BERRY_X, PrologueLevel.BERRY_Y, false,
-            PrologueLevel.CRYSTAL_X, PrologueLevel.CRYSTAL_Y, false);
+            berry.getX(), berry.getY(), berry.isVisibleInWorld(),
+            dashCrystal.getX(), dashCrystal.getY(), dashCrystal.isActive());
 
         // 3. Autotiled 8x8 terrain, thorns, and collapsing planks/crumble lips
         art.renderTiles(batch, level, camera);
@@ -350,6 +392,10 @@ public class PrologueScene {
         for (AnimalGuide animal : animals) {
             animal.render(batch, art, whitePixel, usingPad);
         }
+
+        // 4c. Dash Crystal & Collectible Berry
+        dashCrystal.render(batch, art);
+        berry.render(batch, art, whitePixel);
 
         // 5. Protagonist sprite, trailing hair, and dash afterimages
         if (deathPhase != DeathPhase.BURST_OUT && deathPhase != DeathPhase.IRIS_CLOSE) {

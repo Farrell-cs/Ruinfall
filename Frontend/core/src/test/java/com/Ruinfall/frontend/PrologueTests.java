@@ -2,12 +2,17 @@ package com.Ruinfall.frontend;
 
 import com.Ruinfall.frontend.core.ISolid;
 import com.Ruinfall.frontend.input.PlayerInputHandler;
+import com.Ruinfall.frontend.prologue.BerryCollectible;
 import com.Ruinfall.frontend.prologue.CollapsingTile;
+import com.Ruinfall.frontend.prologue.DashAwakeningController;
+import com.Ruinfall.frontend.prologue.HairChain;
 import com.Ruinfall.frontend.prologue.PrologueLevel;
 import com.Ruinfall.frontend.prologue.PrologueRoom;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
 
 import java.util.List;
+import java.util.Random;
 
 public class PrologueTests {
     private static final float DT = 1.0f / 60.0f;
@@ -17,6 +22,10 @@ public class PrologueTests {
         testCollapsingTileTiming();
         testBridgeCollapseFront();
         testCoyoteJumpBufferAndNoDoubleJump();
+        testBerryCollectibleLifecycle();
+        testHairChainSegmentBounds();
+        testDashAwakeningTimeScale();
+        testChasmDashFeasibility();
 
         System.out.println("ALL PROLOGUE TESTS PASSED!");
     }
@@ -199,6 +208,170 @@ public class PrologueTests {
         assertTrue(!jumpedLate, "Jump pressed >5 frames before landing does NOT fire on landing");
 
         System.out.println("[PASS] testCoyoteJumpBufferAndNoDoubleJump");
+    }
+
+    private static void testBerryCollectibleLifecycle() {
+        BerryCollectible berry = new BerryCollectible(182.0f, 48.0f);
+        assertTrue(berry.getState() == BerryCollectible.State.IDLE, "Berry starts IDLE");
+
+        // Touch berry
+        Rectangle touchBox = new Rectangle(181.6f, 47.4f, 0.8f, 1.375f);
+        berry.update(DT, touchBox, 180.0f, 48.5f, false, false);
+        assertTrue(berry.getState() == BerryCollectible.State.FOLLOWING, "Berry switches to FOLLOWING on touch");
+
+        // Reset on death while following returns to IDLE
+        berry.resetOnDeath();
+        assertTrue(berry.getState() == BerryCollectible.State.IDLE, "Berry resets to IDLE on death");
+        assertEqual(182.0f, berry.getX(), 0.001f, "Berry returns to anchor X");
+
+        // Touch again, follow, test collapsing ground does NOT collect
+        berry.update(DT, touchBox, 180.0f, 48.5f, false, false);
+        for (int i = 0; i < 30; i++) {
+            berry.update(DT, touchBox, 183.0f, 38.0f, true, true);
+        }
+        assertTrue(berry.getState() == BerryCollectible.State.FOLLOWING, "Does not collect on collapsing ground");
+
+        // Stand on non-collapsing ground for 0.25s -> collects!
+        for (int i = 0; i < 16; i++) {
+            berry.update(DT, touchBox, 183.0f, 38.0f, true, false);
+        }
+        assertTrue(berry.isCollected(), "Collects after 0.25s on solid non-collapsing ground");
+        System.out.println("[PASS] testBerryCollectibleLifecycle");
+    }
+
+    private static void testHairChainSegmentBounds() {
+        HairChain chain = new HairChain();
+        chain.reset(10.0f, 5.0f);
+        Random rng = new Random(42L);
+        float ax = 10.0f;
+        float ay = 5.0f;
+
+        for (int step = 0; step < 300; step++) {
+            float vx = (rng.nextFloat() * 2f - 1f) * 30.0f;
+            float vy = (rng.nextFloat() * 2f - 1f) * 30.0f;
+            ax += vx * DT;
+            ay += vy * DT;
+            chain.update(DT, ax, ay, vx, vy, vx >= 0 ? 1 : -1, step % 2);
+            for (int i = 1; i < HairChain.NODE_COUNT; i++) {
+                float dx = chain.getNodePxX(i) - chain.getNodePxX(i - 1);
+                float dy = chain.getNodePxY(i) - chain.getNodePxY(i - 1);
+                float dist = (float) Math.sqrt(dx * dx + dy * dy);
+                assertTrue(dist <= HairChain.MAX_SEG_LEN_PX + 0.001f,
+                    "Hair segment " + i + " exceeded max length: " + dist);
+            }
+        }
+        System.out.println("[PASS] testHairChainSegmentBounds");
+    }
+
+    private static void testDashAwakeningTimeScale() {
+        DashAwakeningController ctrl = new DashAwakeningController();
+        // Before chasm: stays 1.0
+        ctrl.update(DT, 165.0f, false, false);
+        assertEqual(1.0f, ctrl.getTimeScale(), 0.001f, "Before awakening X, timeScale is 1.0");
+        assertTrue(!ctrl.isAwakeningActive(), "Not active before awakening X");
+
+        // Airborne past 169.5 -> triggers and eases to 0.25 over 0.10s
+        for (int i = 0; i < 10; i++) {
+            ctrl.update(DT, 170.5f, false, false);
+        }
+        assertTrue(ctrl.isAwakeningActive(), "Awakening active");
+        assertTrue(ctrl.isDashUnlocked(), "Dash unlocked");
+        assertEqual(0.25f, ctrl.getTimeScale(), 0.01f, "timeScale reaches 0.25 during slowmo");
+
+        // Dash starts -> ends slowmo and eases back to 1.0 over 0.15s
+        ctrl.update(DT, 171.0f, false, true);
+        assertTrue(!ctrl.isAwakeningActive(), "Awakening ends when dashing");
+        for (int i = 0; i < 15; i++) {
+            ctrl.update(DT, 175.0f, false, false);
+        }
+        assertEqual(1.0f, ctrl.getTimeScale(), 0.01f, "timeScale returns to 1.0 after dash");
+        System.out.println("[PASS] testDashAwakeningTimeScale");
+    }
+
+    private static void testChasmDashFeasibility() {
+        // Run 1: Run off Room 4 crumble lip, jump at edge, hold right, dash right at apex -> MUST land at x >= 182
+        PrologueLevel levelWithDash = new PrologueLevel();
+        PlayerController pDash = createHeadlessProloguePlayer(levelWithDash);
+        pDash.respawnAt(165.5f, 37.0f);
+
+        boolean jumped = false;
+        boolean dashed = false;
+        boolean landedFarSide = false;
+        for (int i = 0; i < 180; i++) {
+            Vector2 pos = pDash.getMotor().getPosition();
+            float halfW = pDash.getMotor().getCurrentColliderSize().x * 0.5f;
+            boolean jumpPress = false;
+            boolean dashPress = false;
+
+            if (!jumped && pos.x >= 168.0f && pDash.getMotor().isGrounded()) {
+                jumpPress = true;
+                jumped = true;
+            }
+            if (jumped && !dashed && !pDash.getMotor().isGrounded() && pos.x > 169.5f && pDash.getVelocity().y <= 0.8f) {
+                pDash.setCanDash(true);
+                pDash.getDashes().forceRefill();
+                dashPress = true;
+                dashed = true;
+            }
+
+            pDash.getInput().setMoveInputForTest(1, 0);
+            pDash.getInput().triggerJumpForTest(jumpPress || (jumped && pDash.getVelocity().y > 0f));
+            if (dashPress) {
+                pDash.getInput().triggerDashForTest(false);
+            }
+            if (pDash.getStateMachine().getCurrentState() != null) {
+                pDash.getStateMachine().getCurrentState().logicUpdate(DT);
+            }
+            pDash.stepPhysics(DT);
+            if (levelWithDash.updateCollapsibles(DT, pos.x, pos.y, pDash.getMotor().isGrounded(), halfW)) {
+                pDash.getMotor().setSolids(levelWithDash.getLiveSolids());
+            }
+
+            pos = pDash.getMotor().getPosition();
+            if (pDash.getMotor().isGrounded() && pos.x >= PrologueLevel.CHASM_LANDING_X) {
+                landedFarSide = true;
+                break;
+            }
+        }
+        assertTrue(jumped && dashed, "Scripted dash run executed both jump and dash");
+        assertTrue(landedFarSide, "Jump + right dash at apex lands on far side x >= 182 (finalX="
+            + pDash.getMotor().getPosition().x + ")");
+
+        // Run 2: Same jump WITHOUT dash -> MUST fall into chasm (x < 182 when y < 36)
+        PrologueLevel levelNoDash = new PrologueLevel();
+        PlayerController pNoDash = createHeadlessProloguePlayer(levelNoDash);
+        pNoDash.respawnAt(165.5f, 37.0f);
+
+        boolean jumpedNoDash = false;
+        boolean fellShort = false;
+        for (int i = 0; i < 180; i++) {
+            Vector2 pos = pNoDash.getMotor().getPosition();
+            float halfW = pNoDash.getMotor().getCurrentColliderSize().x * 0.5f;
+            boolean jumpPress = false;
+            if (!jumpedNoDash && pos.x >= 168.0f && pNoDash.getMotor().isGrounded()) {
+                jumpPress = true;
+                jumpedNoDash = true;
+            }
+            pNoDash.getInput().setMoveInputForTest(1, 0);
+            pNoDash.getInput().triggerJumpForTest(jumpPress || (jumpedNoDash && pNoDash.getVelocity().y > 0f));
+            if (pNoDash.getStateMachine().getCurrentState() != null) {
+                pNoDash.getStateMachine().getCurrentState().logicUpdate(DT);
+            }
+            pNoDash.stepPhysics(DT);
+            if (levelNoDash.updateCollapsibles(DT, pos.x, pos.y, pNoDash.getMotor().isGrounded(), halfW)) {
+                pNoDash.getMotor().setSolids(levelNoDash.getLiveSolids());
+            }
+
+            pos = pNoDash.getMotor().getPosition();
+            if (pos.y < 36.0f && pos.x < PrologueLevel.CHASM_LANDING_X) {
+                fellShort = true;
+                break;
+            }
+        }
+        assertTrue(jumpedNoDash && fellShort, "Jump without dash falls short of landing (x="
+            + pNoDash.getMotor().getPosition().x + ")");
+
+        System.out.println("[PASS] testChasmDashFeasibility");
     }
 
     private static PlayerController createHeadlessProloguePlayer(PrologueLevel level) {
