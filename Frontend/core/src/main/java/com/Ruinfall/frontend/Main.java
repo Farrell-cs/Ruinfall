@@ -1,5 +1,8 @@
 package com.Ruinfall.frontend;
 
+import com.Ruinfall.frontend.network.BackendApiClient;
+import com.Ruinfall.frontend.network.LevelIds;
+import com.Ruinfall.frontend.network.PlayerSession;
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
 import com.Ruinfall.frontend.objects.Interactables.CrystalStalactite;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
@@ -25,6 +28,7 @@ import com.Ruinfall.frontend.systems.BossArenaSession;
 import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.systems.GameSettings;
+import com.Ruinfall.frontend.systems.LevelTimer;
 import com.Ruinfall.frontend.visuals.CameraFollow;
 import com.Ruinfall.frontend.visuals.CaveAtmosphereRenderer;
 import com.Ruinfall.frontend.visuals.EffectManager;
@@ -40,6 +44,7 @@ import com.Ruinfall.frontend.world.LushCaveStage;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
@@ -90,6 +95,10 @@ public class Main extends ApplicationAdapter {
     private WorldHintRenderer hintRenderer;
     private GameHUD gameHud;
     private MenuOverlayRenderer menuRenderer;
+    private BackendApiClient apiClient;
+    private final PlayerSession playerSession = new PlayerSession();
+    private final LevelTimer levelTimer = new LevelTimer();
+    private final GameHUD.TimerHudState timerHudPayload = new GameHUD.TimerHudState();
     private final GameHUD.BossHudState stage1BossHud = new GameHUD.BossHudState();
     private final Rectangle scratchSwingRect = new Rectangle();
     private final Vector2 scratchReleaseVec = new Vector2();
@@ -139,6 +148,10 @@ public class Main extends ApplicationAdapter {
 
     private AppState appState = AppState.TITLE_SCREEN;
     private boolean isPaused = false;
+    private boolean isLevelComplete = false;
+    private boolean pendingStage1Complete = false;
+    private float pendingStage1CompleteTimer = 0f;
+    private int leaderboardRequestSeq = 0;
     private float menuTime = 0f;
 
     // Stage 2: Crystal Cave + FakeDragon (Eocaecilia)
@@ -190,6 +203,23 @@ public class Main extends ApplicationAdapter {
         hintRenderer = new WorldHintRenderer();
         gameHud = new GameHUD();
         menuRenderer = new MenuOverlayRenderer();
+        apiClient = new BackendApiClient();
+        menuRenderer.configureOnlineServices(apiClient, playerSession);
+        if (Gdx.input != null) {
+            Gdx.input.setInputProcessor(new InputAdapter() {
+                @Override
+                public boolean keyTyped(char character) {
+                    return menuRenderer != null && menuRenderer.onKeyTyped(character);
+                }
+            });
+        }
+        apiClient.checkHealth(online -> {
+            if (online) {
+                playerSession.markOnline();
+            } else {
+                playerSession.markOffline(BackendApiClient.OFFLINE_MESSAGE);
+            }
+        });
         GameSettings settings = GameSettings.getInstance();
         AssetManager.getInstance().syncAudioVolumes();
         if (settings.isFullscreen() || settings.getResolution() != GameSettings.Resolution.RES_1280_720) {
@@ -267,6 +297,11 @@ public class Main extends ApplicationAdapter {
         setupMenuBackdrop();
         appState = AppState.TITLE_SCREEN;
         isPaused = false;
+        isLevelComplete = false;
+        pendingStage1Complete = false;
+        pendingStage1CompleteTimer = 0f;
+        leaderboardRequestSeq++;
+        levelTimer.resetStopped();
         menuRenderer.resetTitleState();
     }
 
@@ -274,6 +309,11 @@ public class Main extends ApplicationAdapter {
         setupMenuBackdrop();
         appState = AppState.MAIN_MENU;
         isPaused = false;
+        isLevelComplete = false;
+        pendingStage1Complete = false;
+        pendingStage1CompleteTimer = 0f;
+        leaderboardRequestSeq++;
+        levelTimer.resetStopped();
         menuRenderer.resetMainMenuState();
     }
 
@@ -397,8 +437,14 @@ public class Main extends ApplicationAdapter {
                 emitSparkBurst(boss.getCenterX(), boss.getCenterY(), COLOR_DAZED_SPARK, COLOR_GOLD_TRANSPARENT, 14);
             }
         });
+        bus.subscribe(GameEventBus.GameEvent.BOSS_DEATH_STARTED, (event, payload) -> {
+            if (inStage2) {
+                levelTimer.stopOnComplete();
+            }
+        });
         bus.subscribe(GameEventBus.GameEvent.BOSS_DEFEATED, (event, payload) -> {
             if (payload instanceof WaveMantis boss) {
+                levelTimer.stopOnComplete();
                 vfx.triggerHitStop(0.18f);
                 vfx.triggerScreenFlash(COLOR_MANTIS_WIN_FLASH, 0.65f, 0.35f);
                 vfx.triggerImpactRing(boss.getCenterX(), boss.getCenterY(), Color.GOLD, 6.0f, 0.5f);
@@ -415,9 +461,13 @@ public class Main extends ApplicationAdapter {
                 } else {
                     showBanner("WAVE MANTIS DEFEATED", "CLAIM THE MANTIS CLAW", 3.5f);
                 }
+                pendingStage1Complete = true;
+                pendingStage1CompleteTimer = 1.0f;
             } else if (inStage2) {
+                levelTimer.stopOnComplete();
                 bossSession.onBossDefeated();
                 showBanner("EOCAECILIA DEFEATED", "STAGE 2 COMPLETE", 4.5f);
+                openLevelCompleteOverlay(LevelIds.STAGE_2_FAKE_DRAGON, "STAGE 2: FAKE DRAGON (EOCAECILIA)", false);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.ITEM_COLLECTED, (event, payload) -> {
@@ -590,6 +640,11 @@ public class Main extends ApplicationAdapter {
     public void enterStage1LushCave() {
         appState = AppState.PLAYING;
         isPaused = false;
+        isLevelComplete = false;
+        pendingStage1Complete = false;
+        pendingStage1CompleteTimer = 0f;
+        leaderboardRequestSeq++;
+        levelTimer.resetAndStart();
         inStage2 = false;
         bossSession.reset();
         player.setHitInvulnerabilityEnabled(false);
@@ -626,6 +681,11 @@ public class Main extends ApplicationAdapter {
         stage2LayoutEpoch++;
         appState = AppState.PLAYING;
         isPaused = false;
+        isLevelComplete = false;
+        pendingStage1Complete = false;
+        pendingStage1CompleteTimer = 0f;
+        leaderboardRequestSeq++;
+        levelTimer.resetAndStart();
         inStage2 = true;
         viewport.setWorldSize(STAGE2_VIEW_W, STAGE2_VIEW_H);
         viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
@@ -781,7 +841,7 @@ public class Main extends ApplicationAdapter {
         }
 
         // Quick stage-selection hotkeys for testing both stages seamlessly
-        if (!menuRenderer.isAwaitingKeybind()) {
+        if (!isLevelComplete && !menuRenderer.isAwaitingKeybind()) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.F1)) {
                 enterStage1LushCave();
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.F2)) {
@@ -789,7 +849,7 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        if (!menuRenderer.isAwaitingKeybind() && !vfx.isDeathActive() && player.getInput().isPauseJustPressed()) {
+        if (!isLevelComplete && !menuRenderer.isAwaitingKeybind() && !vfx.isDeathActive() && player.getInput().isPauseJustPressed()) {
             if (!isPaused) {
                 isPaused = true;
                 menuRenderer.resetPauseState();
@@ -802,7 +862,18 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        if (!isPaused) {
+        if (!isPaused && !isLevelComplete) {
+            levelTimer.tick(dt);
+            if (pendingStage1Complete) {
+                pendingStage1CompleteTimer -= dt;
+                if (pendingStage1CompleteTimer <= 0f) {
+                    pendingStage1Complete = false;
+                    openLevelCompleteOverlay(LevelIds.STAGE_1_TUTORIAL, "STAGE 1: LUSH CAVERNS (TUTORIAL)", true);
+                }
+            }
+        }
+
+        if (!isPaused && !isLevelComplete) {
             if (!vfx.isDeathActive()) {
                 player.updateInput();
             }
@@ -825,7 +896,7 @@ public class Main extends ApplicationAdapter {
                         stepStage1Simulation(FIXED_DT);
                     }
                     accumulator -= FIXED_DT;
-                    if (!wasStage2 && inStage2) {
+                    if ((!wasStage2 && inStage2) || isLevelComplete) {
                         accumulator = 0f;
                         break;
                     }
@@ -907,21 +978,25 @@ public class Main extends ApplicationAdapter {
         }
         vfx.renderWorld(camera);
 
-        if (!inStage2 && !isPaused) {
+        if (!inStage2 && !isPaused && !isLevelComplete) {
             hintRenderer.render(batch, camera, stage.getHints(), px, py);
         }
 
         // Single unified screen-space HUD (stage 1 authoritative HUD)
         renderUnifiedHud();
 
-        if (bannerTimer > 0f && !isPaused) {
+        if (bannerTimer > 0f && !isPaused && !isLevelComplete) {
             float alpha = Math.min(1.0f, bannerTimer / Math.min(0.6f, bannerDuration));
             hintRenderer.renderBanner(batch, bannerTitle, bannerSubtitle, alpha);
         }
 
         vfx.renderScreenOverlay();
 
-        if (isPaused) {
+        if (isLevelComplete) {
+            menuRenderer.update(dt);
+            MenuOverlayRenderer.MenuAction action = menuRenderer.updateAndRenderLevelComplete(batch);
+            handleMenuAction(action);
+        } else if (isPaused) {
             menuRenderer.update(dt);
             MenuOverlayRenderer.MenuAction action = menuRenderer.updateAndRenderPauseMenu(batch);
             handleMenuAction(action);
@@ -961,6 +1036,63 @@ public class Main extends ApplicationAdapter {
         handleMenuAction(action);
     }
 
+    private void openLevelCompleteOverlay(String levelId, String levelTitle, boolean hasNextLevel) {
+        if (isLevelComplete) {
+            return;
+        }
+        isLevelComplete = true;
+        isPaused = false;
+        final long finalTimeMs = levelTimer.getElapsedMs();
+        final int seq = ++leaderboardRequestSeq;
+        menuRenderer.openLevelComplete(levelId, levelTitle, finalTimeMs, hasNextLevel);
+
+        if (apiClient == null) {
+            menuRenderer.applyLeaderboardError(BackendApiClient.OFFLINE_MESSAGE, true);
+            return;
+        }
+
+        if (playerSession.isLoggedIn()) {
+            final String activePlayerId = playerSession.getPlayerId();
+            apiClient.submitTime(activePlayerId, levelId, finalTimeMs, submitResult -> {
+                if (seq != leaderboardRequestSeq) return;
+                playerSession.markOnline();
+                menuRenderer.applySubmitTimeResult(submitResult);
+                apiClient.fetchLeaderboard(levelId, 10, activePlayerId, lbResult -> {
+                    if (seq != leaderboardRequestSeq) return;
+                    menuRenderer.applyLeaderboardLoaded(lbResult);
+                }, (err, offline) -> {
+                    if (seq != leaderboardRequestSeq) return;
+                    if (offline) playerSession.markOffline(err);
+                    menuRenderer.applyLeaderboardError(err, offline);
+                });
+            }, (err, offline) -> {
+                if (seq != leaderboardRequestSeq) return;
+                if (offline) {
+                    playerSession.markOffline(err);
+                    menuRenderer.applyLeaderboardError(err, true);
+                } else {
+                    apiClient.fetchLeaderboard(levelId, 10, activePlayerId, lbResult -> {
+                        if (seq != leaderboardRequestSeq) return;
+                        menuRenderer.applyLeaderboardLoaded(lbResult);
+                    }, (lbErr, lbOffline) -> {
+                        if (seq != leaderboardRequestSeq) return;
+                        menuRenderer.applyLeaderboardError(lbErr, lbOffline);
+                    });
+                }
+            });
+        } else {
+            apiClient.fetchLeaderboard(levelId, 10, null, lbResult -> {
+                if (seq != leaderboardRequestSeq) return;
+                playerSession.markOnline();
+                menuRenderer.applyLeaderboardLoaded(lbResult);
+            }, (err, offline) -> {
+                if (seq != leaderboardRequestSeq) return;
+                if (offline) playerSession.markOffline(err);
+                menuRenderer.applyLeaderboardError(err, offline);
+            });
+        }
+    }
+
     private void handleMenuAction(MenuOverlayRenderer.MenuAction action) {
         if (action == null || action == MenuOverlayRenderer.MenuAction.NONE) {
             return;
@@ -974,7 +1106,17 @@ public class Main extends ApplicationAdapter {
                 enterStage1LushCave();
                 break;
             case START_STAGE_2:
+            case NEXT_LEVEL:
+                isLevelComplete = false;
                 enterStage2FakeDragon();
+                break;
+            case PLAY_AGAIN:
+                isLevelComplete = false;
+                if (inStage2) {
+                    enterStage2FakeDragon();
+                } else {
+                    enterStage1LushCave();
+                }
                 break;
             case RESUME:
                 isPaused = false;
@@ -1034,6 +1176,13 @@ public class Main extends ApplicationAdapter {
             stage1BossHud.remainingPillars = 0;
             GameEventBus.getInstance().publish(GameEventBus.GameEvent.HUD_BOSS_UPDATED, stage1BossHud);
         }
+
+        timerHudPayload.visible = (appState == AppState.PLAYING);
+        timerHudPayload.elapsedMs = levelTimer.getElapsedMs();
+        timerHudPayload.running = levelTimer.isRunning() && !isPaused && !isLevelComplete;
+        timerHudPayload.completed = levelTimer.isCompleted();
+        timerHudPayload.levelLabel = inStage2 ? "STAGE 2" : "STAGE 1";
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.HUD_TIMER_UPDATED, timerHudPayload);
 
         gameHud.render(batch);
     }
@@ -1275,7 +1424,7 @@ public class Main extends ApplicationAdapter {
         player.drainDroppedBombs();
 
         // Check Lava Shaft drop -> seamlessly enter Stage 2 (FakeDragon boss stage)
-        if (stage.isLavaShaftOpen() && player.getMotor().getPosition().y < -7.5f) {
+        if (!pendingStage1Complete && !isLevelComplete && stage.isLavaShaftOpen() && player.getMotor().getPosition().y < -7.5f) {
             enterStage2FakeDragon();
             return;
         }

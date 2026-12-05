@@ -1,5 +1,11 @@
 package com.Ruinfall.frontend;
 
+import com.Ruinfall.frontend.network.AuthResult;
+import com.Ruinfall.frontend.network.BackendApiClient;
+import com.Ruinfall.frontend.network.LeaderboardResult;
+import com.Ruinfall.frontend.network.LevelIds;
+import com.Ruinfall.frontend.network.PlayerSession;
+import com.Ruinfall.frontend.network.SubmitTimeResult;
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
 import com.Ruinfall.frontend.objects.Interactables.CrystalStalactite;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
@@ -42,6 +48,7 @@ import com.Ruinfall.frontend.systems.BulletManager;
 import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.systems.GameSettings;
+import com.Ruinfall.frontend.systems.LevelTimer;
 import com.Ruinfall.frontend.systems.StalactitePool;
 import com.Ruinfall.frontend.visuals.CameraFollow;
 import com.Ruinfall.frontend.visuals.CameraShake;
@@ -91,6 +98,7 @@ public class WormBossAndProjectileTests {
         testMultiLayoutTransitionsZeroAllocPoolingAndSixDesignPatterns();
         testCrashSafetyNoCrystalStunStage2BarrelsAndOffscreenTeleports();
         testBossArenaLayoutRedesignNoTallWallsAndStage3OffscreenVerticalEntry();
+        testLevelTimerHudObserverSessionAndApiParsing();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -2931,6 +2939,94 @@ public class WormBossAndProjectileTests {
         bus.unsubscribe(GameEventBus.GameEvent.BOSS_TRANSITION_COMPLETE, entryListener);
         bm.clearAll();
         fx.clearAll();
+    }
+
+    private static void testLevelTimerHudObserverSessionAndApiParsing() {
+        // 1. LevelTimer formatting & lifecycle
+        assertEqual("00:00.000", LevelTimer.formatTimeMs(0L), "LevelTimer formats 0ms");
+        assertEqual("00:09.050", LevelTimer.formatTimeMs(9050L), "LevelTimer formats sub-10s with leading zeros");
+        assertEqual("01:05.432", LevelTimer.formatTimeMs(65432L), "LevelTimer formats minutes, seconds, millis");
+        assertEqual("60:00.000", LevelTimer.formatTimeMs(3600000L), "LevelTimer formats 60m cleanly");
+
+        LevelTimer timer = new LevelTimer();
+        timer.resetAndStart();
+        assertTrue(timer.isRunning() && !timer.isCompleted(), "LevelTimer starts running");
+        timer.tick(0.20f);
+        timer.tick(0.20f);
+        long midMs = timer.getElapsedMs();
+        assertTrue(midMs >= 390L && midMs <= 410L, "LevelTimer accumulates active gameplay time");
+        timer.stopOnComplete();
+        assertTrue(!timer.isRunning() && timer.isCompleted(), "LevelTimer freezes on stopOnComplete");
+        timer.tick(0.25f);
+        assertEqual(midMs, timer.getElapsedMs(), "LevelTimer ignores ticks after stopOnComplete");
+        timer.resetAndStart();
+        assertEqual(0L, timer.getElapsedMs(), "LevelTimer resets cleanly to 0ms");
+
+        // 2. GameHUD observer receives HUD_TIMER_UPDATED in headless mode
+        GameHUD hud = new GameHUD();
+        GameHUD.TimerHudState timerState = new GameHUD.TimerHudState();
+        timerState.visible = true;
+        timerState.elapsedMs = 12345L;
+        timerState.running = false;
+        timerState.completed = true;
+        timerState.levelLabel = "STAGE 2";
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.HUD_TIMER_UPDATED, timerState);
+        assertTrue(hud.isObservedTimerVisible(), "GameHUD observes timer visibility");
+        assertEqual(12345L, hud.getObservedTimerMs(), "GameHUD observes timer milliseconds");
+        assertTrue(!hud.isObservedTimerRunning() && hud.isObservedTimerCompleted(),
+            "GameHUD observes completed timer state");
+        hud.dispose();
+
+        // 3. GameSettings backend URL normalization & PlayerSession transitions
+        GameSettings settings = GameSettings.getInstance();
+        String originalUrl = settings.getBackendBaseUrl();
+        assertEqual(GameSettings.DEFAULT_BACKEND_BASE_URL, originalUrl,
+            "GameSettings defaults backend URL to http://localhost:8080");
+        settings.setBackendBaseUrl("http://127.0.0.1:9090///");
+        assertEqual("http://127.0.0.1:9090", settings.getBackendBaseUrl(),
+            "GameSettings strips trailing slashes from backend URL");
+        settings.setBackendBaseUrl(originalUrl);
+
+        PlayerSession session = new PlayerSession();
+        assertTrue(!session.isLoggedIn(), "PlayerSession starts signed out");
+        session.login("uuid-123", "Runner");
+        assertTrue(session.isLoggedIn() && "Runner".equals(session.getUsername()),
+            "PlayerSession logs in cleanly");
+        session.logout();
+        assertTrue(!session.isLoggedIn() && session.getPlayerId() == null,
+            "PlayerSession logs out cleanly");
+        session.markOffline("Offline mode - scores won't be saved");
+        assertTrue(session.isOfflineMode(), "PlayerSession tracks offline status");
+
+        // 4. BackendApiClient JSON parsing & headless offline safety
+        AuthResult auth = BackendApiClient.parseAuthResult("{\"playerId\":\"p-1\",\"username\":\"CavernPro\"}");
+        assertEqual("p-1", auth.playerId, "Parses AuthResult playerId");
+        assertEqual("CavernPro", auth.username, "Parses AuthResult username");
+
+        SubmitTimeResult submit = BackendApiClient.parseSubmitTimeResult(
+            "{\"entryId\":\"e-1\",\"levelId\":\"" + LevelIds.STAGE_1_TUTORIAL
+            + "\",\"completionTimeMs\":24100,\"personalBestMs\":24100,\"isNewPersonalBest\":true,\"rank\":2}"
+        );
+        assertEqual(24100L, submit.completionTimeMs, "Parses SubmitTimeResult completionTimeMs");
+        assertTrue(submit.isNewPersonalBest, "Parses SubmitTimeResult isNewPersonalBest");
+        assertEqual(2, submit.rank, "Parses SubmitTimeResult rank");
+
+        LeaderboardResult lb = BackendApiClient.parseLeaderboardResult(
+            "{\"levelId\":\"" + LevelIds.STAGE_1_TUTORIAL + "\","
+            + "\"entries\":[{\"rank\":1,\"playerId\":\"p-2\",\"username\":\"Ace\",\"completionTimeMs\":19500,\"achievedAt\":\"2026-12-05T10:00:00\"}],"
+            + "\"playerBest\":{\"playerId\":\"p-1\",\"username\":\"CavernPro\",\"completionTimeMs\":24100,\"rank\":2,\"achievedAt\":\"2026-12-05T10:01:00\"}}"
+        );
+        assertEqual(1, lb.entries.size(), "Parses LeaderboardResult entries");
+        assertEqual("Ace", lb.entries.get(0).username, "Parses entry username");
+        assertTrue(lb.playerBest != null && lb.playerBest.rank == 2, "Parses optional playerBest");
+        assertEqual("Invalid username or password",
+            BackendApiClient.extractErrorMessage("{\"error\":\"Invalid username or password\"}", "fallback"),
+            "Extracts backend error message");
+
+        BackendApiClient client = new BackendApiClient();
+        final boolean[] offlineHit = {false};
+        client.login("a", "b", r -> {}, (msg, offline) -> offlineHit[0] = offline);
+        assertTrue(offlineHit[0], "BackendApiClient fails safely to offline callback when Gdx.net == null");
     }
 
     private static void assertNoTallInteriorWalls(BoxRoom room, String label) {

@@ -131,8 +131,10 @@ public class GameSettings {
         }
     }
 
+    public static final String DEFAULT_BACKEND_BASE_URL = "http://localhost:8080";
     private static final String PREFS_NAME = "ruinfall_settings";
     private static final String PREF_HAS_SHOCKWAVE_ULTIMATE = "hasShockwaveUltimate";
+    private static final String PREF_BACKEND_BASE_URL = "backendBaseUrl";
     private static GameSettings instance;
 
     private float masterVolume = 1.0f;
@@ -142,6 +144,7 @@ public class GameSettings {
     private Resolution resolution = Resolution.RES_1280_720;
     private boolean fullscreen = false;
     private boolean hasShockwaveUltimate = false;
+    private String backendBaseUrl = DEFAULT_BACKEND_BASE_URL;
     private final EnumMap<Action, Integer> keybinds = new EnumMap<>(Action.class);
 
     private GameSettings() {
@@ -277,6 +280,26 @@ public class GameSettings {
         }
     }
 
+    public String getBackendBaseUrl() {
+        return sanitizeBackendBaseUrl(backendBaseUrl);
+    }
+
+    public void setBackendBaseUrl(String url) {
+        this.backendBaseUrl = sanitizeBackendBaseUrl(url);
+        save();
+    }
+
+    private static String sanitizeBackendBaseUrl(String url) {
+        if (url == null) {
+            return DEFAULT_BACKEND_BASE_URL;
+        }
+        String trimmed = url.trim();
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        return trimmed.isEmpty() ? DEFAULT_BACKEND_BASE_URL : trimmed;
+    }
+
     /**
      * Grants the post-tutorial Shockwave Ultimate ability. Returns {@code true} only on
      * the first unlock transition so callers can surface a celebration banner.
@@ -334,6 +357,7 @@ public class GameSettings {
         this.vfxIntensity = VfxIntensity.FULL;
         this.resolution = Resolution.RES_1280_720;
         this.fullscreen = false;
+        this.backendBaseUrl = DEFAULT_BACKEND_BASE_URL;
         for (Action a : Action.values()) {
             keybinds.put(a, a.getDefaultKey());
         }
@@ -368,6 +392,7 @@ public class GameSettings {
         }
         fullscreen = prefs.getBoolean("fullscreen", false);
         hasShockwaveUltimate = prefs.getBoolean(PREF_HAS_SHOCKWAVE_ULTIMATE, false);
+        backendBaseUrl = sanitizeBackendBaseUrl(prefs.getString(PREF_BACKEND_BASE_URL, DEFAULT_BACKEND_BASE_URL));
         for (Action a : Action.values()) {
             int code = prefs.getInteger("key_" + a.name(), a.getDefaultKey());
             if (code > 0) {
@@ -388,6 +413,7 @@ public class GameSettings {
         prefs.putString("resolution", resolution.name());
         prefs.putBoolean("fullscreen", fullscreen);
         prefs.putBoolean(PREF_HAS_SHOCKWAVE_ULTIMATE, hasShockwaveUltimate);
+        prefs.putString(PREF_BACKEND_BASE_URL, getBackendBaseUrl());
         for (Action a : Action.values()) {
             prefs.putInteger("key_" + a.name(), getKeybind(a));
         }

@@ -6,6 +6,11 @@
       <excludeFolder url="file://$MODULE_DIR$/../../../Frontend/core/.gradle" />
       <excludeFolder url="file://$MODULE_DIR$/../../../Frontend/core/build" />
     </content>
+    <content url="file://$MODULE_DIR$/../../../Frontend/core">
+      <excludeFolder url="file://$MODULE_DIR$/../../../Frontend/core/.gradle" />
+      <excludeFolder url="file://$MODULE_DIR$/../../../Frontend/core/build" />
+    </content>
+    <content url="file://$MODULE_DIR$/../../../Frontend/core" />
     <orderEntry type="jdk" jdkName="17" jdkType="JavaSDK" />
     <orderEntry type="sourceFolder" forTests="false" />
   </component>

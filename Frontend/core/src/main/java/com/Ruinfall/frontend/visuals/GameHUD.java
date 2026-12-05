@@ -1,6 +1,7 @@
 package com.Ruinfall.frontend.visuals;
 
 import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.systems.LevelTimer;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -88,6 +89,26 @@ public class GameHUD implements GameEventBus.GameEventListener {
         }
     }
 
+    /**
+     * Reusable mutable speedrun timer HUD snapshot published via {@link GameEventBus}.
+     */
+    public static final class TimerHudState {
+        public boolean visible = false;
+        public long elapsedMs = 0L;
+        public boolean running = false;
+        public boolean completed = false;
+        public String levelLabel = "";
+
+        public void copyFrom(TimerHudState other) {
+            if (other == null) return;
+            this.visible = other.visible;
+            this.elapsedMs = Math.max(0L, other.elapsedMs);
+            this.running = other.running;
+            this.completed = other.completed;
+            this.levelLabel = other.levelLabel != null ? other.levelLabel : "";
+        }
+    }
+
     private static final Color AIR_JUMP_READY_COLOR = new Color(0.88f, 0.98f, 1.0f, 0.96f);
     private static final Color AIR_JUMP_USED_COLOR = new Color(0.16f, 0.22f, 0.26f, 0.75f);
     private static final Color BOMB_READY_COLOR = new Color(1.0f, 0.82f, 0.22f, 0.96f);
@@ -107,6 +128,7 @@ public class GameHUD implements GameEventBus.GameEventListener {
 
     private final PlayerHudState playerState = new PlayerHudState();
     private final BossHudState bossState = new BossHudState();
+    private final TimerHudState timerState = new TimerHudState();
 
     // Cached string buffers to avoid per-frame concatenations
     private String cachedUltKey = null;
@@ -118,6 +140,9 @@ public class GameHUD implements GameEventBus.GameEventListener {
     private int cachedBossPillars = -1;
     private boolean cachedBossFinisher = false;
     private String cachedBossHeader = "";
+    private long cachedTimerMs = -1L;
+    private final StringBuilder cachedTimerBuilder = new StringBuilder(12);
+    private String cachedTimerText = "00:00.000";
 
     private float animTime = 0f;
     private int notificationCount = 0;
@@ -130,12 +155,14 @@ public class GameHUD implements GameEventBus.GameEventListener {
         GameEventBus bus = GameEventBus.getInstance();
         bus.subscribe(GameEventBus.GameEvent.HUD_PLAYER_UPDATED, this);
         bus.subscribe(GameEventBus.GameEvent.HUD_BOSS_UPDATED, this);
+        bus.subscribe(GameEventBus.GameEvent.HUD_TIMER_UPDATED, this);
     }
 
     public void unsubscribe() {
         GameEventBus bus = GameEventBus.getInstance();
         bus.unsubscribe(GameEventBus.GameEvent.HUD_PLAYER_UPDATED, this);
         bus.unsubscribe(GameEventBus.GameEvent.HUD_BOSS_UPDATED, this);
+        bus.unsubscribe(GameEventBus.GameEvent.HUD_TIMER_UPDATED, this);
     }
 
     @Override
@@ -145,6 +172,9 @@ public class GameHUD implements GameEventBus.GameEventListener {
             notificationCount++;
         } else if (event == GameEventBus.GameEvent.HUD_BOSS_UPDATED && payload instanceof BossHudState state) {
             bossState.copyFrom(state);
+            notificationCount++;
+        } else if (event == GameEventBus.GameEvent.HUD_TIMER_UPDATED && payload instanceof TimerHudState state) {
+            timerState.copyFrom(state);
             notificationCount++;
         }
     }
@@ -287,6 +317,24 @@ public class GameHUD implements GameEventBus.GameEventListener {
         boolean ultReady = showUltimate && ultimateCooldownProgress >= 0.999f;
         float ultReadyPulse = ultReady ? (0.5f + 0.5f * MathUtils.sin(animTime * 6.5f)) : 0f;
 
+        boolean showTimer = timerState.visible;
+        if (showTimer && timerState.elapsedMs != cachedTimerMs) {
+            cachedTimerMs = timerState.elapsedMs;
+            LevelTimer.formatTimeMs(cachedTimerMs, cachedTimerBuilder);
+            cachedTimerText = cachedTimerBuilder.toString();
+        }
+        float timerPadX = 12f * uiScale;
+        float timerPadY = 8f * uiScale;
+        float timerW = 148f * uiScale;
+        float timerH = 44f * uiScale;
+        if (showTimer) {
+            font.getData().setScale(1.22f * uiScale);
+            layout.setText(font, cachedTimerText);
+            timerW = Math.max(timerW, layout.width + timerPadX * 2f);
+        }
+        float timerX = screenW - margin - timerW;
+        float timerY = screenH - margin - timerH;
+
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 
@@ -410,6 +458,22 @@ public class GameHUD implements GameEventBus.GameEventListener {
             shapeRenderer.rect(bossBarX, bossBarY + bossBarH - 3f * uiScale, fillW, 2f * uiScale);
         }
 
+        // Top-right speedrun stopwatch pill
+        if (showTimer) {
+            shapeRenderer.setColor(0.01f, 0.03f, 0.04f, 0.55f);
+            shapeRenderer.rect(timerX + 2f * uiScale, timerY - 2f * uiScale, timerW, timerH);
+            shapeRenderer.setColor(0.04f, 0.09f, 0.11f, 0.84f);
+            shapeRenderer.rect(timerX, timerY, timerW, timerH);
+            if (timerState.completed) {
+                shapeRenderer.setColor(1.0f, 0.88f, 0.35f, 0.96f);
+            } else if (timerState.running) {
+                shapeRenderer.setColor(0.38f, 0.84f, 0.56f, 0.80f);
+            } else {
+                shapeRenderer.setColor(0.45f, 0.58f, 0.62f, 0.72f);
+            }
+            shapeRenderer.rect(timerX, timerY + timerH - 2f * uiScale, timerW, 2f * uiScale);
+        }
+
         shapeRenderer.end();
 
         // Pip & Bar Outlines
@@ -433,6 +497,10 @@ public class GameHUD implements GameEventBus.GameEventListener {
         if (bossAwake && bossMaxHp > 0) {
             shapeRenderer.setColor(bossFinisherLocked ? Color.WHITE : BOSS_OUTLINE_COLOR);
             shapeRenderer.rect(bossBarX - 4f * uiScale, bossBarY - 4f * uiScale, bossBarW + 8f * uiScale, bossBarH + 8f * uiScale);
+        }
+        if (showTimer) {
+            shapeRenderer.setColor(timerState.completed ? BOSS_LABEL_COLOR : BOSS_OUTLINE_COLOR);
+            shapeRenderer.rect(timerX, timerY, timerW, timerH);
         }
         shapeRenderer.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
@@ -471,6 +539,29 @@ public class GameHUD implements GameEventBus.GameEventListener {
             font.setColor(bossFinisherLocked ? Color.WHITE : BOSS_LABEL_COLOR);
             font.draw(batch, layout, (screenW - layout.width) * 0.5f, bossBarY + bossBarH + 22f * uiScale);
         }
+
+        if (showTimer) {
+            String stageTxt = (timerState.levelLabel != null && !timerState.levelLabel.isEmpty())
+                    ? timerState.levelLabel
+                    : "TIME";
+            font.getData().setScale(0.72f * uiScale);
+            layout.setText(font, stageTxt);
+            font.setColor(timerState.completed ? ULT_STATUS_READY : ULT_TEXT_READY);
+            font.draw(batch, layout, timerX + timerW - layout.width - timerPadX, timerY + timerH - timerPadY);
+
+            font.getData().setScale(1.22f * uiScale);
+            layout.setText(font, cachedTimerText);
+            if (timerState.completed) {
+                font.setColor(1.0f, 0.92f, 0.45f, 1.0f);
+            } else if (!timerState.running) {
+                font.setColor(0.72f, 0.80f, 0.82f, 0.92f);
+            } else {
+                font.setColor(Color.WHITE);
+            }
+            font.draw(batch, layout, timerX + timerW - layout.width - timerPadX, timerY + timerPadY + layout.height);
+        }
+
+        font.getData().setScale(1.0f);
         font.setColor(Color.WHITE);
         batch.end();
     }
@@ -499,5 +590,9 @@ public class GameHUD implements GameEventBus.GameEventListener {
     public String getObservedBossName() { return bossState.bossName; }
     public boolean isObservedBossShielded() { return bossState.bossShielded; }
     public boolean isObservedBossFinisherLocked() { return bossState.bossFinisherLocked; }
+    public long getObservedTimerMs() { return timerState.elapsedMs; }
+    public boolean isObservedTimerRunning() { return timerState.running; }
+    public boolean isObservedTimerCompleted() { return timerState.completed; }
+    public boolean isObservedTimerVisible() { return timerState.visible; }
     public int getNotificationCount() { return notificationCount; }
 }
