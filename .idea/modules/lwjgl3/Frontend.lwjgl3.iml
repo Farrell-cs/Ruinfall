@@ -6,6 +6,11 @@
       <excludeFolder url="file://$MODULE_DIR$/../../../Frontend/lwjgl3/.gradle" />
       <excludeFolder url="file://$MODULE_DIR$/../../../Frontend/lwjgl3/build" />
     </content>
+    <content url="file://$MODULE_DIR$/../../../Frontend/lwjgl3">
+      <excludeFolder url="file://$MODULE_DIR$/../../../Frontend/lwjgl3/.gradle" />
+      <excludeFolder url="file://$MODULE_DIR$/../../../Frontend/lwjgl3/build" />
+    </content>
+    <content url="file://$MODULE_DIR$/../../../Frontend/lwjgl3" />
     <orderEntry type="jdk" jdkName="17" jdkType="JavaSDK" />
     <orderEntry type="sourceFolder" forTests="false" />
   </component>

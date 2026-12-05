@@ -1,0 +1,5 @@
+# Alternative to Backend/.env: copy to application-local.properties (same folder, git-ignored)
+# and fill in your PostgreSQL / Neon credentials.
+spring.datasource.url=jdbc:postgresql://<host>/<database>?sslmode=require&channelBinding=require
+spring.datasource.username=<user>
+spring.datasource.password=<password>

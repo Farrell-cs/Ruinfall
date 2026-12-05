@@ -79,7 +79,8 @@ public class GameEventBus {
         BOSS_BLINK,
         BULLET_HIT,
         HUD_PLAYER_UPDATED,
-        HUD_BOSS_UPDATED
+        HUD_BOSS_UPDATED,
+        HUD_TIMER_UPDATED
     }
 
     // ------------------------------------------------------------------ //
