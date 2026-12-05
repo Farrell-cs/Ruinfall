@@ -94,17 +94,17 @@ public class PrologueArt {
 
             for (int v = 0; v < 3; v++) {
                 Pixmap pm = new Pixmap(8, 8, Pixmap.Format.RGBA8888);
-                // Base dark wet earth with non-repeating organic dithering & roots/pebbles
+                // Clean stage-1-tutorial carved deep forest-teal stone with subtle masonry seams
                 for (int y = 0; y < 8; y++) {
                     for (int x = 0; x < 8; x++) {
-                        int n = (x * 37 + y * 91 + v * 53 + mask * 29) ^ ((x + 3) * (y + 5) * (v + 1));
-                        int h = Math.abs(n) & 15;
-                        if (h < 3) {
-                            pm.setColor(ProloguePalette.EARTH_MID);
-                        } else if (h == 4 && ((x + v) % 2 == 0)) {
-                            pm.setColor(ProloguePalette.EARTH_ROOT);
-                        } else if (h == 11) {
+                        boolean hSeam = (y == 4 && v != 2) || (y == 7 && v == 2);
+                        boolean vSeam = (x == ((v * 3 + 2) % 8) && y >= 4) || (x == ((v * 2 + 5) % 8) && y < 4);
+                        if (hSeam || vSeam) {
                             pm.setColor(ProloguePalette.LIME_DARK);
+                        } else if (((x + y * 3 + v) % 7 == 0) && (x % 2 == 0)) {
+                            pm.setColor(ProloguePalette.EARTH_MID);
+                        } else if ((x == 1 && y == 1 && v == 0) || (x == 5 && y == 5 && v == 1)) {
+                            pm.setColor(ProloguePalette.EARTH_ROOT);
                         } else {
                             pm.setColor(ProloguePalette.EARTH_DARK);
                         }
@@ -112,16 +112,16 @@ public class PrologueArt {
                     }
                 }
 
-                // Limestone rim on exposed E/S/W faces
+                // Carved stone rim on exposed E/S/W faces
                 if (openW) {
                     for (int y = 0; y < 8; y++) {
-                        pm.setColor((y + v) % 3 == 0 ? ProloguePalette.LIME_DARK : ProloguePalette.LIME_MID);
+                        pm.setColor((y + v) % 4 == 0 ? ProloguePalette.LIME_MID : ProloguePalette.LIME_LIGHT);
                         pm.drawPixel(0, y);
                     }
                 }
                 if (openE) {
                     for (int y = 0; y < 8; y++) {
-                        pm.setColor((y + v) % 3 == 0 ? ProloguePalette.LIME_DARK : ProloguePalette.LIME_MID);
+                        pm.setColor((y + v) % 4 == 0 ? ProloguePalette.LIME_MID : ProloguePalette.LIME_LIGHT);
                         pm.drawPixel(7, y);
                     }
                 }
@@ -129,14 +129,10 @@ public class PrologueArt {
                     for (int x = 0; x < 8; x++) {
                         pm.setColor((x + v) % 2 == 0 ? ProloguePalette.LIME_DARK : ProloguePalette.LIME_MID);
                         pm.drawPixel(x, 7);
-                        if ((x + v) % 4 == 1) {
-                            pm.setColor(ProloguePalette.LIME_DARK);
-                            pm.drawPixel(x, 6);
-                        }
                     }
                 }
 
-                // Bright 2-px emerald moss top edge when top is open (y=0,1 in Pixmap top-down)
+                // Bright 2-px jade moss top edge + stoneHighlight inner bevel beneath when top is open
                 if (openN) {
                     for (int x = 0; x < 8; x++) {
                         boolean highlight = ((x + v) % 3 != 0);
@@ -147,9 +143,12 @@ public class PrologueArt {
                         if ((x * 5 + v) % 4 == 0) {
                             pm.setColor(ProloguePalette.MOSS_DARK);
                             pm.drawPixel(x, 2);
+                        } else {
+                            pm.setColor(ProloguePalette.LIME_LIGHT);
+                            pm.drawPixel(x, 2);
                         }
                     }
-                    // Hanging moss drips over open left/right edges
+                    // Overhanging jade moss drips at open corners
                     if (openW) {
                         pm.setColor(ProloguePalette.MOSS_MID);
                         pm.drawPixel(0, 2);
@@ -196,16 +195,16 @@ public class PrologueArt {
         }, thornPal);
 
         Map<Character, Color> bridgePal = new HashMap<>();
-        bridgePal.put('r', ProloguePalette.EARTH_ROOT);
-        bridgePal.put('e', ProloguePalette.EARTH_MID);
+        bridgePal.put('r', Color.valueOf("3d4f49ff"));
+        bridgePal.put('e', Color.valueOf("2a3a36ff"));
         bridgePal.put('d', ProloguePalette.EARTH_DARK);
         bridgePal.put('m', ProloguePalette.MOSS_MID);
         bridgePal.put('l', ProloguePalette.MOSS_LIGHT);
-        bridgePal.put('k', ProloguePalette.LIME_MID);
+        bridgePal.put('k', ProloguePalette.LIME_LIGHT);
 
         bridgeTile = sprite(new String[]{
             "lmrrlrml",
-            "rrrrrrrr",
+            "kkkkkkkk",
             "eeddddee",
             "dmkddkmd",
             "dddddddd",
@@ -250,14 +249,14 @@ public class PrologueArt {
     }
 
     private void buildParallaxLayers() {
-        // L0: Banded static indigo cavern gradient (no smooth gradient)
+        // L0: Banded deep forest-teal cavern backdrop (matching stage-1-tutorial mood)
         Pixmap p0 = new Pixmap(320, 180, Pixmap.Format.RGBA8888);
         Color[] bands = {
-            Color.valueOf("0a0c1bff"),
-            Color.valueOf("0e1022ff"),
-            Color.valueOf("13172eff"),
-            Color.valueOf("181d38ff"),
-            Color.valueOf("1d2342ff")
+            Color.valueOf("071217ff"),
+            Color.valueOf("08141aff"),
+            Color.valueOf("0b1a20ff"),
+            Color.valueOf("0e2027ff"),
+            Color.valueOf("11272fff")
         };
         int bandH = 36;
         for (int b = 0; b < bands.length; b++) {
@@ -266,37 +265,37 @@ public class PrologueArt {
         }
         parallaxL0 = register(p0, true);
 
-        // L1: Distant cavern wall silhouettes + waterfall basins
+        // L1 (0.25x): Tall deep forest-teal cavern stone pillars & silhouettes
         Pixmap p1 = new Pixmap(320, 180, Pixmap.Format.RGBA8888);
         p1.setColor(0f, 0f, 0f, 0f);
         p1.fill();
         p1.setColor(ProloguePalette.BG_MID);
         for (int x = 0; x < 320; x++) {
             int colX = x / 4;
-            int topDepth = 22 + (int) (Math.abs(Math.sin(colX * 0.37f)) * 28);
-            int botHeight = 18 + (int) (Math.abs(Math.cos(colX * 0.29f)) * 24);
+            int topDepth = 18 + (int) (Math.abs(Math.sin(colX * 0.37f)) * 22);
+            int botHeight = 16 + (int) (Math.abs(Math.cos(colX * 0.29f)) * 20);
             p1.fillRectangle(x, 0, 1, topDepth);
             p1.fillRectangle(x, 180 - botHeight, 1, botHeight);
-            // Distant support pillars
-            if ((colX % 22) < 3) {
+            // Tall cavern stone pillars matching CaveAtmosphereRenderer
+            if ((colX % 18) < 4) {
                 p1.fillRectangle(x, 0, 1, 180);
             }
         }
         parallaxL1 = register(p1, true);
 
-        // Animated 2-px-tall waterfall stripe pattern (8x16 wrapping vertically & drawn in L1 slots)
+        // Animated 2-px-tall recessed waterfall stripe pattern
         Pixmap wf = new Pixmap(8, 16, Pixmap.Format.RGBA8888);
         for (int y = 0; y < 16; y++) {
             int stripe = (y / 2) % 4;
             for (int x = 0; x < 8; x++) {
                 if (x == 0 || x == 7) {
-                    wf.setColor(0.08f, 0.22f, 0.34f, 0.55f);
+                    wf.setColor(0.05f, 0.16f, 0.20f, 0.45f);
                 } else if (stripe == 0 && (x % 2 == 1)) {
-                    wf.setColor(ProloguePalette.WATER_TOP.r, ProloguePalette.WATER_TOP.g, ProloguePalette.WATER_TOP.b, 0.55f);
+                    wf.setColor(ProloguePalette.WATER_TOP.r, ProloguePalette.WATER_TOP.g, ProloguePalette.WATER_TOP.b, 0.42f);
                 } else if (stripe == 2) {
-                    wf.setColor(0.20f, 0.56f, 0.68f, 0.48f);
+                    wf.setColor(0.14f, 0.44f, 0.48f, 0.36f);
                 } else {
-                    wf.setColor(0.12f, 0.34f, 0.46f, 0.42f);
+                    wf.setColor(0.08f, 0.26f, 0.30f, 0.32f);
                 }
                 wf.drawPixel(x, y);
             }
@@ -307,38 +306,45 @@ public class PrologueArt {
         wf.dispose();
         ownedTextures.add(waterfallStripe);
 
-        // L2: Hanging stalactite silhouettes
+        // L2 (0.50x): Mid-ground mossy stalagmites & sculpted ceiling arches
         Pixmap p2 = new Pixmap(320, 180, Pixmap.Format.RGBA8888);
         p2.setColor(0f, 0f, 0f, 0f);
         p2.fill();
         p2.setColor(ProloguePalette.BG_FAR_WALL);
-        for (int i = 0; i < 20; i++) {
-            int sx = i * 16 + (i % 3) * 3;
-            int w = 5 + (i % 4) * 2;
-            int len = 24 + ((i * 13) % 34);
-            for (int row = 0; row < len; row++) {
-                int half = Math.max(1, (w * (len - row)) / (2 * len));
+        for (int i = 0; i < 16; i++) {
+            int sx = i * 20 + (i % 3) * 4;
+            int w = 7 + (i % 4) * 3;
+            int ceilLen = 20 + ((i * 13) % 30);
+            for (int row = 0; row < ceilLen; row++) {
+                int half = Math.max(1, (w * (ceilLen - row)) / (2 * ceilLen));
                 p2.fillRectangle(sx - half, row, half * 2, 1);
+            }
+            // Floor stalagmite rising behind terrain
+            int baseH = 26 + ((i * 17) % 34);
+            int bx = (sx + 10) % 320;
+            for (int row = 0; row < baseH; row++) {
+                int half = Math.max(1, (w * row) / (2 * baseH));
+                p2.fillRectangle(Math.max(0, bx - half), 180 - baseH + row, half * 2, 1);
             }
         }
         parallaxL2 = register(p2, true);
 
-        // L3: Glowing vine curtains with tiny bioluminescent dots
+        // L3 (0.65x): Swaying mossy hanging vines with jade tips
         Pixmap p3 = new Pixmap(320, 180, Pixmap.Format.RGBA8888);
         p3.setColor(0f, 0f, 0f, 0f);
         p3.fill();
-        Color vineSil = Color.valueOf("1c2842c8");
-        for (int i = 0; i < 16; i++) {
-            int vx = i * 20 + ((i * 7) % 9);
-            int len = 40 + ((i * 19) % 58);
+        Color vineBody = Color.valueOf("1b4d32c8");
+        Color vineTip = Color.valueOf("368a52d8");
+        for (int i = 0; i < 14; i++) {
+            int vx = i * 23 + ((i * 7) % 9);
+            int len = 34 + ((i * 19) % 50);
             for (int y = 0; y < len; y++) {
-                int sway = (int) Math.round(Math.sin(y * 0.14f + i) * 1.5);
-                p3.setColor(vineSil);
+                int sway = (int) Math.round(Math.sin(y * 0.14f + i) * 1.4);
+                p3.setColor(y > len - 6 ? vineTip : vineBody);
                 p3.drawPixel(MathUtils.clamp(vx + sway, 0, 319), y);
-                p3.drawPixel(MathUtils.clamp(vx + sway + 1, 0, 319), y);
-                if (y % 11 == 5) {
-                    p3.setColor(i % 2 == 0 ? ProloguePalette.BIO_TEAL : ProloguePalette.BIO_VIOLET);
-                    p3.drawPixel(MathUtils.clamp(vx + sway, 0, 319), y);
+                if (y % 9 == 4) {
+                    p3.setColor(ProloguePalette.MOSS_LIGHT);
+                    p3.drawPixel(MathUtils.clamp(vx + sway + 1, 0, 319), y);
                 }
             }
         }
@@ -367,16 +373,16 @@ public class PrologueArt {
         }
         radialGlow = register(glow, false);
 
-        // Stepped daylight shaft band
+        // Stepped warm golden-amber daylight shaft band (matching stage-1-tutorial)
         Pixmap shaft = new Pixmap(16, 16, Pixmap.Format.RGBA8888);
         shaft.setColor(0f, 0f, 0f, 0f);
         shaft.fill();
         for (int y = 0; y < 16; y++) {
-            float ay = y < 4 ? 0.18f : (y < 9 ? 0.12f : (y < 13 ? 0.06f : 0.02f));
+            float ay = y < 4 ? 0.22f : (y < 9 ? 0.14f : (y < 13 ? 0.08f : 0.03f));
             for (int x = 0; x < 16; x++) {
                 float ax = (x >= 4 && x <= 11) ? 1.0f : ((x >= 2 && x <= 13) ? 0.5f : 0f);
                 if (ax > 0f) {
-                    shaft.setColor(0.88f, 0.96f, 0.86f, ay * ax);
+                    shaft.setColor(ProloguePalette.AMBER_LIGHT.r, ProloguePalette.AMBER_LIGHT.g, ProloguePalette.AMBER_LIGHT.b, ay * ax);
                     shaft.drawPixel(x, y);
                 }
             }
@@ -520,29 +526,29 @@ public class PrologueArt {
         float bottom = PrologueCamera.snapToPixel(camY - PrologueCamera.VIEW_H * 0.5f);
 
         batch.setColor(Color.WHITE);
-        // L0: static indigo banded backdrop
+        // L0: Deep forest-teal banded backdrop
         batch.draw(parallaxL0, left, bottom, PrologueCamera.VIEW_W, PrologueCamera.VIEW_H, 0f, 0f, 1f, 1f);
 
-        // L1 (0.15x): distant waterfalls tucked behind cavern walls
-        float wfScrollV = (animTime * 2.2f) % 1.0f;
-        float[] wfWorldOffsets = { 10f, 23f, 34f };
-        batch.setColor(0.75f, 0.90f, 1.0f, 0.65f);
+        // L1 (0.25x): Distant waterfalls tucked cleanly behind tall stone pillars
+        float wfScrollV = (animTime * 2.0f) % 1.0f;
+        float[] wfWorldOffsets = { 11f, 25f, 36f };
+        batch.setColor(0.55f, 0.85f, 0.88f, 0.55f);
         for (float wx : wfWorldOffsets) {
-            float parallaxX = left + (((wx - camX * 0.15f) % PrologueCamera.VIEW_W + PrologueCamera.VIEW_W) % PrologueCamera.VIEW_W);
+            float parallaxX = left + (((wx - camX * 0.25f) % PrologueCamera.VIEW_W + PrologueCamera.VIEW_W) % PrologueCamera.VIEW_W);
             batch.draw(waterfallStripe, PrologueCamera.snapToPixel(parallaxX), bottom + 1.5f, 1.0f, 19.5f,
                 0f, wfScrollV, 1f, wfScrollV + 8.0f);
         }
 
         batch.setColor(Color.WHITE);
-        float u1 = (camX * 8f * 0.15f) / 320.0f;
+        float u1 = (camX * 8f * 0.25f) / 320.0f;
         batch.draw(parallaxL1, left, bottom, PrologueCamera.VIEW_W, PrologueCamera.VIEW_H, u1, 1f, u1 + 1f, 0f);
 
-        // L2 (0.35x): stalactite silhouettes
-        float u2 = (camX * 8f * 0.35f) / 320.0f;
+        // L2 (0.50x): Mossy stalagmites & ceiling arches
+        float u2 = (camX * 8f * 0.50f) / 320.0f;
         batch.draw(parallaxL2, left, bottom, PrologueCamera.VIEW_W, PrologueCamera.VIEW_H, u2, 1f, u2 + 1f, 0f);
 
-        // L3 (0.60x): glowing vine curtains
-        float u3 = (camX * 8f * 0.60f) / 320.0f;
+        // L3 (0.65x): Swaying mossy vine curtains
+        float u3 = (camX * 8f * 0.65f) / 320.0f;
         batch.draw(parallaxL3, left, bottom, PrologueCamera.VIEW_W, PrologueCamera.VIEW_H, u3, 1f, u3 + 1f, 0f);
     }
 
@@ -554,12 +560,27 @@ public class PrologueArt {
         float minX = camX - PrologueCamera.VIEW_W * 0.6f;
         float maxX = camX + PrologueCamera.VIEW_W * 0.6f;
 
-        // Water pools
+        // Reflective forest-jade water pools with animated golden-jade shimmer bars (stage-1-tutorial style)
+        final float px = 1.0f / 8.0f;
         for (Rectangle pool : level.getWaterPools()) {
             if (pool.x + pool.width < minX || pool.x > maxX) continue;
-            batch.setColor(Color.WHITE);
-            float uShift = (animTime * 0.25f) % 1.0f;
+            batch.setColor(1f, 1f, 1f, 0.88f);
+            float uShift = (animTime * 0.20f) % 1.0f;
             batch.draw(waterTile, pool.x, pool.y, pool.width, pool.height, uShift, 1f, uShift + pool.width, 0f);
+            if (whitePixel != null) {
+                float surfaceY = pool.y + pool.height - px;
+                batch.setColor(ProloguePalette.WATER_TOP.r, ProloguePalette.WATER_TOP.g, ProloguePalette.WATER_TOP.b, 0.68f);
+                batch.draw(whitePixel, pool.x, surfaceY, pool.width, px);
+                for (int s = 0; s < 3; s++) {
+                    float phase = animTime * 1.6f + s * 2.1f;
+                    float segW = 0.625f + 0.375f * MathUtils.sin(phase);
+                    float rx = pool.x + ((s + 0.4f) / 3.0f) * (pool.width - segW) + MathUtils.sin(phase * 0.7f) * 0.25f;
+                    rx = MathUtils.clamp(rx, pool.x + px, pool.x + pool.width - segW - px);
+                    float ry = pool.y + pool.height * (0.35f + 0.25f * (s % 2));
+                    batch.setColor(ProloguePalette.WATER_SHIMMER.r, ProloguePalette.WATER_SHIMMER.g, ProloguePalette.WATER_SHIMMER.b, 0.42f);
+                    batch.draw(whitePixel, PrologueCamera.snapToPixel(rx), PrologueCamera.snapToPixel(ry), PrologueCamera.snapToPixel(segW), px);
+                }
+            }
         }
 
         // Non-additive decor sprites first
@@ -577,42 +598,48 @@ public class PrologueArt {
             batch.draw(glowBerryTex, PrologueCamera.snapToPixel(gb.x - 0.375f), PrologueCamera.snapToPixel(gb.y - 1.0f), 0.75f, 1.25f);
         }
 
-        // Additive radial glows (soft banded pixel halos)
+        // Additive radial glows (stage-1-tutorial jade & warm golden-amber halos)
         batch.flush();
         batch.setBlendFunction(com.badlogic.gdx.graphics.GL20.GL_SRC_ALPHA, com.badlogic.gdx.graphics.GL20.GL_ONE);
 
-        // Room 2 glowing chasm floor band
+        // Room 2 & Room 4 deep forest-teal chasm mist glow
         if (maxX > 48f && minX < 112f && whitePixel != null) {
-            float pulse = 0.20f + 0.06f * MathUtils.sin(animTime * 1.8f);
-            batch.setColor(ProloguePalette.BIO_TEAL.r, ProloguePalette.BIO_TEAL.g, ProloguePalette.BIO_TEAL.b, pulse);
-            batch.draw(whitePixel, 48f, 0f, 64f, 3.0f);
-            batch.setColor(ProloguePalette.BIO_VIOLET.r, ProloguePalette.BIO_VIOLET.g, ProloguePalette.BIO_VIOLET.b, pulse * 0.6f);
-            batch.draw(whitePixel, 48f, 3.0f, 64f, 2.5f);
+            float pulse = 0.20f + 0.05f * MathUtils.sin(animTime * 1.6f);
+            batch.setColor(0.10f, 0.48f, 0.46f, pulse);
+            batch.draw(whitePixel, 48f, 0f, 64f, 3.2f);
+            batch.setColor(0.24f, 0.72f, 0.56f, pulse * 0.55f);
+            batch.draw(whitePixel, 48f, 3.2f, 64f, 2.4f);
+        }
+        if (maxX > 166f && minX < 186f && whitePixel != null) {
+            float pulse = 0.18f + 0.05f * MathUtils.sin(animTime * 1.4f);
+            batch.setColor(0.10f, 0.45f, 0.46f, pulse);
+            batch.draw(whitePixel, 166f, 30f, 18f, 3.5f);
         }
 
         for (int i = 0; i < level.getMushrooms().size(); i++) {
             PrologueLevel.PointAnchor m = level.getMushrooms().get(i);
             if (m.x < minX || m.x > maxX) continue;
             float pulse = 0.85f + 0.15f * MathUtils.sin(animTime * 2.4f + i);
-            drawGlow(batch, m.x, m.y + 0.5f, 3.5f * pulse, ProloguePalette.BIO_TEAL, 0.55f);
+            drawGlow(batch, m.x, m.y + 0.5f, 3.5f * pulse, ProloguePalette.BIO_TEAL, 0.48f);
         }
         for (int i = 0; i < level.getCrystals().size(); i++) {
             PrologueLevel.PointAnchor c = level.getCrystals().get(i);
             if (c.x < minX || c.x > maxX) continue;
-            float pulse = 0.85f + 0.15f * MathUtils.sin(animTime * 3.0f + i * 0.7f);
-            drawGlow(batch, c.x, c.y + 0.6f, 4.2f * pulse, ProloguePalette.HAIR_CYAN, 0.60f);
+            float pulse = 0.85f + 0.15f * MathUtils.sin(animTime * 2.2f + i * 0.7f);
+            // Warm golden-amber outer glow around jade crystal core (matching CaveAtmosphereRenderer)
+            drawGlow(batch, c.x, c.y + 0.6f, 4.6f * pulse, ProloguePalette.BIO_VIOLET, 0.52f);
         }
         for (int i = 0; i < level.getGlowBerries().size(); i++) {
             PrologueLevel.PointAnchor gb = level.getGlowBerries().get(i);
             if (gb.x < minX || gb.x > maxX) continue;
             float pulse = 0.85f + 0.15f * MathUtils.sin(animTime * 2.1f + i);
-            drawGlow(batch, gb.x, gb.y - 0.5f, 3.2f * pulse, ProloguePalette.GLOW_PINK, 0.55f);
+            drawGlow(batch, gb.x, gb.y - 0.5f, 3.2f * pulse, ProloguePalette.AMBER_LIGHT, 0.48f);
         }
         if (berryVisible && berryX >= minX - 2f && berryX <= maxX + 2f) {
-            drawGlow(batch, berryX, berryY, 4.0f, ProloguePalette.GLOW_PINK, 0.65f);
+            drawGlow(batch, berryX, berryY, 4.2f, ProloguePalette.GLOW_PINK, 0.65f);
         }
         if (crystalVisible && crystalX >= minX - 2f && crystalX <= maxX + 2f) {
-            drawGlow(batch, crystalX, crystalY, 4.0f, ProloguePalette.BIO_TEAL, 0.65f);
+            drawGlow(batch, crystalX, crystalY, 4.2f, ProloguePalette.BIO_TEAL, 0.65f);
         }
 
         batch.flush();
@@ -638,17 +665,18 @@ public class PrologueArt {
         for (int i = 0; i < level.getLightShafts().size(); i++) {
             PrologueLevel.LightShaft s = level.getLightShafts().get(i);
             if (s.x + s.width + 4f < minX || s.x > maxX) continue;
-            float pulse = 0.7f + 0.3f * MathUtils.sin(animTime * 1.1f + i);
-            batch.setColor(0.85f, 0.96f, 0.85f, 0.65f * pulse);
+            float pulse = 0.75f + 0.25f * MathUtils.sin(animTime * 0.9f + i * 1.4f);
             float h = s.topY - s.bottomY;
-            // Draw angled banded steps so shafts look cleanly pixelated
             int slices = Math.max(4, (int) (h * 0.5f));
             float sliceH = h / slices;
             for (int k = 0; k < slices; k++) {
                 float frac = (float) k / slices;
-                float sx = PrologueCamera.snapToPixel(s.x + frac * 2.5f);
+                float fade = (1.0f - frac * 0.72f) * 0.75f * pulse;
+                batch.setColor(ProloguePalette.AMBER_LIGHT.r, ProloguePalette.AMBER_LIGHT.g, ProloguePalette.AMBER_LIGHT.b, fade);
+                float sx = PrologueCamera.snapToPixel(s.x + frac * 3.5f);
                 float sy = PrologueCamera.snapToPixel(s.topY - (k + 1) * sliceH);
-                batch.draw(lightShaftBand, sx, sy, s.width, sliceH + 0.125f);
+                float sw = PrologueCamera.snapToPixel(s.width * (1.0f + frac * 0.45f));
+                batch.draw(lightShaftBand, sx, sy, sw, sliceH + 0.125f);
             }
         }
         batch.flush();
