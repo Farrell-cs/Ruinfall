@@ -321,6 +321,32 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             alpha = blink ? 0.35f : 0.95f;
         }
 
+        // Render slimmer Diamond Pickaxe strapped cleanly on the player's back once unlocked (behind torso)
+        if (player.hasPickaxe() && !player.isSwinging() && !"dead".equals(currentAnimKey)
+                && LushCaveParallaxTextures.isLoaded() && LushCaveParallaxTextures.pickaxeItem != null) {
+            int facing = player.getFacingDirection() < 0 ? -1 : 1;
+            float pickSize = 0.88f;
+            float backX = bounds.x + bounds.width * 0.5f - facing * 0.34f;
+            float backY = bounds.y + bounds.height * (player.getMotor().isDucking() ? 0.56f : 0.66f);
+            batch.setColor(0.96f, 0.99f, 1.0f, 0.96f * alpha);
+            batch.draw(
+                    LushCaveParallaxTextures.pickaxeItem,
+                    backX - pickSize * 0.5f,
+                    backY - pickSize * 0.5f,
+                    pickSize * 0.5f,
+                    pickSize * 0.5f,
+                    pickSize,
+                    pickSize,
+                    -facing,
+                    1f,
+                    facing > 0 ? -10f : 10f,
+                    0, 0,
+                    LushCaveParallaxTextures.pickaxeItem.getWidth(),
+                    LushCaveParallaxTextures.pickaxeItem.getHeight(),
+                    false, false
+            );
+        }
+
         TextureRegion frame = resolveCurrentSpriteFrame();
         if (frame != null) {
             Rectangle drawRect = computeSpriteDrawRect(bounds, scratchSpriteRect);
@@ -332,9 +358,21 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                 batch.draw(frame, drawRect.x, drawRect.y, drawRect.width, drawRect.height);
             }
         } else {
-            Color targetColor = resolveBlockColor();
-            batch.setColor(targetColor.r, targetColor.g, targetColor.b, targetColor.a * alpha);
-            batch.draw(blockTexture, bounds.x, bounds.y, bounds.width, bounds.height);
+            Texture fallbackTex = AssetManager.getInstance().getProceduralPlayerFallbackTexture();
+            if (fallbackTex != null) {
+                Rectangle drawRect = computeSpriteDrawRect(bounds, scratchSpriteRect);
+                Color tint = "dead".equals(currentAnimKey) ? Color.WHITE : resolveSpriteTint();
+                batch.setColor(tint.r, tint.g, tint.b, tint.a * alpha);
+                if (player.getFacingDirection() < 0) {
+                    batch.draw(fallbackTex, drawRect.x + drawRect.width, drawRect.y, -drawRect.width, drawRect.height);
+                } else {
+                    batch.draw(fallbackTex, drawRect.x, drawRect.y, drawRect.width, drawRect.height);
+                }
+            } else {
+                Color targetColor = resolveBlockColor();
+                batch.setColor(targetColor.r, targetColor.g, targetColor.b, targetColor.a * alpha);
+                batch.draw(blockTexture, bounds.x, bounds.y, bounds.width, bounds.height);
+            }
         }
 
         // Translucent glowing protective shield aura around player when ItemType.SHIELD is active
@@ -342,36 +380,9 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             renderShieldBubble(batch, blockTexture, bounds);
         }
 
-        // Directional weapon slash sprite (synced to swingTimer/swingDuration, matched to broadened hitbox)
+        // Directional Diamond Pickaxe swing overlay (synced to swingTimer/swingDuration)
         if (player.isSwinging()) {
-            // Render subtle Ancient Pickaxe strapped on the player's back once unlocked
-        if (player.hasPickaxe() && !player.isSwinging() && LushCaveParallaxTextures.isLoaded()
-                && LushCaveParallaxTextures.pickaxeItem != null) {
-            int facing = player.getFacingDirection() < 0 ? -1 : 1;
-            float pickSize = 0.92f;
-            float backX = bounds.x + bounds.width * 0.5f - facing * 0.24f;
-            float backY = bounds.y + bounds.height * 0.58f;
-            batch.setColor(0.92f, 0.96f, 0.98f, 0.92f);
-            batch.draw(
-                    LushCaveParallaxTextures.pickaxeItem,
-                    backX - pickSize * 0.5f,
-                    backY - pickSize * 0.5f,
-                    pickSize * 0.5f,
-                    pickSize * 0.5f,
-                    pickSize,
-                    pickSize,
-                    facing,
-                    1f,
-                    facing > 0 ? 18f : -18f,
-                    0, 0,
-                    LushCaveParallaxTextures.pickaxeItem.getWidth(),
-                    LushCaveParallaxTextures.pickaxeItem.getHeight(),
-                    false, false
-            );
-            batch.setColor(prevBatchColor);
-        }
-
-        renderPickaxeSwingOverlay(batch, blockTexture, bounds);
+            renderPickaxeSwingOverlay(batch, blockTexture, bounds);
         }
 
         // Dash cooldown indicator bar above player while recharging
@@ -474,7 +485,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         float cx = swingBox.x + swingBox.width * 0.5f;
         float cy = swingBox.y + swingBox.height * 0.5f;
 
-        batch.setColor(1.0f, 0.92f, 0.36f, 0.85f);
+        batch.setColor(0.20f, 0.91f, 0.96f, 0.85f);
         batch.draw(
             blockTexture,
             cx - arcLen * 0.5f, cy - arcThick * 0.5f,
@@ -483,7 +494,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             1f, 1f, slashAngle,
             0, 0, blockTexture.getWidth(), blockTexture.getHeight(), false, false
         );
-        batch.setColor(1.0f, 0.99f, 0.85f, 0.95f);
+        batch.setColor(0.91f, 1.0f, 1.0f, 0.95f);
         batch.draw(
             blockTexture,
             cx - arcLen * 0.36f, cy - 0.10f,

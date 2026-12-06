@@ -111,6 +111,7 @@ public class AssetManager {
     private final Map<String, Animation<TextureRegion>> animations = new HashMap<>();
 
     private Texture playerSheet;
+    private Texture proceduralPlayerFallback;
     private Texture blockTexture;
     private Texture whitePixelTexture;
     private TileSetSlice crystalTileSet;
@@ -341,8 +342,7 @@ public class AssetManager {
 
         FileHandle idleFile = Gdx.files.internal("player1/iddle main character/idleoopmaincharacter-sheet.png");
         if (idleFile.exists()) {
-            Texture idleSheet = new Texture(idleFile);
-            idleSheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            Texture idleSheet = loadRefinedPlayerSheetTexture(idleFile, 16);
             textures.put("idle_sheet", idleSheet);
             // Frames 0..7 have left arm raised overhead and 16..19 lift right arm; 8..15 is neutral grounded idle
             Animation<TextureRegion> idleAnim = sliceHorizontalSheetRange(
@@ -352,46 +352,45 @@ public class AssetManager {
                 registerSpriteAnimation(playerAnimations, "idle", "player_idle", idleAnim);
             }
         }
-        loadSpriteAsset(playerAnimations, "walk", "player_walk",
+        loadPlayerSpriteAsset("walk", "player_walk",
             "player1/walkmain chara", "player1/walkmain chara/walk+run main character.png",
-            16, 0, 0.055f, Animation.PlayMode.LOOP, false);
+            16, 0, 0.055f, Animation.PlayMode.LOOP);
         if (playerAnimations.containsKey("walk")) {
             playerAnimations.put("run", playerAnimations.get("walk"));
         }
-        loadSpriteAsset(playerAnimations, "dash", "player_dash",
+        loadPlayerSpriteAsset("dash", "player_dash",
             "player1/dash", "player1/dash/dashmaincharacter.png",
-            16, 8, 0.025f, Animation.PlayMode.NORMAL, false);
-        loadSpriteAsset(playerAnimations, "climb", "player_climb",
+            16, 8, 0.025f, Animation.PlayMode.NORMAL);
+        loadPlayerSpriteAsset("climb", "player_climb",
             "player1/climb", "player1/climb/climbmaincharacter.png",
-            16, 0, 0.08f, Animation.PlayMode.LOOP, false);
-        loadSpriteAsset(playerAnimations, "dangling", "player_dangling",
+            16, 0, 0.08f, Animation.PlayMode.LOOP);
+        loadPlayerSpriteAsset("dangling", "player_dangling",
             "player1/dangling", "player1/dangling/danglingmaincharacter.png",
-            16, 0, 0.09f, Animation.PlayMode.LOOP, false);
-        loadSpriteAsset(playerAnimations, "bigfall", "player_bigfall",
+            16, 0, 0.09f, Animation.PlayMode.LOOP);
+        loadPlayerSpriteAsset("bigfall", "player_bigfall",
             "player1/bigfall", "player1/bigfall/bigfallmaincharacter.png",
-            16, 0, 0.075f, Animation.PlayMode.LOOP, false);
-        loadSpriteAsset(playerAnimations, "fall", "player_fall",
+            16, 0, 0.075f, Animation.PlayMode.LOOP);
+        loadPlayerSpriteAsset("fall", "player_fall",
             "player1/bigfall", "player1/bigfall/fallmaincharacter.png",
-            16, 0, 0.10f, Animation.PlayMode.LOOP, false);
-        loadSpriteAsset(playerAnimations, "fall_recover", "player_fall_recover",
+            16, 0, 0.10f, Animation.PlayMode.LOOP);
+        loadPlayerSpriteAsset("fall_recover", "player_fall_recover",
             "player1/bigfall", "player1/bigfall/fallrecovermaincharacter.png",
-            16, 0, 0.05f, Animation.PlayMode.NORMAL, false);
-        loadSpriteAsset(playerAnimations, "roll", "player_roll",
+            16, 0, 0.05f, Animation.PlayMode.NORMAL);
+        loadPlayerSpriteAsset("roll", "player_roll",
             "player1/roll", "player1/roll/rollmaimcharacteroop.png",
-            16, 0, 0.045f, Animation.PlayMode.LOOP, false);
-        loadSpriteAsset(playerAnimations, "edge", "player_edge",
+            16, 0, 0.045f, Animation.PlayMode.LOOP);
+        loadPlayerSpriteAsset("edge", "player_edge",
             "player1/edge", "player1/edge/edgemaincharaxter.png",
-            16, 0, 0.085f, Animation.PlayMode.LOOP, false);
-        loadSpriteAsset(playerAnimations, "dead", "player_dead",
+            16, 0, 0.085f, Animation.PlayMode.LOOP);
+        loadPlayerSpriteAsset("dead", "player_dead",
             "player1/dead", "player1/dead/deadmaincharacter.png",
-            16, 0, 0.065f, Animation.PlayMode.NORMAL, false);
+            16, 0, 0.065f, Animation.PlayMode.NORMAL);
         loadPlayerSwordSwingSprites();
 
         // Preserve sprites/player_idle.png fallback for any missing animation slots
         FileHandle legacyFile = Gdx.files.internal("sprites/player_idle.png");
         if (legacyFile.exists()) {
-            playerSheet = new Texture(legacyFile);
-            playerSheet.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            playerSheet = loadRefinedPlayerSheetTexture(legacyFile, 0);
 
             int frameSize = Math.max(1, playerSheet.getHeight());
             int totalFrames = Math.max(1, playerSheet.getWidth() / frameSize);
@@ -726,6 +725,188 @@ public class AssetManager {
         Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
         anim.setPlayMode(playMode);
         return anim;
+    }
+
+    private void loadPlayerSpriteAsset(
+        String key,
+        String aliasKey,
+        String folderPath,
+        String preferredFilePath,
+        int explicitFrameWidth,
+        int maxFrames,
+        float frameDuration,
+        Animation.PlayMode playMode
+    ) {
+        if (!canLoadTextures()) return;
+
+        FileHandle singleFile = (preferredFilePath != null) ? Gdx.files.internal(preferredFilePath) : null;
+        if (singleFile != null && singleFile.exists()) {
+            Texture sheet = loadRefinedPlayerSheetTexture(singleFile, explicitFrameWidth);
+            textures.put(key + "_sheet", sheet);
+            Animation<TextureRegion> anim = sliceHorizontalSheet(sheet, explicitFrameWidth, maxFrames, frameDuration, playMode);
+            if (anim != null) {
+                registerSpriteAnimation(playerAnimations, key, aliasKey, anim);
+            }
+            return;
+        }
+        loadSpriteAsset(playerAnimations, key, aliasKey, folderPath, preferredFilePath,
+            explicitFrameWidth, maxFrames, frameDuration, playMode, false);
+    }
+
+    /**
+     * Load-time programmatic Pixmap refinement for pixel-art player sprite sheets:
+     * 1) Clean alpha cutoff (no hazy semi-transparent fringe pixels),
+     * 2) Unified deep-ink outline tone (#12141e) + subtle contrast/highlight crispness
+     *    so the character pops against warm amber/emerald cave backgrounds,
+     * 3) Frame-bounded 1px cardinal outline around opaque non-outline silhouette edges
+     *    (closes un-outlined head/hair/face tops without double-thickening existing borders),
+     * 4) Strict Nearest-neighbor filtering.
+     */
+    private Texture loadRefinedPlayerSheetTexture(FileHandle file, int explicitFrameWidth) {
+        Pixmap src = new Pixmap(file);
+        int w = src.getWidth();
+        int h = src.getHeight();
+        int cellW = (explicitFrameWidth > 0 && w >= explicitFrameWidth && w % explicitFrameWidth == 0)
+            ? explicitFrameWidth
+            : (h > 0 && w > h && w % h == 0 ? h : Math.max(1, w));
+
+        final int outlineInk = Color.rgba8888(Color.valueOf("12141e"));
+        int[] pixels = new int[w * h];
+        boolean[] isFillPixel = new boolean[w * h];
+
+        Pixmap dst = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+        try {
+            dst.setBlending(Pixmap.Blending.None);
+            dst.setColor(0, 0, 0, 0);
+            dst.fill();
+
+            // Pass 1: clean alpha cutoff + subtle crisp contrast lift + unified dark outline ink
+            for (int py = 0; py < h; py++) {
+                for (int px = 0; px < w; px++) {
+                    int rgba = src.getPixel(px, py);
+                    int a = rgba & 0xFF;
+                    int idx = py * w + px;
+                    if (a < 128) {
+                        pixels[idx] = 0;
+                        continue;
+                    }
+                    int r = (rgba >>> 24) & 0xFF;
+                    int g = (rgba >>> 16) & 0xFF;
+                    int b = (rgba >>> 8) & 0xFF;
+                    int lum = (r * 77 + g * 150 + b * 29) >> 8;
+
+                    if (r < 34 && g < 34 && b < 38) {
+                        pixels[idx] = outlineInk;
+                        isFillPixel[idx] = false;
+                    } else {
+                        // Gentle contrast & highlight crispness preserving the original pixel palette
+                        int nr = clampByte(Math.round((r - 118) * 1.09f + 122));
+                        int ng = clampByte(Math.round((g - 118) * 1.09f + 122));
+                        int nb = clampByte(Math.round((b - 118) * 1.09f + 124));
+                        pixels[idx] = (nr << 24) | (ng << 16) | (nb << 8) | 0xFF;
+                        isFillPixel[idx] = lum > 36;
+                    }
+                }
+            }
+
+            // Pass 2: frame-bounded 4-connected cardinal 1px outline around un-outlined fill pixels
+            for (int py = 0; py < h; py++) {
+                for (int px = 0; px < w; px++) {
+                    int idx = py * w + px;
+                    if (pixels[idx] != 0) {
+                        dst.drawPixel(px, py, pixels[idx]);
+                        continue;
+                    }
+                    int cellStart = (px / cellW) * cellW;
+                    int cellEnd = Math.min(w - 1, cellStart + cellW - 1);
+                    boolean touchesFill =
+                        (px > cellStart && isFillPixel[py * w + (px - 1)])
+                        || (px < cellEnd && isFillPixel[py * w + (px + 1)])
+                        || (py > 0 && isFillPixel[(py - 1) * w + px])
+                        || (py + 1 < h && isFillPixel[(py + 1) * w + px]);
+                    if (touchesFill) {
+                        dst.drawPixel(px, py, outlineInk);
+                    }
+                }
+            }
+
+            Texture tex = new Texture(dst);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            return tex;
+        } finally {
+            dst.dispose();
+            src.dispose();
+        }
+    }
+
+    private static int clampByte(int v) {
+        return v < 0 ? 0 : (v > 255 ? 255 : v);
+    }
+
+    /**
+     * Programmatic 16x16 pixel-art explorer fallback texture (Nearest-filtered, headless-safe)
+     * used only if player1/ sprite sheets are unavailable.
+     */
+    public Texture getProceduralPlayerFallbackTexture() {
+        if (proceduralPlayerFallback != null) {
+            return proceduralPlayerFallback;
+        }
+        if (!canLoadTextures()) {
+            return null;
+        }
+        Pixmap pm = new Pixmap(16, 16, Pixmap.Format.RGBA8888);
+        pm.setBlending(Pixmap.Blending.None);
+        pm.setColor(0, 0, 0, 0);
+        pm.fill();
+
+        int ink = Color.rgba8888(Color.valueOf("12141e"));
+        int hair = Color.rgba8888(Color.valueOf("d8e6f2"));
+        int skin = Color.rgba8888(Color.valueOf("f0be8c"));
+        int coat = Color.rgba8888(Color.valueOf("3b4c80"));
+        int coatLight = Color.rgba8888(Color.valueOf("576ca8"));
+        int pants = Color.rgba8888(Color.valueOf("663c28"));
+        int boot = Color.rgba8888(Color.valueOf("382118"));
+
+        String[] art = {
+            "......OOOO......",
+            ".....OHHHHO.....",
+            ".....OSSSSO.....",
+            ".....OSSOSO.....",
+            ".....OSSSSO.....",
+            "....OOCCCCOO....",
+            "...OOCLLCCCOO...",
+            "...OOCLLCCCOO...",
+            "...OSCCCCCCSO...",
+            "....OCCCCCCOO...",
+            "....OPPPPPPO....",
+            "....OPPOPPPO....",
+            "....OPPOPPPO....",
+            "....OBBOBBBO....",
+            "....OBBOBBBO....",
+            "....OOOOOOOO...."
+        };
+        for (int y = 0; y < 16; y++) {
+            String row = art[y];
+            for (int x = 0; x < 16; x++) {
+                int col = switch (row.charAt(x)) {
+                    case 'O' -> ink;
+                    case 'H' -> hair;
+                    case 'S' -> skin;
+                    case 'C' -> coat;
+                    case 'L' -> coatLight;
+                    case 'P' -> pants;
+                    case 'B' -> boot;
+                    default -> 0;
+                };
+                if (col != 0) {
+                    pm.drawPixel(x, y, col);
+                }
+            }
+        }
+        proceduralPlayerFallback = new Texture(pm);
+        proceduralPlayerFallback.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        pm.dispose();
+        return proceduralPlayerFallback;
     }
 
     private void loadSpriteAsset(
@@ -1427,6 +1608,10 @@ public class AssetManager {
         if (playerSheet != null) {
             playerSheet.dispose();
             playerSheet = null;
+        }
+        if (proceduralPlayerFallback != null) {
+            proceduralPlayerFallback.dispose();
+            proceduralPlayerFallback = null;
         }
         if (blockTexture != null) {
             blockTexture.dispose();

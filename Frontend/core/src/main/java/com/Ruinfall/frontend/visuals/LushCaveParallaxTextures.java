@@ -909,7 +909,7 @@ public final class LushCaveParallaxTextures {
     }
 
     // -------------------------------------------------------------------------
-    // 8. Ancient Pickaxe Item (16x16) & 4-Frame Sweeping Pickaxe Arc (28x28)
+    // 8. Slimmer Diamond Pickaxe Item (16x16) & 4-Frame Sweeping Arc (28x28)
     // -------------------------------------------------------------------------
     private static Texture buildPickaxeItem() {
         Pixmap pm = new Pixmap(16, 16, Pixmap.Format.RGBA8888);
@@ -917,70 +917,64 @@ public final class LushCaveParallaxTextures {
         pm.setColor(0, 0, 0, 0);
         pm.fill();
 
-        int outline = Color.rgba8888(Color.valueOf("181a24"));
-        int woodDark = Color.rgba8888(Color.valueOf("5c361d"));
-        int woodMid = Color.rgba8888(Color.valueOf("8c552b"));
-        int woodLight = Color.rgba8888(Color.valueOf("b87a42"));
-        int steelDark = Color.rgba8888(Color.valueOf("44566c"));
-        int steelMid = Color.rgba8888(Color.valueOf("7c98b3"));
-        int steelLight = Color.rgba8888(Color.valueOf("c8e4f5"));
-        int jadeTip = Color.rgba8888(Color.valueOf("66f2c8"));
+        int outline = Color.rgba8888(Color.valueOf("141926"));
+        int woodDark = Color.rgba8888(Color.valueOf("573318"));
+        int woodMid = Color.rgba8888(Color.valueOf("8c5628"));
+        int woodLight = Color.rgba8888(Color.valueOf("b87a40"));
         int goldCollar = Color.rgba8888(Color.valueOf("f2c94c"));
+        int steelSocket = Color.rgba8888(Color.valueOf("7f9bb3"));
+        int diamondDeep = Color.rgba8888(Color.valueOf("137a96"));
+        int diamondBody = Color.rgba8888(Color.valueOf("32e8f5"));
+        int diamondBright = Color.rgba8888(Color.valueOf("7df9ff"));
+        int diamondGleam = Color.rgba8888(Color.valueOf("e8ffff"));
 
-        // Diagonal wooden handle from bottom-left (2,13) to upper-right (10,5)
-        for (int i = 0; i <= 8; i++) {
-            int hx = 2 + i;
-            int hy = 13 - i;
-            pm.drawPixel(hx - 1, hy, outline);
-            pm.drawPixel(hx + 1, hy, outline);
-            pm.drawPixel(hx, hy - 1, outline);
-            pm.drawPixel(hx, hy + 1, outline);
-        }
-        for (int i = 0; i <= 8; i++) {
-            int hx = 2 + i;
-            int hy = 13 - i;
-            pm.drawPixel(hx, hy, (i % 2 == 0) ? woodMid : woodLight);
-            if (hx + 1 < 16 && hy < 15) {
-                pm.drawPixel(hx + 1, hy, woodDark);
-            }
-        }
-        // Gold binding collar near head
-        pm.drawPixel(9, 6, goldCollar);
-        pm.drawPixel(10, 5, goldCollar);
-        pm.drawPixel(10, 6, woodDark);
-
-        // Curved pickaxe head spanning from upper-left tip (4,2) through crown (10,4) to lower-right tip (13,11)
-        int[][] headArc = {
-                {4, 2}, {5, 2}, {6, 2}, {7, 2}, {8, 3}, {9, 3}, {10, 4},
-                {11, 5}, {12, 6}, {12, 7}, {13, 8}, {13, 9}, {13, 10}, {13, 11}
+        // Slim, crisp 16x16 Diamond Pickaxe core pixels (cardinal 1px outline applied afterward):
+        //   w/W/h = dark/mid/light walnut handle (1px diagonal shaft)
+        //   G/S   = compact gold collar & steel socket
+        //   E/B/D/F = gleaming/bright/body/deep-facet cyan-diamond head with sharp tapered tips
+        String[] core = {
+                "................",
+                "................",
+                "....EEBB........",
+                "........DB......",
+                "........FFBE....",
+                ".........GSB....",
+                "........h..FB...",
+                ".......W...FD...",
+                "......h......B..",
+                ".....W.......B..",
+                "....h........E..",
+                "...W.........E..",
+                "..w.............",
+                "................",
+                "................",
+                "................"
         };
-        for (int[] p : headArc) {
-            for (int ox = -1; ox <= 1; ox++) {
-                for (int oy = -1; oy <= 1; oy++) {
-                    int px = p[0] + ox;
-                    int py = p[1] + oy;
-                    if (px >= 0 && px < 16 && py >= 0 && py < 16) {
-                        if (pm.getPixel(px, py) == 0) {
-                            pm.drawPixel(px, py, outline);
-                        }
-                    }
+
+        // Pass 1: draw core pixels
+        for (int y = 0; y < 16; y++) {
+            String row = core[y];
+            for (int x = 0; x < 16; x++) {
+                int col = switch (row.charAt(x)) {
+                    case 'w' -> woodDark;
+                    case 'W' -> woodMid;
+                    case 'h' -> woodLight;
+                    case 'G' -> goldCollar;
+                    case 'S' -> steelSocket;
+                    case 'F' -> diamondDeep;
+                    case 'D' -> diamondBody;
+                    case 'B' -> diamondBright;
+                    case 'E' -> diamondGleam;
+                    default -> 0;
+                };
+                if (col != 0) {
+                    pm.drawPixel(x, y, col);
                 }
             }
         }
-        for (int idx = 0; idx < headArc.length; idx++) {
-            int px = headArc[idx][0];
-            int py = headArc[idx][1];
-            boolean isTip = (idx <= 1 || idx >= headArc.length - 2);
-            pm.drawPixel(px, py, isTip ? jadeTip : steelLight);
-            if (idx >= 2 && idx <= headArc.length - 3) {
-                if (px - 1 >= 0 && py + 1 < 16) {
-                    pm.drawPixel(px - 1, py + 1, steelMid);
-                }
-            }
-        }
-        pm.drawPixel(9, 4, steelDark);
-        pm.drawPixel(11, 6, steelDark);
-        pm.drawPixel(10, 4, steelLight);
+
+        // Pass 2: crisp 4-connected cardinal 1px outline (keeps shaft & tips razor-slim)
+        applyCardinalOutline(pm, outline);
 
         Texture tex = toNearestTexture(pm, false, false);
         pm.dispose();
@@ -993,17 +987,22 @@ public final class LushCaveParallaxTextures {
         final float cx = 9.0f;
         final float cy = 14.0f;
 
-        Color arcOuter = Color.valueOf("66f2c8");
-        Color arcCore = Color.valueOf("f4fff8");
-        Color steel = Color.valueOf("c8e4f5");
-        Color steelDark = Color.valueOf("44566c");
-        Color wood = Color.valueOf("a66835");
-        Color outline = Color.valueOf("181a24");
+        Color arcOuter = Color.valueOf("32e8f5");
+        Color arcMid = Color.valueOf("7df9ff");
+        Color arcCore = Color.valueOf("e8ffff");
+        Color diamondDeep = Color.valueOf("137a96");
+        Color diamondBody = Color.valueOf("32e8f5");
+        Color diamondBright = Color.valueOf("7df9ff");
+        Color diamondGleam = Color.valueOf("e8ffff");
+        Color goldCollar = Color.valueOf("f2c94c");
+        Color woodDark = Color.valueOf("663b1c");
+        Color woodMid = Color.valueOf("9c612e");
+        int outlineRgba = Color.rgba8888(Color.valueOf("141926"));
 
-        // 4 sweep angles from top-front (+68 deg) down through front (0 deg) to low-front (-68 deg)
+        // 4 sweep angles from top-front (+62 deg) down through front to low-front (-64 deg)
         float[] headAnglesDeg = {62f, 16f, -26f, -64f};
-        float[] trailStartDeg = {84f, 76f, 44f, -4f};
-        float[] trailAlpha = {0.55f, 0.92f, 0.85f, 0.42f};
+        float[] trailStartDeg = {86f, 78f, 46f, -2f};
+        float[] trailAlpha = {0.58f, 0.94f, 0.86f, 0.44f};
 
         for (int f = 0; f < 4; f++) {
             Pixmap pm = new Pixmap(size, size, Pixmap.Format.RGBA8888);
@@ -1014,7 +1013,7 @@ public final class LushCaveParallaxTextures {
             float headDeg = headAnglesDeg[f];
             float startDeg = trailStartDeg[f];
 
-            // 1. Crisp sweeping crescent slash trail behind the pickaxe head
+            // 1. Luminous cyan-diamond & ice-white crescent slash trail behind the pickaxe head
             for (int y = 0; y < size; y++) {
                 for (int x = 0; x < size; x++) {
                     float dx = x - cx;
@@ -1027,11 +1026,13 @@ public final class LushCaveParallaxTextures {
                         float t = (startDeg > headDeg)
                                 ? 1f - (angDeg - headDeg) / (startDeg - headDeg)
                                 : 1f;
-                        float bandDist = Math.abs(dist - 12.8f);
-                        float maxBand = 1.1f + 2.4f * t;
+                        float bandDist = Math.abs(dist - 12.6f);
+                        float maxBand = 0.85f + 2.15f * t;
                         if (bandDist <= maxBand) {
-                            float a = trailAlpha[f] * (0.28f + 0.72f * t);
-                            Color c = (bandDist < maxBand * 0.45f && t > 0.35f) ? arcCore : arcOuter;
+                            float a = trailAlpha[f] * (0.26f + 0.74f * t);
+                            Color c = (bandDist < maxBand * 0.38f && t > 0.35f)
+                                    ? arcCore
+                                    : (bandDist < maxBand * 0.72f ? arcMid : arcOuter);
                             pm.setColor(c.r, c.g, c.b, MathUtils.clamp(a, 0f, 1f));
                             pm.drawPixel(x, y);
                         }
@@ -1039,30 +1040,63 @@ public final class LushCaveParallaxTextures {
                 }
             }
 
-            // 2. Crisp pixel-art pickaxe handle + curved iron/jade head at headDeg
+            // Tiny diamond glint pixels sparkling along the crescent wake
+            float[] glintFracs = {0.22f, 0.52f, 0.78f};
+            float[] glintRadii = {14.6f, 11.2f, 13.8f};
+            for (int g = 0; g < glintFracs.length; g++) {
+                float gDeg = MathUtils.lerp(startDeg, headDeg, glintFracs[g]);
+                float gRad = gDeg * MathUtils.degreesToRadians;
+                int gx = Math.round(cx + MathUtils.cos(gRad) * glintRadii[g]);
+                int gy = Math.round(cy - MathUtils.sin(gRad) * glintRadii[g]);
+                if (gx >= 0 && gx < size && gy >= 0 && gy < size) {
+                    pm.setColor(arcCore.r, arcCore.g, arcCore.b, MathUtils.clamp(trailAlpha[f] + 0.15f, 0f, 1f));
+                    pm.drawPixel(gx, gy);
+                }
+            }
+
+            // 2. Slimmer pixel-art Diamond Pickaxe drawn on a separate layer with crisp cardinal outline
             if (f < 3) {
+                Pixmap toolPm = new Pixmap(size, size, Pixmap.Format.RGBA8888);
+                toolPm.setBlending(Pixmap.Blending.None);
+                toolPm.setColor(0, 0, 0, 0);
+                toolPm.fill();
+
                 float rad = headDeg * MathUtils.degreesToRadians;
                 float cos = MathUtils.cos(rad);
                 float sin = MathUtils.sin(rad);
                 float perpX = -sin;
                 float perpY = cos;
 
-                // Wooden handle
-                for (int r = 2; r <= 12; r++) {
+                // Slim 1px wooden handle + compact gold collar
+                for (int r = 2; r <= 11; r++) {
                     int px = Math.round(cx + cos * r);
                     int py = Math.round(cy - sin * r);
-                    drawOutlinedPixel(pm, px, py, wood, outline);
+                    if (px >= 0 && px < size && py >= 0 && py < size) {
+                        Color handleCol = (r == 11) ? goldCollar : ((r % 2 == 0) ? woodDark : woodMid);
+                        toolPm.setColor(handleCol);
+                        toolPm.drawPixel(px, py);
+                    }
                 }
 
-                // Curved dual-tip pickaxe head perpendicular to handle at r = 12
+                // Sleek tapered curved Diamond Pickaxe head perpendicular to handle at r = 12.2
                 for (int s = -5; s <= 5; s++) {
-                    float curveBack = (s * s) * 0.085f;
+                    float curveBack = (s * s) * 0.095f;
                     float r = 12.2f - curveBack;
                     int px = Math.round(cx + cos * r + perpX * s);
                     int py = Math.round(cy - sin * r - perpY * s);
-                    Color headCol = (Math.abs(s) >= 4) ? arcOuter : (s == 0 ? steelDark : steel);
-                    drawOutlinedPixel(pm, px, py, headCol, outline);
+                    if (px >= 0 && px < size && py >= 0 && py < size) {
+                        int absS = Math.abs(s);
+                        Color headCol = (absS >= 4) ? diamondGleam
+                                : (absS >= 2 ? diamondBright
+                                : (absS == 1 ? diamondBody : diamondDeep));
+                        toolPm.setColor(headCol);
+                        toolPm.drawPixel(px, py);
+                    }
                 }
+
+                applyCardinalOutline(toolPm, outlineRgba);
+                pm.drawPixmap(toolPm, 0, 0);
+                toolPm.dispose();
             }
 
             frames[f] = toNearestTexture(pm, false, false);
@@ -1071,23 +1105,26 @@ public final class LushCaveParallaxTextures {
         return frames;
     }
 
-    private static void drawOutlinedPixel(Pixmap pm, int x, int y, Color fill, Color outline) {
+    private static void applyCardinalOutline(Pixmap pm, int outlineRgba) {
         int w = pm.getWidth();
         int h = pm.getHeight();
-        int outRgba = Color.rgba8888(outline);
-        for (int ox = -1; ox <= 1; ox++) {
-            for (int oy = -1; oy <= 1; oy++) {
-                int nx = x + ox;
-                int ny = y + oy;
-                if (nx >= 0 && nx < w && ny >= 0 && ny < h && pm.getPixel(nx, ny) == 0) {
-                    pm.setColor(outline);
-                    pm.drawPixel(nx, ny);
-                }
+        boolean[][] occupied = new boolean[h][w];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                occupied[y][x] = (pm.getPixel(x, y) & 0xFF) > 0;
             }
         }
-        if (x >= 0 && x < w && y >= 0 && y < h) {
-            pm.setColor(fill);
-            pm.drawPixel(x, y);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (occupied[y][x]) continue;
+                boolean adj = (x > 0 && occupied[y][x - 1])
+                        || (x + 1 < w && occupied[y][x + 1])
+                        || (y > 0 && occupied[y - 1][x])
+                        || (y + 1 < h && occupied[y + 1][x]);
+                if (adj) {
+                    pm.drawPixel(x, y, outlineRgba);
+                }
+            }
         }
     }
 
