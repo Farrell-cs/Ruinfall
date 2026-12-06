@@ -1252,9 +1252,7 @@ public class CrystalOvergrowthStage {
                 float[] r = bgFoliageRects.get(i);
                 float light = r[4];
                 batch.setColor(light * 0.85f, light * 0.95f, light * 0.92f, 0.94f);
-                int srcW = Math.max(1, Math.round(r[2] * 16f));
-                int srcH = Math.max(1, Math.round(r[3] * 16f));
-                batch.draw(foliage, r[0], r[1], r[2], r[3], 0, 0, srcW, srcH, false, false);
+                drawTiledWorldRect(batch, foliage, r[0], r[1], r[2], r[3], 16f);
             }
         }
         Texture crystalWall = CrystalOvergrowthTextures.bgCrystalWallTile;
@@ -1263,12 +1261,38 @@ public class CrystalOvergrowthStage {
                 float[] r = bgCrystalWallRects.get(i);
                 float light = r[4];
                 batch.setColor(light * 0.90f, light * 0.95f, light, 0.94f);
-                int srcW = Math.max(1, Math.round(r[2] * 16f));
-                int srcH = Math.max(1, Math.round(r[3] * 16f));
-                batch.draw(crystalWall, r[0], r[1], r[2], r[3], 0, 0, srcW, srcH, false, false);
+                drawTiledWorldRect(batch, crystalWall, r[0], r[1], r[2], r[3], 16f);
             }
         }
         batch.setColor(Color.WHITE);
+    }
+
+    private static void drawTiledWorldRect(
+            SpriteBatch batch, Texture tex,
+            float x, float y, float w, float h,
+            float pixelsPerUnit
+    ) {
+        int texW = Math.max(1, tex.getWidth());
+        int texH = Math.max(1, tex.getHeight());
+        float tileW = texW / pixelsPerUnit;
+        float tileH = texH / pixelsPerUnit;
+        float remY = h;
+        float curY = y;
+        while (remY > 0.001f) {
+            float dh = Math.min(tileH, remY);
+            int srcH = Math.min(texH, Math.max(1, Math.round(dh * pixelsPerUnit)));
+            float remX = w;
+            float curX = x;
+            while (remX > 0.001f) {
+                float dw = Math.min(tileW, remX);
+                int srcW = Math.min(texW, Math.max(1, Math.round(dw * pixelsPerUnit)));
+                batch.draw(tex, curX, curY, dw, dh, 0, 0, srcW, srcH, false, false);
+                curX += dw;
+                remX -= dw;
+            }
+            curY += dh;
+            remY -= dh;
+        }
     }
 
     private void renderPlungeGlow(SpriteBatch batch, Texture blockTexture) {

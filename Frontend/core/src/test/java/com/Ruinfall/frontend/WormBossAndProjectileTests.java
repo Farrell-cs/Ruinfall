@@ -66,6 +66,7 @@ import com.Ruinfall.frontend.visuals.VfxManager;
 import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.OneWayPlatform;
 import com.Ruinfall.frontend.world.SolidBlock;
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Animation;
@@ -73,7 +74,16 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 
+import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 
 public class WormBossAndProjectileTests {
     public static void main(String[] args) {
@@ -114,6 +124,7 @@ public class WormBossAndProjectileTests {
         testStage2RarerHomingAndDenseLongWalkways();
         testAcidGemSpritesNeighborTilingAndStage3BarrierVfx();
         testHeadNeckOffsetRockPogoSafeDropsAcidFizzleAndCadence();
+        testWebGlBackgroundsPauseBackspaceAndRebindableClimb();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -4419,6 +4430,127 @@ public class WormBossAndProjectileTests {
 
         bm.clearAll();
         fx.clearAll();
+    }
+
+    private static void testWebGlBackgroundsPauseBackspaceAndRebindableClimb() {
+        GameSettings settings = GameSettings.getInstance();
+        settings.resetToDefaults();
+
+        // 1. Pause defaults to Backspace and formats cleanly as P
+        assertEqual(Input.Keys.P, GameSettings.Action.PAUSE.getDefaultKey(),
+            "GameSettings.Action.PAUSE default key is Input.Keys.P");
+        assertEqual(Input.Keys.P, settings.getKeybind(GameSettings.Action.PAUSE),
+            "Active PAUSE keybind defaults to P");
+        assertEqual("P", settings.getKeybindName(GameSettings.Action.PAUSE),
+            "getKeybindName(Action.PAUSE) returns P");
+
+        // 2. Climb exists in Action, defaults to SHIFT_LEFT, swaps without collision, and drives PlayerInputHandler
+        assertEqual(Input.Keys.SHIFT_LEFT, GameSettings.Action.CLIMB.getDefaultKey(),
+            "GameSettings.Action.CLIMB default key is Input.Keys.SHIFT_LEFT");
+        int origClimb = settings.getKeybind(GameSettings.Action.CLIMB);
+        int origJump = settings.getKeybind(GameSettings.Action.JUMP);
+
+        final Set<Integer> heldKeys = new HashSet<>();
+        final Set<Integer> justPressedKeys = new HashSet<>();
+        Input prevInput = Gdx.input;
+        Gdx.input = (Input) Proxy.newProxyInstance(
+            Input.class.getClassLoader(),
+            new Class<?>[]{Input.class},
+            (proxy, method, args) -> {
+                String name = method.getName();
+                if ("isKeyPressed".equals(name) && args != null && args.length == 1) {
+                    return heldKeys.contains((Integer) args[0]);
+                }
+                if ("isKeyJustPressed".equals(name) && args != null && args.length == 1) {
+                    return justPressedKeys.contains((Integer) args[0]);
+                }
+                Class<?> ret = method.getReturnType();
+                if (ret == boolean.class) return false;
+                if (ret == int.class) return 0;
+                if (ret == float.class) return 0f;
+                return null;
+            }
+        );
+
+        try {
+            PlayerInputHandler input = new PlayerInputHandler();
+
+            // 3. Pause trigger matches PAUSE binding (BACKSPACE) and rejects hardcoded P / ESCAPE
+            justPressedKeys.clear();
+            justPressedKeys.add(Input.Keys.BACKSPACE);
+            assertTrue(input.isPauseJustPressed(), "isPauseJustPressed triggers on default BACKSPACE binding");
+
+            justPressedKeys.clear();
+            justPressedKeys.add(Input.Keys.P);
+            assertTrue(!input.isPauseJustPressed(), "isPauseJustPressed does not hardcode P");
+
+            justPressedKeys.clear();
+            justPressedKeys.add(Input.Keys.ESCAPE);
+            assertTrue(!input.isPauseJustPressed(), "isPauseJustPressed does not hardcode ESCAPE");
+
+            // Collision-free swap & live rebinding of Action.CLIMB
+            settings.setKeybind(GameSettings.Action.CLIMB, origJump);
+            assertEqual(origJump, settings.getKeybind(GameSettings.Action.CLIMB),
+                "Rebinding CLIMB to JUMP's key succeeds");
+            assertEqual(origClimb, settings.getKeybind(GameSettings.Action.JUMP),
+                "Collision swaps previous CLIMB key onto JUMP");
+
+            settings.setKeybind(GameSettings.Action.CLIMB, Input.Keys.C);
+            assertEqual(Input.Keys.C, settings.getKeybind(GameSettings.Action.CLIMB),
+                "Rebinding CLIMB to C updates GameSettings");
+
+            heldKeys.clear();
+            heldKeys.add(Input.Keys.SHIFT_LEFT);
+            input.update();
+            assertTrue(!input.isGrabActive(), "Old SHIFT_LEFT key does not trigger climb once CLIMB is rebound to C");
+
+            heldKeys.clear();
+            heldKeys.add(Input.Keys.C);
+            input.update();
+            assertTrue(input.isGrabActive(), "Newly rebound CLIMB key C activates grabActive immediately");
+
+            settings.resetKeybindsToDefaults();
+            assertEqual(Input.Keys.SHIFT_LEFT, settings.getKeybind(GameSettings.Action.CLIMB),
+                "resetKeybindsToDefaults restores CLIMB to SHIFT_LEFT");
+            assertEqual(Input.Keys.BACKSPACE, settings.getKeybind(GameSettings.Action.PAUSE),
+                "resetKeybindsToDefaults restores PAUSE to BACKSPACE");
+        } finally {
+            Gdx.input = prevInput;
+            settings.resetKeybindsToDefaults();
+        }
+
+        // 4. Space-free background paths exist on disk and AssetManager.loadEnvironmentAssets() is headless-safe
+        File bgDir = new File("assets/background").exists()
+            ? new File("assets/background")
+            : new File("../assets/background");
+        assertTrue(new File(bgDir, "crystal_cave_1.jpg").isFile()
+                && new File(bgDir, "stage_2.jpg").isFile()
+                && new File(bgDir, "stage_3.jpg").isFile(),
+            "Space-free lowercase stage background files exist under assets/background/");
+        assertTrue(!new File(bgDir, "Crystal cave 1jpg.jpg").exists()
+                && !new File(bgDir, "Stage 2.jpg").exists()
+                && !new File(bgDir, "Stage 3.jpg").exists(),
+            "Legacy space/mixed-case background filenames removed");
+        AssetManager.getInstance().loadEnvironmentAssets();
+        assertTrue(true, "AssetManager.loadEnvironmentAssets() is headless-safe when Gdx.files == null");
+
+        // 5. Verify zero TextureWrap.Repeat calls remain across Frontend/core/src/main/java
+        Path javaSrcRoot = new File("src/main/java").isDirectory()
+            ? new File("src/main/java").toPath()
+            : new File("core/src/main/java").toPath();
+        int repeatViolations = 0;
+        try (Stream<Path> walk = Files.walk(javaSrcRoot)) {
+            for (Path p : walk.filter(f -> f.toString().endsWith(".java")).toList()) {
+                String src = Files.readString(p, StandardCharsets.UTF_8);
+                if (src.contains("TextureWrap.Repeat")) {
+                    repeatViolations++;
+                    System.err.println("Found TextureWrap.Repeat in: " + p);
+                }
+            }
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+        assertEqual(0, repeatViolations, "Zero TextureWrap.Repeat usages remain in core/src/main/java");
     }
 
     private static void assertNoTallInteriorWalls(BoxRoom room, String label) {

@@ -540,7 +540,7 @@ public final class ReflectionTileSheets {
 
         Texture t = new Texture(pm);
         t.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        t.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
+        t.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
         pm.dispose();
         return t;
     }

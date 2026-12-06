@@ -130,6 +130,7 @@ public class MenuOverlayRenderer {
     private boolean authFeedbackIsError = false;
     private boolean authBusy = false;
     private boolean accountModalGraceFrame = false;
+    private boolean suppressBackKeyThisFrame = false;
 
     // Level complete & leaderboard overlay state
     private String lcLevelId = "";
@@ -190,41 +191,39 @@ public class MenuOverlayRenderer {
         drawPixelRect(batch, 0f, 0f, screenW, screenH, 0.02f, 0.06f, 0.09f, alpha);
     }
 
+    private static void drawScrollingBackdropLayer(SpriteBatch batch, Texture tex,
+                                                   int screenW, int screenH,
+                                                   float tileW, float scrollFrac) {
+        if (tex == null || screenW <= 0 || screenH <= 0 || tileW <= 0f) return;
+        float frac = scrollFrac % 1f;
+        if (frac < 0f) frac += 1f;
+        float startX = -frac * tileW;
+        for (float x = startX; x < screenW; x += tileW) {
+            batch.draw(tex, x, 0f, tileW, screenH);
+        }
+    }
+
     private void drawLushCavesBackdrop(SpriteBatch batch, int screenW, int screenH, float time, float tintAlpha) {
         float aspectRatio = (screenW / (float) Math.max(1, screenH)) / (320f / 180f);
         float uSpan = Math.max(1f, aspectRatio);
+        float tileW = screenW / uSpan;
 
         // Layer 0: Warm golden-amber sunlit cenote haze
-        Texture bg0 = LushCaveParallaxTextures.bg0;
-        if (bg0 != null) {
-            float u0 = (time * 0.008f) % 1f;
-            batch.setColor(Color.WHITE);
-            batch.draw(bg0, 0f, 0f, screenW, screenH, u0, 1f, u0 + uSpan, 0f);
-        }
+        batch.setColor(Color.WHITE);
+        drawScrollingBackdropLayer(batch, LushCaveParallaxTextures.bg0, screenW, screenH, tileW, time * 0.008f);
 
         // Layer 1: Burgundy/plum crystal cavern arches
-        Texture bg1 = LushCaveParallaxTextures.bg1;
-        if (bg1 != null) {
-            float u1 = (time * 0.017f) % 1f;
-            batch.setColor(Color.WHITE);
-            batch.draw(bg1, 0f, 0f, screenW, screenH, u1, 1f, u1 + uSpan, 0f);
-        }
+        drawScrollingBackdropLayer(batch, LushCaveParallaxTextures.bg1, screenW, screenH, tileW, time * 0.017f);
 
         // Layer 2: Emerald leafy canopy & hanging vines
-        Texture bg2 = LushCaveParallaxTextures.bg2;
-        if (bg2 != null) {
-            float u2 = (time * 0.030f) % 1f;
-            batch.setColor(Color.WHITE);
-            batch.draw(bg2, 0f, 0f, screenW, screenH, u2, 1f, u2 + uSpan, 0f);
-        }
+        drawScrollingBackdropLayer(batch, LushCaveParallaxTextures.bg2, screenW, screenH, tileW, time * 0.030f);
 
         // Layer 3: Drifting golden-jade bioluminescent spores
         Texture fx0 = LushCaveParallaxTextures.fx0;
         if (fx0 != null) {
-            float u3 = (time * 0.046f) % 1f;
             float sporeAlpha = 0.65f + 0.25f * MathUtils.sin(time * 1.5f);
             batch.setColor(1f, 1f, 1f, sporeAlpha);
-            batch.draw(fx0, 0f, 0f, screenW, screenH, u3, 1f, u3 + uSpan, 0f);
+            drawScrollingBackdropLayer(batch, fx0, screenW, screenH, tileW, time * 0.046f);
             batch.setColor(Color.WHITE);
         }
 
@@ -463,6 +462,7 @@ public class MenuOverlayRenderer {
         inControlsSubwindow = false;
         selectedIndex = 0;
         awaitingKeybind = null;
+        suppressBackKeyThisFrame = false;
         authBusy = false;
         authFeedbackMessage = "";
         authFeedbackIsError = false;
@@ -474,6 +474,19 @@ public class MenuOverlayRenderer {
         inControlsSubwindow = false;
         selectedIndex = 0;
         awaitingKeybind = null;
+        suppressBackKeyThisFrame = false;
+    }
+
+    public void suppressBackKeyThisFrame() {
+        suppressBackKeyThisFrame = true;
+    }
+
+    private boolean isBackKeyJustPressed() {
+        if (suppressBackKeyThisFrame) {
+            return false;
+        }
+        int pauseKey = GameSettings.getInstance().getKeybind(GameSettings.Action.PAUSE);
+        return Gdx.input.isKeyJustPressed(pauseKey);
     }
 
     public boolean isAwaitingKeybind() {
@@ -611,52 +624,59 @@ public class MenuOverlayRenderer {
     // ------------------------------------------------------------------ //
 
     public MenuAction updateAndRenderMainMenu(SpriteBatch batch) {
-        if (batch == null || !ensureGraphics()) return MenuAction.NONE;
-        if (mainView == MainView.ACCOUNT) {
-            return renderAndPollAccountModal(batch);
-        }
-
-        if (mainView == MainView.OPTIONS) {
-            MenuAction optResult = renderAndPollOptions(batch, false);
-            if (optResult == MenuAction.RESUME) {
-                mainView = MainView.ROOT;
-                inControlsSubwindow = false;
-                selectedIndex = 2;
-                return MenuAction.NONE;
-            }
-            return optResult;
-        }
-
-        if (mainView == MainView.LEVEL_SELECT) {
-            String[] labels = {
-                "STAGE 1: LUSH CAVERNS",
-                "STAGE 2: CRYSTAL OVERGROWTH",
-                "STAGE 3: CRYSTAL CAVE (EOCAECILIA)",
-                "BACK"
-            };
-            Texture[] icons = {
-                MenuPixelTextures.stage1Icon,
-                MenuPixelTextures.stage2Icon,
-                MenuPixelTextures.stage2Icon,
-                null
-            };
-            int clicked = renderButtonCard(batch, "SELECT STAGE", "CHOOSE YOUR DESCENT", labels, icons, 0, false);
-            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-                mainView = MainView.ROOT;
-                selectedIndex = 0;
-                return MenuAction.NONE;
-            }
-            if (clicked == 0) return MenuAction.START_STAGE_1;
-            if (clicked == 1) return MenuAction.START_STAGE_2;
-            if (clicked == 2) return MenuAction.START_STAGE_3;
-            if (clicked == 3) {
-                mainView = MainView.ROOT;
-                selectedIndex = 0;
-            }
+        if (batch == null || !ensureGraphics()) {
+            suppressBackKeyThisFrame = false;
             return MenuAction.NONE;
         }
+        try {
+            if (mainView == MainView.ACCOUNT) {
+                return renderAndPollAccountModal(batch);
+            }
 
-        return renderMainRootWithAccountBar(batch);
+            if (mainView == MainView.OPTIONS) {
+                MenuAction optResult = renderAndPollOptions(batch, false);
+                if (optResult == MenuAction.RESUME) {
+                    mainView = MainView.ROOT;
+                    inControlsSubwindow = false;
+                    selectedIndex = 2;
+                    return MenuAction.NONE;
+                }
+                return optResult;
+            }
+
+            if (mainView == MainView.LEVEL_SELECT) {
+                String[] labels = {
+                    "STAGE 1: LUSH CAVERNS",
+                    "STAGE 2: CRYSTAL OVERGROWTH",
+                    "STAGE 3: CRYSTAL CAVE (EOCAECILIA)",
+                    "BACK"
+                };
+                Texture[] icons = {
+                    MenuPixelTextures.stage1Icon,
+                    MenuPixelTextures.stage2Icon,
+                    MenuPixelTextures.stage2Icon,
+                    null
+                };
+                int clicked = renderButtonCard(batch, "SELECT STAGE", "CHOOSE YOUR DESCENT", labels, icons, 0, false);
+                if (isBackKeyJustPressed()) {
+                    mainView = MainView.ROOT;
+                    selectedIndex = 0;
+                    return MenuAction.NONE;
+                }
+                if (clicked == 0) return MenuAction.START_STAGE_1;
+                if (clicked == 1) return MenuAction.START_STAGE_2;
+                if (clicked == 2) return MenuAction.START_STAGE_3;
+                if (clicked == 3) {
+                    mainView = MainView.ROOT;
+                    selectedIndex = 0;
+                }
+                return MenuAction.NONE;
+            }
+
+            return renderMainRootWithAccountBar(batch);
+        } finally {
+            suppressBackKeyThisFrame = false;
+        }
     }
 
     private void openAccountModal(boolean registerMode) {
@@ -864,7 +884,8 @@ public class MenuOverlayRenderer {
         boolean triggerGuest = false;
 
         if (!authBusy && !accountModalGraceFrame) {
-            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            boolean typingText = (accountFocus == AccountFocus.USERNAME || accountFocus == AccountFocus.PASSWORD);
+            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) || (!typingText && isBackKeyJustPressed())) {
                 passwordInput.setLength(0);
                 mainView = MainView.ROOT;
                 selectedIndex = 1;
@@ -1357,32 +1378,39 @@ public class MenuOverlayRenderer {
     // ------------------------------------------------------------------ //
 
     public MenuAction updateAndRenderPauseMenu(SpriteBatch batch) {
-        if (batch == null || !ensureGraphics()) return MenuAction.NONE;
-        if (pauseView == PauseView.OPTIONS) {
-            MenuAction optResult = renderAndPollOptions(batch, true);
-            if (optResult == MenuAction.RESUME) {
-                backToPauseRoot();
-                return MenuAction.NONE;
+        if (batch == null || !ensureGraphics()) {
+            suppressBackKeyThisFrame = false;
+            return MenuAction.NONE;
+        }
+        try {
+            if (pauseView == PauseView.OPTIONS) {
+                MenuAction optResult = renderAndPollOptions(batch, true);
+                if (optResult == MenuAction.RESUME) {
+                    backToPauseRoot();
+                    return MenuAction.NONE;
+                }
+                return optResult;
             }
-            return optResult;
-        }
 
-        String[] pauseLabels = {
-            "RESUME",
-            "RESTART LEVEL",
-            "OPTIONS",
-            "QUIT TO MAIN MENU"
-        };
-        int clicked = renderButtonCard(batch, "PAUSED", "GAME FROZEN", pauseLabels, null, 0, true);
-        if (clicked == 0) return MenuAction.RESUME;
-        if (clicked == 1) return MenuAction.RESTART_LEVEL;
-        if (clicked == 2) {
-            pauseView = PauseView.OPTIONS;
-            selectedIndex = 0;
-        } else if (clicked == 3) {
-            return MenuAction.QUIT_TO_MENU;
+            String[] pauseLabels = {
+                "RESUME",
+                "RESTART LEVEL",
+                "OPTIONS",
+                "QUIT TO MAIN MENU"
+            };
+            int clicked = renderButtonCard(batch, "PAUSED", "GAME FROZEN", pauseLabels, null, 0, true);
+            if (clicked == 0) return MenuAction.RESUME;
+            if (clicked == 1) return MenuAction.RESTART_LEVEL;
+            if (clicked == 2) {
+                pauseView = PauseView.OPTIONS;
+                selectedIndex = 0;
+            } else if (clicked == 3) {
+                return MenuAction.QUIT_TO_MENU;
+            }
+            return MenuAction.NONE;
+        } finally {
+            suppressBackKeyThisFrame = false;
         }
-        return MenuAction.NONE;
     }
 
     // ------------------------------------------------------------------ //
@@ -1528,7 +1556,7 @@ public class MenuOverlayRenderer {
             }
         }
 
-        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+        if (isBackKeyJustPressed()) {
             return MenuAction.RESUME;
         }
 
@@ -1791,7 +1819,7 @@ public class MenuOverlayRenderer {
                 }
             }
         } else {
-            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            if (isBackKeyJustPressed()) {
                 closeControlsSubwindow();
                 return MenuAction.NONE;
             }
@@ -1824,7 +1852,8 @@ public class MenuOverlayRenderer {
 
         float subScale = 1.3f * uiScale;
         String sub = awaitingKeybind != null
-            ? "PRESS ANY KEY FOR [" + awaitingKeybind.getDisplayLabel().toUpperCase() + "]  (ESC / RIGHT-CLICK TO CANCEL)"
+            ? "PRESS ANY KEY FOR [" + awaitingKeybind.getDisplayLabel().toUpperCase() + "]  ("
+                + (awaitingKeybind == GameSettings.Action.PAUSE ? "RIGHT-CLICK TO CANCEL)" : "ESC / RIGHT-CLICK TO CANCEL)")
             : "CLICK OR PRESS ENTER TO REBIND AN ACTION";
         drawTextCentered(batch, sub, panelX + panelW * 0.5f,
                 panelY + panelH - 46f * uiScale - font.getLineHeight(subScale), subScale,

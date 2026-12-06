@@ -258,6 +258,7 @@ public class Main extends ApplicationAdapter {
         apiClient = new BackendApiClient();
         menuRenderer.configureOnlineServices(apiClient, playerSession);
         if (Gdx.input != null) {
+            Gdx.input.setCatchKey(Input.Keys.P, true);
             Gdx.input.setInputProcessor(new InputAdapter() {
                 @Override
                 public boolean keyTyped(char character) {
@@ -1209,6 +1210,9 @@ public class Main extends ApplicationAdapter {
 
         if (!isLevelComplete && !menuRenderer.isAwaitingKeybind() && !vfx.isDeathActive()
                 && !stageIntro.isActive() && player.getInput().isPauseJustPressed()) {
+            if (menuRenderer != null) {
+                menuRenderer.suppressBackKeyThisFrame();
+            }
             if (!isPaused) {
                 isPaused = true;
                 menuRenderer.resetPauseState();
@@ -1235,7 +1239,8 @@ public class Main extends ApplicationAdapter {
 
             if (stageIntro.isActive()) {
                 boolean skipPressed = Gdx.input.isKeyJustPressed(Input.Keys.SPACE)
-                        || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE);
+                        || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)
+                        || Gdx.input.isKeyJustPressed(GameSettings.getInstance().getKeybind(GameSettings.Action.PAUSE));
                 stageIntro.update(dt, player.isGrounded(), skipPressed, cameraFollow);
                 if (stageIntro.consumeSnapToSpawn()) {
                     player.getMotor().getPosition().set(stageIntro.getSpawnX(), stageIntro.getSpawnY());
@@ -1518,7 +1523,8 @@ public class Main extends ApplicationAdapter {
         boolean advancePressed = Gdx.input.isKeyJustPressed(Input.Keys.SPACE)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
                 || Gdx.input.isKeyJustPressed(Input.Keys.Z);
-        boolean skipPressed = Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE);
+        boolean skipPressed = Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)
+                || Gdx.input.isKeyJustPressed(GameSettings.getInstance().getKeybind(GameSettings.Action.PAUSE));
 
         boolean finished = prologueCutscene.update(dt, advancePressed, skipPressed,
                 () -> AssetManager.getInstance().playSound("sfx_text_blip", 0.55f));
@@ -1536,6 +1542,7 @@ public class Main extends ApplicationAdapter {
                 Gdx.input.isKeyJustPressed(Input.Keys.SPACE)
                         || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)
                         || Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
+                        || Gdx.input.isKeyJustPressed(GameSettings.getInstance().getKeybind(GameSettings.Action.PAUSE))
         );
 
         boolean finished = stageTransition.update(dt, skipPressed);

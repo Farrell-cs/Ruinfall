@@ -1,6 +1,7 @@
 package com.Ruinfall.frontend.systems;
 
 import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
+import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.audio.Sound;
@@ -575,14 +576,15 @@ public class AssetManager {
         if (environmentLoaded || !canLoadTextures()) return;
         environmentLoaded = true;
 
-        loadStageBackgroundRegion("bg_stage1", "background/Crystal cave 1jpg.jpg");
-        loadStageBackgroundRegion("bg_stage2", "background/Stage 2.jpg");
-        loadStageBackgroundRegion("bg_stage3", "background/Stage 3.jpg");
+        loadStageBackgroundRegion("bg_stage1", "background/crystal_cave_1.jpg");
+        loadStageBackgroundRegion("bg_stage2", "background/stage_2.jpg");
+        loadStageBackgroundRegion("bg_stage3", "background/stage_3.jpg");
 
         FileHandle tilesetFile = Gdx.files.internal("misc/PC _ Computer - Celeste - Tilesets - Foreground Tilesets.png");
         if (tilesetFile.exists()) {
             Texture tilesetTex = new Texture(tilesetFile);
             tilesetTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            tilesetTex.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
             textures.put("env_foreground_tilesets", tilesetTex);
             poolEdgesTileSet = new TileSetSlice(tilesetTex, TILESET_POOL_EDGES_X, TILESET_POOL_EDGES_Y);
             woodStoneEdgesTileSet = new TileSetSlice(tilesetTex, TILESET_WOOD_STONE_EDGES_X, TILESET_WOOD_STONE_EDGES_Y);
@@ -642,17 +644,23 @@ public class AssetManager {
     }
 
     private void loadStageBackgroundRegion(String key, String path) {
-        FileHandle fh = Gdx.files.internal(path);
-        if (!fh.exists()) return;
-        Texture tex = new Texture(fh);
-        tex.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        tex.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
-        textures.put(key, tex);
-        if (tex.getWidth() >= 1762 && tex.getHeight() >= 1086) {
-            // Crop inside the outer (51,58,68) frame around the 1800x1200 artwork
-            textureRegions.put(key, new TextureRegion(tex, 38, 116, 1724, 968));
-        } else {
-            textureRegions.put(key, new TextureRegion(tex));
+        if (Gdx.files == null || key == null || path == null) return;
+        try {
+            FileHandle fh = Gdx.files.internal(path);
+            boolean isWebGl = Gdx.app != null && Gdx.app.getType() == Application.ApplicationType.WebGL;
+            if (!isWebGl && !fh.exists()) return;
+            Texture tex = new Texture(fh);
+            tex.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            tex.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+            textures.put(key, tex);
+            if (tex.getWidth() >= 1762 && tex.getHeight() >= 1086) {
+                // Crop inside the outer (51,58,68) frame around the 1800x1200 artwork
+                textureRegions.put(key, new TextureRegion(tex, 38, 116, 1724, 968));
+            } else {
+                textureRegions.put(key, new TextureRegion(tex));
+            }
+        } catch (Exception ignored) {
+            // Keep graceful procedural fallback if asset fails to decode
         }
     }
 

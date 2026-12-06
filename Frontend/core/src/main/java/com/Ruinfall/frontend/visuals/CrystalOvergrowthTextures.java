@@ -232,19 +232,35 @@ public final class CrystalOvergrowthTextures {
     private static void drawParallaxLayerX(SpriteBatch batch, Texture tex,
                                            float left, float bottom, float viewW, float viewH,
                                            float scrollPx) {
-        float uOff = (scrollPx / (float) tex.getWidth()) % 1f;
-        if (uOff < 0f) uOff += 1f;
-        batch.draw(tex, left, bottom, viewW, viewH, uOff, 1f, uOff + 1f, 0f);
+        if (tex == null || viewW <= 0f || viewH <= 0f) return;
+        float frac = (scrollPx / (float) Math.max(1, tex.getWidth())) % 1f;
+        if (frac < 0f) frac += 1f;
+        float startX = left - frac * viewW;
+        batch.draw(tex, startX, bottom, viewW, viewH);
+        if (frac > 0.0001f) {
+            batch.draw(tex, startX + viewW, bottom, viewW, viewH);
+        }
     }
 
     private static void drawParallaxLayerXY(SpriteBatch batch, Texture tex,
                                             float left, float bottom, float viewW, float viewH,
                                             float scrollX, float scrollY) {
-        float uOff = (scrollX / (float) tex.getWidth()) % 1f;
-        float vOff = (scrollY / (float) tex.getHeight()) % 1f;
-        if (uOff < 0f) uOff += 1f;
-        if (vOff < 0f) vOff += 1f;
-        batch.draw(tex, left, bottom, viewW, viewH, uOff, vOff + 1f, uOff + 1f, vOff);
+        if (tex == null || viewW <= 0f || viewH <= 0f) return;
+        float fracX = (scrollX / (float) Math.max(1, tex.getWidth())) % 1f;
+        float fracY = (scrollY / (float) Math.max(1, tex.getHeight())) % 1f;
+        if (fracX < 0f) fracX += 1f;
+        if (fracY < 0f) fracY += 1f;
+        float startX = left - fracX * viewW;
+        float startY = bottom + (fracY - 1f) * viewH;
+        for (int iy = 0; iy < 2; iy++) {
+            float py = startY + iy * viewH;
+            if (py >= bottom + viewH || py + viewH <= bottom) continue;
+            for (int ix = 0; ix < 2; ix++) {
+                float px = startX + ix * viewW;
+                if (px >= left + viewW || px + viewW <= left) continue;
+                batch.draw(tex, px, py, viewW, viewH);
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1208,10 +1224,8 @@ public final class CrystalOvergrowthTextures {
     private static Texture toNearestTexture(Pixmap pm, boolean repeatX, boolean repeatY) {
         Texture tex = new Texture(pm);
         tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        tex.setWrap(
-                repeatX ? Texture.TextureWrap.Repeat : Texture.TextureWrap.ClampToEdge,
-                repeatY ? Texture.TextureWrap.Repeat : Texture.TextureWrap.ClampToEdge
-        );
+        // Always use ClampToEdge for WebGL 1 (TeaVM) NPOT compatibility; repeat is handled via quad tiling
+        tex.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
         return tex;
     }
 

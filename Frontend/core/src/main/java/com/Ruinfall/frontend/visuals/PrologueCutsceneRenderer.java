@@ -1,5 +1,6 @@
 package com.Ruinfall.frontend.visuals;
 
+import com.Ruinfall.frontend.systems.GameSettings;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -59,7 +60,8 @@ public class PrologueCutsceneRenderer {
             "WITH THEIR PICKAXE LOST BELOW,\nONLY ONE WAY REMAINS."
     };
 
-    private static final String FOOTER_PROMPT = "[SPACE] CONTINUE    [ESC] SKIP";
+    private String cachedPauseKeyLabel = null;
+    private String cachedFooterPrompt = "[SPACE] CONTINUE    [P] SKIP";
 
     private enum Phase {
         FADE_IN,
@@ -321,14 +323,19 @@ public class PrologueCutsceneRenderer {
         }
 
         // Readable warm footer prompt with subtle drop shadow
+        String pauseLabel = GameSettings.getInstance().getKeybindName(GameSettings.Action.PAUSE);
+        if (!pauseLabel.equals(cachedPauseKeyLabel)) {
+            cachedPauseKeyLabel = pauseLabel;
+            cachedFooterPrompt = "[SPACE] CONTINUE    [" + pauseLabel + "] SKIP";
+        }
         float footerScale = Math.max(1f, Math.min(2f, screenW / 640f));
         float footerPulse = 0.85f + 0.15f * MathUtils.sin(animTime * 2.8f);
-        float footerW = font.measureWidth(FOOTER_PROMPT, footerScale);
+        float footerW = font.measureWidth(cachedFooterPrompt, footerScale);
         float footerX = (screenW - footerW) * 0.5f;
         float footerY = Math.max(18f, screenH * 0.055f);
         tempColor.set(FOOTER_BASE.r, FOOTER_BASE.g, FOOTER_BASE.b, FOOTER_BASE.a * footerPulse);
         tempShadow.set(TEXT_SHADOW.r, TEXT_SHADOW.g, TEXT_SHADOW.b, TEXT_SHADOW.a * 0.75f * footerPulse);
-        font.drawWithShadow(batch, FOOTER_PROMPT, footerX, footerY, footerScale, tempColor, tempShadow);
+        font.drawWithShadow(batch, cachedFooterPrompt, footerX, footerY, footerScale, tempColor, tempShadow);
 
         batch.setColor(Color.WHITE);
         batch.end();

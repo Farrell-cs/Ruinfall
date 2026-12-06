@@ -971,10 +971,8 @@ public final class ObsidianDescentTextures {
     private static Texture toNearestTexture(Pixmap pm, boolean repeatX, boolean repeatY) {
         Texture tex = new Texture(pm);
         tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        tex.setWrap(
-                repeatX ? Texture.TextureWrap.Repeat : Texture.TextureWrap.ClampToEdge,
-                repeatY ? Texture.TextureWrap.Repeat : Texture.TextureWrap.ClampToEdge
-        );
+        // Always use ClampToEdge for WebGL 1 (TeaVM) NPOT compatibility; repeat is handled via quad tiling
+        tex.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
         return tex;
     }
 }

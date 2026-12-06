@@ -1,5 +1,6 @@
 package com.Ruinfall.frontend.visuals;
 
+import com.Ruinfall.frontend.systems.GameSettings;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -47,7 +48,8 @@ public class StageIntroSequencer {
     private static final float TITLE_FADE_IN_DURATION = 0.28f;
     private static final float TITLE_FADE_OUT_DURATION = 0.30f;
 
-    private static final String SKIP_FOOTER_TEXT = "[SPACE / ESC] SKIP";
+    private String cachedPauseKeyLabel = null;
+    private String cachedSkipFooterText = "[SPACE / P] SKIP";
 
     private static final Color LETTERBOX_COLOR = new Color(0.02f, 0.025f, 0.04f, 1.0f);
     private static final Color LETTERBOX_TRIM  = new Color(0.76f, 0.62f, 0.30f, 0.55f);
@@ -466,8 +468,13 @@ public class StageIntroSequencer {
     }
 
     private void renderSkipFooter(SpriteBatch batch, int screenW, int screenH, float barHeight) {
+        String pauseLabel = GameSettings.getInstance().getKeybindName(GameSettings.Action.PAUSE);
+        if (!pauseLabel.equals(cachedPauseKeyLabel)) {
+            cachedPauseKeyLabel = pauseLabel;
+            cachedSkipFooterText = "[SPACE / " + pauseLabel + "] SKIP";
+        }
         float footerScale = Math.max(1f, Math.round(screenH / 420f));
-        float textW = font.measureWidth(SKIP_FOOTER_TEXT, footerScale);
+        float textW = font.measureWidth(cachedSkipFooterText, footerScale);
         float textH = font.getLineHeight(footerScale);
 
         float marginRight = Math.round(screenW * 0.025f);
@@ -484,7 +491,7 @@ public class StageIntroSequencer {
         tempColor.a *= alpha;
         tempOutline.set(TEXT_OUTLINE);
         tempOutline.a *= alpha;
-        font.drawOutlined(batch, SKIP_FOOTER_TEXT, x, y, footerScale, tempColor, tempOutline);
+        font.drawOutlined(batch, cachedSkipFooterText, x, y, footerScale, tempColor, tempOutline);
     }
 
     private void ensureVisualsLoaded() {

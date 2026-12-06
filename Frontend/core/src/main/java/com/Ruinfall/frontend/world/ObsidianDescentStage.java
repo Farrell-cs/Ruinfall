@@ -758,6 +758,9 @@ public class ObsidianDescentStage {
 
         // 2. Iron chains anchoring every GrapplePoint to its overhead ceiling
         if (ObsidianDescentTextures.ironChainLink != null) {
+            Texture chainTex = ObsidianDescentTextures.ironChainLink;
+            int chainTexW = Math.max(1, chainTex.getWidth());
+            int chainTexH = Math.max(1, chainTex.getHeight());
             batch.setColor(0.86f, 0.88f, 0.94f, 0.95f);
             for (int i = 0; i < grapplePoints.size(); i++) {
                 GrapplePoint gp = grapplePoints.get(i);
@@ -765,9 +768,15 @@ public class ObsidianDescentStage {
                 float gy = gp.getY() + 0.32f;
                 float ceilY = (gx < 94.0f) ? 19.0f : 34.5f;
                 float chainH = Math.max(0.5f, ceilY - gy);
-                batch.draw(ObsidianDescentTextures.ironChainLink,
-                        gx - 0.28f, gy, 0.56f, chainH,
-                        0f, 0f, 1f, chainH / 1.4f);
+                float remY = chainH;
+                float curY = gy;
+                while (remY > 0.001f) {
+                    float dh = Math.min(1.4f, remY);
+                    int srcH = Math.min(chainTexH, Math.max(1, Math.round((dh / 1.4f) * chainTexH)));
+                    batch.draw(chainTex, gx - 0.28f, curY, 0.56f, dh, 0, 0, chainTexW, srcH, false, false);
+                    curY += dh;
+                    remY -= dh;
+                }
             }
         }
 
@@ -797,6 +806,9 @@ public class ObsidianDescentStage {
 
         // 3b. Glowing amber magma crack overlays on late R4 & R5-R6 obsidian blocks (plus cyan-amber veins in R6 shaft)
         if (ObsidianDescentTextures.obsidianCracksOverlay != null) {
+            Texture cracksTex = ObsidianDescentTextures.obsidianCracksOverlay;
+            int cracksW = Math.max(1, cracksTex.getWidth());
+            int cracksH = Math.max(1, cracksTex.getHeight());
             float crackPulse = 0.72f + 0.28f * MathUtils.sin(animTime * 2.4f);
             for (int i = 0; i < blocks.size(); i++) {
                 SolidBlock b = blocks.get(i);
@@ -809,9 +821,23 @@ public class ObsidianDescentStage {
                     float intensity = (r.x >= 172.0f) ? 0.78f : 0.42f;
                     batch.setColor(1.0f, 0.56f, 0.16f, intensity * crackPulse);
                 }
-                batch.draw(ObsidianDescentTextures.obsidianCracksOverlay,
-                        r.x, r.y, r.width, r.height,
-                        0f, 0f, r.width / 3.0f, r.height / 3.0f);
+                float remY = r.height;
+                float curY = r.y;
+                while (remY > 0.001f) {
+                    float dh = Math.min(3.0f, remY);
+                    int srcH = Math.min(cracksH, Math.max(1, Math.round((dh / 3.0f) * cracksH)));
+                    float remX = r.width;
+                    float curX = r.x;
+                    while (remX > 0.001f) {
+                        float dw = Math.min(3.0f, remX);
+                        int srcW = Math.min(cracksW, Math.max(1, Math.round((dw / 3.0f) * cracksW)));
+                        batch.draw(cracksTex, curX, curY, dw, dh, 0, 0, srcW, srcH, false, false);
+                        curX += dw;
+                        remX -= dw;
+                    }
+                    curY += dh;
+                    remY -= dh;
+                }
             }
         }
 
@@ -836,13 +862,22 @@ public class ObsidianDescentStage {
             batch.draw(ReflectionTileSheets.decalEmeraldCrystalBig, PLUNGE_SHAFT_MAX_X - 1.4f, -11.5f, 1.3f, 2.1f);
         }
         if (ObsidianDescentTextures.basaltStalactiteCeiling != null) {
+            Texture ceilingTex = ObsidianDescentTextures.basaltStalactiteCeiling;
+            int ceilTexW = Math.max(1, ceilingTex.getWidth());
+            int ceilTexH = Math.max(1, ceilingTex.getHeight());
             batch.setColor(0.70f, 0.68f, 0.78f, 0.95f);
             for (SolidBlock cb : ceilingBlocks) {
                 Rectangle r = cb.getBounds();
                 if (r.x < 94.0f) continue;
-                batch.draw(ObsidianDescentTextures.basaltStalactiteCeiling,
-                        r.x, r.y - 1.15f, r.width, 1.25f,
-                        0f, 0f, r.width / 3.0f, 1f);
+                float remX = r.width;
+                float curX = r.x;
+                while (remX > 0.001f) {
+                    float dw = Math.min(3.0f, remX);
+                    int srcW = Math.min(ceilTexW, Math.max(1, Math.round((dw / 3.0f) * ceilTexW)));
+                    batch.draw(ceilingTex, curX, r.y - 1.15f, dw, 1.25f, 0, 0, srcW, ceilTexH, false, false);
+                    curX += dw;
+                    remX -= dw;
+                }
             }
         }
 

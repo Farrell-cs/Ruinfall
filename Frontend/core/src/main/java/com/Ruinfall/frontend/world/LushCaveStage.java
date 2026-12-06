@@ -1643,12 +1643,37 @@ public class LushCaveStage {
             float h = r[3];
             float light = r[4];
             batch.setColor(light * 0.88f, light * 0.96f, light * 0.90f, 0.94f);
-            // 16 px/world-unit exact pixel density with Repeat X/Y tiling
-            int srcW = Math.max(1, Math.round(w * 16f));
-            int srcH = Math.max(1, Math.round(h * 16f));
-            batch.draw(foliage, x, y, w, h, 0, 0, srcW, srcH, false, false);
+            drawTiledWorldRect(batch, foliage, x, y, w, h, 16f);
         }
         batch.setColor(Color.WHITE);
+    }
+
+    private static void drawTiledWorldRect(
+            SpriteBatch batch, Texture tex,
+            float x, float y, float w, float h,
+            float pixelsPerUnit
+    ) {
+        int texW = Math.max(1, tex.getWidth());
+        int texH = Math.max(1, tex.getHeight());
+        float tileW = texW / pixelsPerUnit;
+        float tileH = texH / pixelsPerUnit;
+        float remY = h;
+        float curY = y;
+        while (remY > 0.001f) {
+            float dh = Math.min(tileH, remY);
+            int srcH = Math.min(texH, Math.max(1, Math.round(dh * pixelsPerUnit)));
+            float remX = w;
+            float curX = x;
+            while (remX > 0.001f) {
+                float dw = Math.min(tileW, remX);
+                int srcW = Math.min(texW, Math.max(1, Math.round(dw * pixelsPerUnit)));
+                batch.draw(tex, curX, curY, dw, dh, 0, 0, srcW, srcH, false, false);
+                curX += dw;
+                remX -= dw;
+            }
+            curY += dh;
+            remY -= dh;
+        }
     }
 
     private void renderCrystalPillars(SpriteBatch batch) {

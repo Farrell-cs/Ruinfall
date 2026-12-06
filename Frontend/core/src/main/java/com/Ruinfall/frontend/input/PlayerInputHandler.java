@@ -54,6 +54,7 @@ public class PlayerInputHandler {
         int rightKey = settings.getKeybind(GameSettings.Action.MOVE_RIGHT);
         int jumpKey = settings.getKeybind(GameSettings.Action.JUMP);
         int dashKey = settings.getKeybind(GameSettings.Action.DASH);
+        int climbKey = settings.getKeybind(GameSettings.Action.CLIMB);
         int swingKey = settings.getKeybind(GameSettings.Action.SWING);
         int grappleKey = settings.getKeybind(GameSettings.Action.GRAPPLE);
         int bombKey = settings.getKeybind(GameSettings.Action.DROP_BOMB);
@@ -68,8 +69,8 @@ public class PlayerInputHandler {
         moveY = (up ? 1 : 0) - (down ? 1 : 0);
         rawMove.set(moveX, moveY);
 
-        grabActive = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||
-                     Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
+        grabActive = Gdx.input.isKeyPressed(climbKey)
+                || (climbKey == Input.Keys.SHIFT_LEFT && Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT));
 
         boolean jumpPressed = Gdx.input.isKeyJustPressed(jumpKey);
         jumpHeld = Gdx.input.isKeyPressed(jumpKey);
@@ -131,7 +132,7 @@ public class PlayerInputHandler {
 
     public boolean isPauseJustPressed() {
         int pauseKey = GameSettings.getInstance().getKeybind(GameSettings.Action.PAUSE);
-        return Gdx.input.isKeyJustPressed(pauseKey) || Gdx.input.isKeyJustPressed(Input.Keys.P);
+        return Gdx.input.isKeyJustPressed(pauseKey);
     }
 
     public void tickBuffers(float dt) {

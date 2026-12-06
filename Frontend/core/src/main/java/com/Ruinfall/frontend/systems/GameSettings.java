@@ -108,11 +108,12 @@ public class GameSettings {
         MOVE_RIGHT("Move Right", Input.Keys.D),
         JUMP("Jump", Input.Keys.SPACE),
         DASH("Dash", Input.Keys.X),
+        CLIMB("Climb", Input.Keys.SHIFT_LEFT),
         SWING("Swing", Input.Keys.F),
         GRAPPLE("Grapple", Input.Keys.E),
         DROP_BOMB("Drop Bomb", Input.Keys.Q),
         ULTIMATE("Shockwave Ult", Input.Keys.R),
-        PAUSE("Pause", Input.Keys.ESCAPE);
+        PAUSE("Pause", Input.Keys.P);
 
         private final String displayLabel;
         private final int defaultKey;
@@ -135,6 +136,8 @@ public class GameSettings {
     private static final String PREFS_NAME = "ruinfall_settings";
     private static final String PREF_HAS_SHOCKWAVE_ULTIMATE = "hasShockwaveUltimate";
     private static final String PREF_BACKEND_BASE_URL = "backendBaseUrl";
+    private static final String PREF_KEYBIND_SCHEMA_VERSION = "keybindSchemaVersion";
+    private static final int CURRENT_KEYBIND_SCHEMA_VERSION = 2;
     private static volatile GameSettings instance;
 
     private float masterVolume = 1.0f;
@@ -346,6 +349,9 @@ public class GameSettings {
 
     public String getKeybindName(Action action) {
         int code = getKeybind(action);
+        if (code == Input.Keys.P) {
+            return "P";
+        }
         String name = Input.Keys.toString(code);
         return (name != null && !name.isEmpty()) ? name.toUpperCase() : ("KEY " + code);
     }
@@ -406,6 +412,16 @@ public class GameSettings {
                 keybinds.put(a, code);
             }
         }
+        int schemaVersion = prefs.getInteger(PREF_KEYBIND_SCHEMA_VERSION, 1);
+        if (schemaVersion < CURRENT_KEYBIND_SCHEMA_VERSION) {
+            if (getKeybind(Action.PAUSE) == Input.Keys.ESCAPE) {
+                keybinds.put(Action.PAUSE, Input.Keys.P);
+            }
+            prefs.putInteger("key_" + Action.PAUSE.name(), getKeybind(Action.PAUSE));
+            prefs.putInteger("key_" + Action.CLIMB.name(), getKeybind(Action.CLIMB));
+            prefs.putInteger(PREF_KEYBIND_SCHEMA_VERSION, CURRENT_KEYBIND_SCHEMA_VERSION);
+            prefs.flush();
+        }
     }
 
     public void save() {
@@ -421,6 +437,7 @@ public class GameSettings {
         prefs.putBoolean("fullscreen", fullscreen);
         prefs.putBoolean(PREF_HAS_SHOCKWAVE_ULTIMATE, hasShockwaveUltimate);
         prefs.putString(PREF_BACKEND_BASE_URL, getBackendBaseUrl());
+        prefs.putInteger(PREF_KEYBIND_SCHEMA_VERSION, CURRENT_KEYBIND_SCHEMA_VERSION);
         for (Action a : Action.values()) {
             prefs.putInteger("key_" + a.name(), getKeybind(a));
         }

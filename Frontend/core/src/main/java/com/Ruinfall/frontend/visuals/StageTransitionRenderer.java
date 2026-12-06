@@ -1,5 +1,6 @@
 package com.Ruinfall.frontend.visuals;
 
+import com.Ruinfall.frontend.systems.GameSettings;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -38,7 +39,8 @@ public class StageTransitionRenderer {
 
     private static final String SUBTITLE_TEXT = "DESCENDING INTO THE ABYSS...";
     private static final String TITLE_TEXT = "STAGE 2: CRYSTAL CAVERN";
-    private static final String FOOTER_TEXT = "[SPACE / ESC] SKIP";
+    private String cachedPauseKeyLabel = null;
+    private String cachedFooterText = "[P] SKIP";
 
     private static final Color CURTAIN_EMERALD = new Color(0.035f, 0.085f, 0.082f, 1f);
     private static final Color CURTAIN_ABYSS   = new Color(0.045f, 0.065f, 0.115f, 1f);
@@ -311,13 +313,18 @@ public class StageTransitionRenderer {
         font.drawOutlined(batch, TITLE_TEXT, titleX, titleY, titleScale, tempColor, tempOutline);
 
         // Subtle footer prompt below the card
+        String pauseLabel = GameSettings.getInstance().getKeybindName(GameSettings.Action.PAUSE);
+        if (!pauseLabel.equals(cachedPauseKeyLabel)) {
+            cachedPauseKeyLabel = pauseLabel;
+            cachedFooterText = "[SPACE / " + pauseLabel + "] SKIP";
+        }
         float footerScale = Math.max(1.5f, uiScale * 0.58f);
-        float footerW = font.measureWidth(FOOTER_TEXT, footerScale);
+        float footerW = font.measureWidth(cachedFooterText, footerScale);
         float footerX = (screenW - footerW) * 0.5f;
         float footerY = Math.max(20f, cardY - 14f * uiScale);
         float pulse = 0.72f + 0.28f * MathUtils.sin(elapsed * 5.0f);
         tempColor.set(FOOTER_COLOR).mul(1f, 1f, 1f, alpha * pulse);
-        font.drawWithShadow(batch, FOOTER_TEXT, footerX, footerY, footerScale, tempColor, tempOutline);
+        font.drawWithShadow(batch, cachedFooterText, footerX, footerY, footerScale, tempColor, tempOutline);
     }
 
     private void ensureVisualsLoaded() {
