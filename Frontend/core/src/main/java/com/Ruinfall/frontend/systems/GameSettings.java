@@ -131,7 +131,7 @@ public class GameSettings {
         }
     }
 
-    public static final String DEFAULT_BACKEND_BASE_URL = "http://localhost:8080";
+    public static final String DEFAULT_BACKEND_BASE_URL = "https://ruinfall-production.up.railway.app";
     private static final String PREFS_NAME = "ruinfall_settings";
     private static final String PREF_HAS_SHOCKWAVE_ULTIMATE = "hasShockwaveUltimate";
     private static final String PREF_BACKEND_BASE_URL = "backendBaseUrl";
