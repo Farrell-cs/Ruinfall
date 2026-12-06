@@ -1,0 +1,500 @@
+package com.Ruinfall.frontend;
+
+import com.Ruinfall.frontend.input.PlayerInputHandler;
+import com.Ruinfall.frontend.objects.Interactables.Barrels;
+import com.Ruinfall.frontend.objects.Interactables.DashCrystal;
+import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
+import com.Ruinfall.frontend.objects.Interactables.Rock;
+import com.Ruinfall.frontend.objects.Interactables.Stalactite;
+import com.Ruinfall.frontend.objects.enemies.WaveMantis;
+import com.Ruinfall.frontend.systems.StalactiteFactory;
+import com.Ruinfall.frontend.world.LushCaveStage;
+import com.Ruinfall.frontend.world.SolidBlock;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.math.Rectangle;
+
+import java.lang.reflect.Proxy;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Comprehensive headless verification suite for the Stage 1 Reflection-Flow & Lush Caves revamp:
+ *  1. DashCrystal Celeste refill, non-waste, 2.5s respawn, and respawn-reset rules.
+ *  2. Input binding separation (Grab/Swing/Grapple/Dash/Variable-Height W-Jump/Climb).
+ *  3. Stalactite non-zero solid floor collision & WaveMantis arbitrary arenaFloorY support.
+ *  4. Full 9-room LushCaveStage topology, spawn validity, zero-spike sandboxes, Tutorial Frog
+ *     perches & keycaps, DashCrystal/GrapplePoint clearances, R6 barrier clearing, R7 stalactite-over-barrel,
+ *     and R8 Crystal Waterfall Seal -> R9 Abyssal Chasm Plunge Stage 2 trigger.
+ */
+public class Stage1ReflectionFlowTests {
+
+    public static void main(String[] args) {
+        runAll();
+        System.out.println("ALL STAGE 1 REFLECTION-FLOW TESTS PASSED!");
+    }
+
+    public static void runAll() {
+        testDashCrystalCelesteRefillRule();
+        testInputBindingSeparationAndVariableJump();
+        testStalactiteNonZeroFloorAndWaveMantisArbitraryFloor();
+        testAllNineStage1RoomsTopologyFrogsAndFlow();
+    }
+
+    private static void testDashCrystalCelesteRefillRule() {
+        PlayerController player = new PlayerController();
+        DashCrystal crystal = new DashCrystal(10.0f, 5.0f);
+
+        // Place player core hitbox directly over the crystal center (10.0, 5.0)
+        float halfH = player.getStats().normalColliderSize.y * 0.5f;
+        player.getMotor().getPosition().set(10.0f, 5.0f - halfH);
+
+        // 1. Full dashes (1/1) + full stamina (110) -> must NOT waste crystal
+        assertTrue(player.hasFullDashes(), "Player starts with full dashes");
+        assertTrue(player.getStamina().getCurrentStamina() >= DashCrystal.STAMINA_REFILL_THRESHOLD,
+                "Player starts with full stamina");
+        assertTrue(!crystal.tryCollect(player), "DashCrystal must not trigger when dashes and stamina are full");
+        assertTrue(crystal.isAvailable(), "DashCrystal stays available when not wasted");
+
+        // 2. Spent dash (even during dash refillCooldownTimer) -> refills both dash & stamina
+        assertTrue(player.getDashes().tryConsumeDash(), "Consume player dash");
+        player.getStamina().drainClimbJump(); // drop stamina from 110 to 82.5
+        assertTrue(!player.hasFullDashes(), "Player has 0 dashes");
+        assertTrue(crystal.tryCollect(player), "DashCrystal triggers when dash is spent");
+        assertTrue(player.hasFullDashes(), "DashCrystal refills dashes immediately (ignores refillCooldown)");
+        assertEqual(player.getStats().climbMaxStamina, player.getStamina().getCurrentStamina(), 0.01f,
+                "DashCrystal also refills climb stamina to max");
+        assertTrue(!crystal.isAvailable(), "DashCrystal enters recharge state after collection");
+        assertEqual(0.0f, crystal.getRespawnProgress(), 0.01f, "Respawn progress starts at 0");
+
+        // 3. Recharging crystal cannot be collected again until 2.5s elapses
+        assertTrue(player.getDashes().tryConsumeDash(), "Spend dash again");
+        crystal.update(2.40f);
+        assertTrue(!crystal.isAvailable(), "DashCrystal still recharging at 2.40s");
+        assertTrue(!crystal.tryCollect(player), "Recharging DashCrystal cannot be collected");
+        crystal.update(0.15f);
+        assertTrue(crystal.isAvailable(), "DashCrystal respawns after 2.5s");
+        assertEqual(1.0f, crystal.getRespawnProgress(), 0.001f, "Respawn progress is 1.0 when available");
+
+        // 4. Full dashes + stamina >= 20 -> does NOT trigger; full dashes + stamina < 20 -> DOES trigger
+        player.refillDashAndStamina();
+        player.getStamina().drainClimbJump(); // 82.5
+        player.getStamina().drainClimbJump(); // 55.0
+        player.getStamina().drainClimbJump(); // 27.5 (>= 20)
+        assertTrue(!crystal.tryCollect(player), "DashCrystal does not trigger when dashes full and stamina >= 20");
+        player.getStamina().drainHold(1.0f);  // 17.5 (< 20)
+        assertTrue(crystal.tryCollect(player), "DashCrystal triggers when stamina < 20 even with full dashes");
+        assertEqual(player.getStats().climbMaxStamina, player.getStamina().getCurrentStamina(), 0.01f,
+                "Low-stamina collection refills full stamina");
+        assertTrue(!crystal.isAvailable(), "Crystal consumed on low-stamina refill");
+
+        // 5. Reset immediately restores availability (player respawn)
+        crystal.reset();
+        assertTrue(crystal.isAvailable(), "crystal.reset() immediately restores availability");
+        System.out.println("[PASS] testDashCrystalCelesteRefillRule");
+    }
+
+    private static void testInputBindingSeparationAndVariableJump() {
+        final Set<Integer> heldKeys = new HashSet<>();
+        final Set<Integer> justPressedKeys = new HashSet<>();
+        final Set<Integer> justPressedButtons = new HashSet<>();
+
+        Input prevInput = Gdx.input;
+        Gdx.input = (Input) Proxy.newProxyInstance(
+                Input.class.getClassLoader(),
+                new Class<?>[]{Input.class},
+                (proxy, method, args) -> {
+                    String name = method.getName();
+                    if ("isKeyPressed".equals(name) && args != null && args.length == 1) {
+                        return heldKeys.contains((Integer) args[0]);
+                    }
+                    if ("isKeyJustPressed".equals(name) && args != null && args.length == 1) {
+                        return justPressedKeys.contains((Integer) args[0]);
+                    }
+                    if ("isButtonJustPressed".equals(name) && args != null && args.length == 1) {
+                        return justPressedButtons.contains((Integer) args[0]);
+                    }
+                    Class<?> ret = method.getReturnType();
+                    if (ret == boolean.class) return false;
+                    if (ret == int.class) return 0;
+                    if (ret == float.class) return 0f;
+                    return null;
+                }
+        );
+
+        try {
+            PlayerInputHandler input = new PlayerInputHandler();
+
+            // 1. Grab keys (SHIFT_LEFT, SHIFT_RIGHT, J, L) NEVER trigger Swing, Grapple, or Dash
+            for (int grabKey : new int[]{Input.Keys.SHIFT_LEFT, Input.Keys.SHIFT_RIGHT, Input.Keys.J, Input.Keys.L}) {
+                heldKeys.clear();
+                justPressedKeys.clear();
+                justPressedButtons.clear();
+                heldKeys.add(grabKey);
+                justPressedKeys.add(grabKey);
+                input.update();
+                assertTrue(input.isGrabActive(), "Grab key " + grabKey + " sets grabActive");
+                assertTrue(!input.isSwingPressed(), "Grab key " + grabKey + " must NOT trigger swing");
+                assertTrue(!input.isGrapplePressed(), "Grab key " + grabKey + " must NOT trigger grapple");
+                assertTrue(!input.hasBufferedDash(), "Grab key " + grabKey + " must NOT trigger dash");
+            }
+
+            // 2. Swing keys (F, Z, LMB) NEVER trigger Grab or Grapple
+            for (int swingKey : new int[]{Input.Keys.F, Input.Keys.Z}) {
+                heldKeys.clear();
+                justPressedKeys.clear();
+                justPressedButtons.clear();
+                heldKeys.add(swingKey);
+                justPressedKeys.add(swingKey);
+                input.update();
+                assertTrue(input.isSwingPressed(), "Swing key " + swingKey + " sets swingPressed");
+                assertTrue(!input.isGrabActive(), "Swing key " + swingKey + " must NOT trigger grab");
+                assertTrue(!input.isGrapplePressed(), "Swing key " + swingKey + " must NOT trigger grapple");
+            }
+            heldKeys.clear();
+            justPressedKeys.clear();
+            justPressedButtons.clear();
+            justPressedButtons.add(Input.Buttons.LEFT);
+            input.update();
+            assertTrue(input.isSwingPressed(), "LMB triggers swingPressed");
+            assertTrue(!input.isGrabActive(), "LMB must NOT trigger grab");
+
+            // 3. Dedicated Grapple key E does NOT trigger Grab or Swing
+            heldKeys.clear();
+            justPressedKeys.clear();
+            justPressedButtons.clear();
+            heldKeys.add(Input.Keys.E);
+            justPressedKeys.add(Input.Keys.E);
+            input.update();
+            assertTrue(input.isGrapplePressed(), "E triggers grapplePressed");
+            assertTrue(!input.isGrabActive(), "E must NOT trigger grab");
+            assertTrue(!input.isSwingPressed(), "E must NOT trigger swing");
+
+            // 4. Dash key X does NOT trigger Grab or Swing
+            heldKeys.clear();
+            justPressedKeys.clear();
+            justPressedButtons.clear();
+            justPressedKeys.add(Input.Keys.X);
+            input.update();
+            assertTrue(input.hasBufferedDash(), "X buffers dash");
+            assertTrue(!input.isGrabActive(), "X must NOT trigger grab");
+            assertTrue(!input.isSwingPressed(), "X must NOT trigger swing");
+
+            // 5. W sets BOTH jumpPressed (jump buffer) AND jumpHeld when not grabbing (variable jump height)
+            PlayerInputHandler jumpInput = new PlayerInputHandler();
+            heldKeys.clear();
+            justPressedKeys.clear();
+            justPressedButtons.clear();
+            heldKeys.add(Input.Keys.W);
+            justPressedKeys.add(Input.Keys.W);
+            jumpInput.update();
+            assertTrue(jumpInput.hasBufferedJump(), "W sets jumpPressed/jumpBuffer when not grabbing");
+            assertTrue(jumpInput.isJumpHeld(), "W sets jumpHeld for variable-height jump");
+
+            // 6. Holding SHIFT + pressing W climbs upward WITHOUT triggering climb-jump
+            PlayerInputHandler climbInput = new PlayerInputHandler();
+            heldKeys.clear();
+            justPressedKeys.clear();
+            justPressedButtons.clear();
+            heldKeys.add(Input.Keys.SHIFT_LEFT);
+            heldKeys.add(Input.Keys.W);
+            justPressedKeys.add(Input.Keys.W);
+            climbInput.update();
+            assertTrue(climbInput.isGrabActive(), "SHIFT+W keeps grabActive");
+            assertEqual(1, climbInput.getMoveY(), 0.0f, "SHIFT+W sets moveY=+1 for upward climbing");
+            assertTrue(!climbInput.hasBufferedJump(), "SHIFT+W must NOT trigger accidental climb-jump");
+
+            // 7. Pressing C near a GrapplePoint latches grapple AND consumes jump buffer (no frame-1 self-cancel)
+            PlayerController pc = new PlayerController();
+            LushCaveStage stage = new LushCaveStage();
+            pc.getMotor().setSolids(stage.getBlocks());
+            pc.respawnAt(113.5f, 9.5f);
+            GrapplePoint gp1 = stage.getGrapplePoints().get(0);
+            gp1.checkPlayerRange(113.5f, 9.5f + pc.getStats().normalColliderSize.y * 0.5f);
+            pc.setNearbyGrapplePoint(gp1);
+            heldKeys.clear();
+            justPressedKeys.clear();
+            justPressedButtons.clear();
+            heldKeys.add(Input.Keys.C);
+            justPressedKeys.add(Input.Keys.C);
+            pc.updateInput();
+            pc.stepPhysics(1.0f / 60.0f);
+            assertTrue(pc.getStateMachine().getCurrentState() == pc.getGrappleState(),
+                    "Pressing C in grapple range enters GrappleState without frame-1 self-cancel");
+            assertTrue(!pc.getInput().hasBufferedJump(),
+                    "tryStartGrapple consumes jump buffer so C does not cancel grapple");
+
+            System.out.println("[PASS] testInputBindingSeparationAndVariableJump");
+        } finally {
+            Gdx.input = prevInput;
+        }
+    }
+
+    private static void testStalactiteNonZeroFloorAndWaveMantisArbitraryFloor() {
+        LushCaveStage stage = new LushCaveStage();
+
+        // 1. R7 stalactite at (249.0, 9.0) with ceiling tooth at y=10.5 and solid floor at y=4.5
+        Stalactite r7Stal = StalactiteFactory.createRock(249.0f, 9.0f);
+        r7Stal.setFloorY(4.5f);
+        r7Stal.trigger();
+        float dt = 1.0f / 60.0f;
+        for (int i = 0; i < 120 && r7Stal.isActive(); i++) {
+            r7Stal.update(dt, stage.getBlocks());
+        }
+        assertTrue(!r7Stal.isActive(), "R7 stalactite shatters upon hitting solid floor");
+        assertEqual(4.5f, r7Stal.getY(), 0.05f,
+                "R7 stalactite collides accurately with solid floor at y=4.5f (not y=0.0f)");
+
+        // 2. Fallback floorY check (without solids list) at arbitrary non-zero elevation y=6.25f
+        Stalactite fallbackStal = StalactiteFactory.createRock(10.0f, 12.0f);
+        fallbackStal.setFloorY(6.25f);
+        fallbackStal.trigger();
+        for (int i = 0; i < 120 && fallbackStal.isActive(); i++) {
+            fallbackStal.update(dt);
+        }
+        assertTrue(!fallbackStal.isActive(), "Fallback stalactite shatters at custom floorY");
+        assertEqual(6.25f, fallbackStal.getY(), 0.05f, "Fallback stalactite stops at floorY=6.25f");
+
+        // 3. WaveMantis at arbitrary non-zero arenaFloorY = 12.5f and custom X bounds [100, 140]
+        WaveMantis boss = new WaveMantis(120.0f, 12.5f);
+        boss.setArenaBounds(100.0f, 140.0f);
+        assertEqual(12.5f, boss.getArenaFloorY(), 0.001f, "WaveMantis stores arbitrary arenaFloorY");
+        boss.activate();
+
+        // Step until boss fires shockwaves (attackToggle 1 = DASH, attackToggle 2 = SHOCKWAVE)
+        boolean sawShockwave = false;
+        for (int i = 0; i < 600; i++) {
+            boss.updateBoss(dt, 110.0f, 12.5f);
+            assertTrue(boss.getX() >= 100.0f && boss.getX() + boss.getWidth() <= 140.0f,
+                    "WaveMantis stays clamped within custom arena bounds [100, 140]");
+            assertTrue(boss.getY() >= 12.5f - 0.001f,
+                    "WaveMantis Y stays clamped to arenaFloorY=12.5f");
+            if (!boss.getShockwaves().isEmpty()) {
+                sawShockwave = true;
+                for (WaveMantis.Shockwave sw : boss.getShockwaves()) {
+                    assertEqual(12.5f, sw.y, 0.001f, "Shockwave spawns at arbitrary arenaFloorY=12.5f");
+                }
+                break;
+            }
+        }
+        assertTrue(sawShockwave, "WaveMantis fired shockwaves during arbitrary-floor simulation");
+
+        boss.reset();
+        assertEqual(120.0f, boss.getX(), 0.001f, "WaveMantis reset restores initial X");
+        assertEqual(12.5f, boss.getY(), 0.001f, "WaveMantis reset restores arenaFloorY");
+        System.out.println("[PASS] testStalactiteNonZeroFloorAndWaveMantisArbitraryFloor");
+    }
+
+    private static void testAllNineStage1RoomsTopologyFrogsAndFlow() {
+        LushCaveStage stage = new LushCaveStage();
+        List<LushCaveStage.Room> rooms = stage.getRooms();
+        List<SolidBlock> blocks = stage.getBlocks();
+
+        // 1. Exactly 9 rooms
+        assertEqual(9, rooms.size(), 0.0f, "Stage 1 has 9 rooms (R1..R9)");
+        assertTrue(stage.getStartRoom() == rooms.get(0), "getStartRoom() is R1");
+        assertTrue(stage.getArenaRoom() == rooms.get(7), "getArenaRoom() is R8");
+        assertTrue(stage.getPlungeRoom() == rooms.get(8), "getPlungeRoom() is R9");
+
+        // 2. Pairwise non-overlapping Room.contains() bounds
+        for (int i = 0; i < rooms.size(); i++) {
+            LushCaveStage.Room a = rooms.get(i);
+            assertTrue(a.maxX > a.minX && a.maxY > a.minY, "Room " + a.name + " has positive dimensions");
+            for (int j = i + 1; j < rooms.size(); j++) {
+                LushCaveStage.Room b = rooms.get(j);
+                float ox0 = Math.max(a.minX, b.minX);
+                float ox1 = Math.min(a.maxX, b.maxX);
+                float oy0 = Math.max(a.minY, b.minY);
+                float oy1 = Math.min(a.maxY, b.maxY);
+                boolean overlapsInterior = (ox1 > ox0) && (oy1 > oy0);
+                assertTrue(!overlapsInterior, "Rooms must not overlap: " + a.name + " vs " + b.name);
+            }
+        }
+
+        // 3. Every room spawn is inside room bounds, directly above solid ground, unobstructed, and spike-free
+        for (int i = 0; i < rooms.size(); i++) {
+            LushCaveStage.Room r = rooms.get(i);
+            assertTrue(r.contains(r.spawnX, r.spawnY),
+                    "Spawn (" + r.spawnX + "," + r.spawnY + ") inside room " + r.name);
+            assertTrue(hasSolidFloorAt(blocks, r.spawnX, r.spawnY, 0.05f),
+                    "Room " + r.name + " spawn (" + r.spawnX + "," + r.spawnY + ") must rest on solid ground");
+
+            Rectangle standingBox = new Rectangle(r.spawnX - 0.38f, r.spawnY + 0.04f, 0.76f, 1.32f);
+            for (SolidBlock b : blocks) {
+                assertTrue(!standingBox.overlaps(b.getBounds()),
+                        "Room " + r.name + " spawn standing collider overlaps solid " + b.getBounds());
+            }
+            for (LushCaveStage.SpikeHazard spike : stage.getSpikes()) {
+                assertTrue(!standingBox.overlaps(spike.bounds),
+                        "Room " + r.name + " spawn overlaps spike");
+            }
+        }
+
+        // 4. Zero spikes in tutorial sandbox rooms R1(0), R2(1), R3(2), R4(3), R6(5), R7(6) (+ R8, R9)
+        int[] spikeFreeIndices = {0, 1, 2, 3, 5, 6, 7, 8};
+        for (int idx : spikeFreeIndices) {
+            LushCaveStage.Room r = rooms.get(idx);
+            Rectangle roomRect = new Rectangle(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY);
+            for (LushCaveStage.SpikeHazard spike : stage.getSpikes()) {
+                assertTrue(!roomRect.overlaps(spike.bounds),
+                        "Sandbox/non-synthesis room " + r.name + " must have 0 spikes");
+            }
+        }
+        assertTrue(!stage.getSpikes().isEmpty(), "R5 Hollows Crossing has spikes for synthesis escalation");
+
+        // 5. All 6 Tutorial Frogs rest cleanly on solid ground, match cleaned-up bindings, and dismiss cleanly
+        int frogCount = 0;
+        for (LushCaveStage.HintZone h : stage.getHints()) {
+            if (!h.hasFrog) continue;
+            frogCount++;
+            assertTrue(hasSolidFloorAt(blocks, h.frogX, h.frogY, 0.05f),
+                    "Tutorial Frog #" + frogCount + " at (" + h.frogX + "," + h.frogY + ") must perch on solid ground");
+            assertTrue(stage.findRoomAt(h.frogX, h.frogY + 0.2f).contains(h.frogX, h.frogY + 0.2f),
+                    "Tutorial Frog #" + frogCount + " must lie inside a room");
+
+            // Ensure no stale "Z" climb prompt exists
+            if (h.label1 != null && h.label1.toUpperCase().contains("CLIMB")) {
+                assertTrue("SHIFT".equalsIgnoreCase(h.key1), "Climb frog key must be SHIFT, got " + h.key1);
+            }
+            if (h.label1 != null && h.label1.toUpperCase().contains("DASH")) {
+                assertTrue("X".equalsIgnoreCase(h.key1), "Dash frog key must be X, got " + h.key1);
+            }
+            if (h.label1 != null && h.label1.toUpperCase().contains("GRAPPLE")) {
+                assertTrue("E".equalsIgnoreCase(h.key1), "Grapple frog key must be E, got " + h.key1);
+            }
+
+            // Dismiss threshold check
+            boolean hasDismiss = !Float.isNaN(h.dismissX) || !Float.isNaN(h.dismissY);
+            assertTrue(hasDismiss, "Tutorial Frog #" + frogCount + " must have a dismiss threshold");
+            assertTrue(!h.isDismissedBy(h.frogX, h.frogY),
+                    "Tutorial Frog #" + frogCount + " should not be dismissed at its own perch");
+            float testX = !Float.isNaN(h.dismissX) ? (h.facingRight ? h.dismissX + 1.0f : h.dismissX - 1.0f) : h.frogX;
+            float testY = !Float.isNaN(h.dismissY) ? h.dismissY + 1.0f : h.frogY;
+            assertTrue(h.isDismissedBy(testX, testY),
+                    "Tutorial Frog #" + frogCount + " dismisses cleanly once player crosses threshold");
+        }
+        assertEqual(6, frogCount, 0.0f, "Stage 1 has 6 Tutorial Frogs across R1, R2, R3, R4, R6, R7");
+
+        // 6. All DashCrystals & GrapplePoints lie inside rooms and not embedded inside solids
+        assertTrue(stage.getDashCrystals().size() >= 7, "Stage 1 places DashCrystals across R3, R4, R5, R8, R9");
+        for (DashCrystal dc : stage.getDashCrystals()) {
+            LushCaveStage.Room r = stage.findRoomAt(dc.getX(), dc.getY());
+            assertTrue(r.contains(dc.getX(), dc.getY()),
+                    "DashCrystal (" + dc.getX() + "," + dc.getY() + ") inside room " + r.name);
+            for (SolidBlock b : blocks) {
+                assertTrue(!b.getBounds().contains(dc.getX(), dc.getY()),
+                        "DashCrystal (" + dc.getX() + "," + dc.getY() + ") must not be inside solid rock");
+            }
+        }
+        assertTrue(stage.getGrapplePoints().size() >= 8, "Stage 1 places GrapplePoints across R4, R5, R8");
+        for (GrapplePoint gp : stage.getGrapplePoints()) {
+            LushCaveStage.Room r = stage.findRoomAt(gp.getCenter().x, gp.getCenter().y);
+            assertTrue(r.contains(gp.getCenter().x, gp.getCenter().y),
+                    "GrapplePoint (" + gp.getCenter().x + "," + gp.getCenter().y + ") inside room " + r.name);
+            for (SolidBlock b : blocks) {
+                assertTrue(!b.getBounds().contains(gp.getCenter().x, gp.getCenter().y),
+                        "GrapplePoint (" + gp.getCenter().x + "," + gp.getCenter().y + ") must not be inside solid rock");
+            }
+        }
+
+        // 7. R6 cracked-rock barrier clears solid collision when its Rock shatters
+        assertTrue(hasSolidCoveringPoint(stage.getBlocks(), 232.0f, 5.2f),
+                "R6 exit doorway initially blocked by dynamic r6BarrierBlock");
+        Rock r6Rock = null;
+        for (Rock r : stage.getBreakables()) {
+            if (r.getInitialX() >= 230.0f && r.getInitialX() <= 234.0f) {
+                r6Rock = r;
+                break;
+            }
+        }
+        assertTrue(r6Rock != null, "R6 cracked exit Rock exists");
+        r6Rock.takeHit(5);
+        assertTrue(!r6Rock.isActive(), "R6 cracked exit Rock shatters on melee slash");
+        stage.update(1.0f / 60.0f);
+        assertTrue(stage.consumeSolidsDirty(), "Shattering R6 Rock marks solidsDirty");
+        assertTrue(!hasSolidCoveringPoint(stage.getBlocks(), 232.0f, 5.2f),
+                "R6 exit doorway clears solid barrier once Rock shatters");
+
+        // 8. R7 tutorial stalactite directly hits anchored R7 Barrel on fall
+        Barrels r7Barrel = null;
+        for (Rock r : stage.getBreakables()) {
+            if (r instanceof Barrels b && b.getInitialX() >= 247.0f && b.getInitialX() <= 252.0f) {
+                r7Barrel = b;
+                break;
+            }
+        }
+        Stalactite r7TutStal = null;
+        for (Stalactite s : stage.getStalactites()) {
+            if (s.getInitialX() >= 247.0f && s.getInitialX() <= 252.0f) {
+                r7TutStal = s;
+                break;
+            }
+        }
+        assertTrue(r7Barrel != null && r7TutStal != null, "R7 tutorial stalactite & barrel both exist");
+        r7TutStal.trigger();
+        boolean barrelHitByStalactite = false;
+        for (int i = 0; i < 120 && r7TutStal.isActive(); i++) {
+            r7TutStal.update(1.0f / 60.0f, stage.getBlocks());
+            if (r7TutStal.isFalling() && r7TutStal.getCoreHitbox().overlaps(r7Barrel.getCoreHitbox())) {
+                r7Barrel.onHeavyImpact();
+                r7TutStal.onGroundHit();
+                barrelHitByStalactite = true;
+                break;
+            }
+        }
+        assertTrue(barrelHitByStalactite && !r7Barrel.isActive(),
+                "R7 tutorial stalactite cleanly shatters anchored Barrel underneath");
+
+        // 9. R8 Crystal Waterfall Seal opens on WaveMantis defeat -> R9 Abyssal Chasm Plunge triggers Stage 2
+        assertTrue(!stage.isLavaShaftOpen(), "Eastern Crystal Waterfall Seal starts closed");
+        assertTrue(hasSolidCoveringPoint(stage.getBlocks(), 305.0f, 5.0f),
+                "Crystal Waterfall Seal initially blocks eastern passage (305, 5)");
+        assertTrue(!stage.isInStage2Trigger(317.0f, -27.0f),
+                "Stage 2 trigger inactive while Crystal Waterfall Seal is closed");
+
+        stage.unlockArenaAndOpenLavaShaft();
+        assertTrue(stage.consumeSolidsDirty(), "Opening Crystal Waterfall Seal marks solidsDirty");
+        assertTrue(stage.isLavaShaftOpen() && stage.isChasmOpen(), "Chasm / Lava Shaft open after boss defeat");
+        assertTrue(!hasSolidCoveringPoint(stage.getBlocks(), 305.0f, 5.0f),
+                "Eastern Crystal Waterfall Seal cleared at (305, 5)");
+        assertTrue(!stage.isInStage2Trigger(317.0f, -10.0f),
+                "Mid-chasm plunge (y=-10) does not prematurely trigger Stage 2");
+        assertTrue(stage.isInStage2Trigger(317.0f, -27.0f),
+                "Bottom of R9 Abyssal Chasm (317, -27) triggers Stage 2 transition");
+
+        System.out.println("[PASS] testAllNineStage1RoomsTopologyFrogsAndFlow");
+    }
+
+    private static boolean hasSolidFloorAt(List<SolidBlock> blocks, float x, float y, float tol) {
+        for (SolidBlock b : blocks) {
+            Rectangle r = b.getBounds();
+            float top = r.y + r.height;
+            if (x >= r.x - 0.1f && x <= r.x + r.width + 0.1f && Math.abs(top - y) <= tol) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasSolidCoveringPoint(List<SolidBlock> blocks, float x, float y) {
+        for (SolidBlock b : blocks) {
+            if (b.getBounds().contains(x, y)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void assertEqual(float expected, float actual, float tolerance, String msg) {
+        if (Math.abs(expected - actual) > tolerance) {
+            throw new AssertionError(msg + " - Expected: " + expected + ", Actual: " + actual);
+        }
+    }
+
+    private static void assertTrue(boolean condition, String msg) {
+        if (!condition) {
+            throw new AssertionError("Assertion failed: " + msg);
+        }
+    }
+}

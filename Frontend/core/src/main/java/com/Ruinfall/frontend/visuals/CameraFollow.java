@@ -11,8 +11,9 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 
 /**
  * Unified camera controller supporting both:
- * - Stage 1: Celeste-style discrete room camera with deadzone, look-ahead hysteresis,
- *   smooth room-to-room transitions, and trauma-based shake.
+ * - Stage 1: Celeste-style discrete room camera with deadzone, horizontal + vertical velocity
+ *   look-ahead (Ch. 6 plunge & climb lead), per-room camera bias, smooth room-to-room transitions,
+ *   and trauma-based shake.
  * - Stage 2: World-bounds clamped arena camera with boss-death focus/zoom override
  *   and EffectManager global camera shake.
  */
@@ -26,15 +27,20 @@ public class CameraFollow {
     private float lookAheadX = 1.4f;
     private float smoothSpeed = 10.0f;
 
-    // Calm deadzone + smoothed look-ahead with direction-flip hysteresis
+    // Calm deadzone + smoothed horizontal & vertical look-ahead with hysteresis
     private final Vector2 deadzoneFocus = new Vector2();
     private float deadzoneHalfX = 1.65f;
     private float deadzoneHalfY = 1.25f;
     private float currentLookAheadX = 0.0f;
+    private float currentLookAheadY = 0.0f;
     private int stableFacingDir = 1;
     private float facingFlipTimer = 0.0f;
     private static final float FACING_HYSTERESIS_TIME = 0.18f;
     private static final float LOOK_AHEAD_SMOOTH_SPEED = 3.2f;
+    private static final float LOOK_AHEAD_Y_ACTIVE_SPEED = 3.8f;
+    private static final float LOOK_AHEAD_Y_RETURN_SPEED = 2.4f;
+    private static final float MAX_PLUNGE_LOOK_AHEAD_Y = -3.2f;
+    private static final float MAX_CLIMB_LOOK_AHEAD_Y = 1.4f;
 
     // Discrete room locking & smooth transition (Stage 1)
     private LushCaveStage.Room currentRoom;
@@ -59,7 +65,6 @@ public class CameraFollow {
     private final Vector2 scratchTargetPos = new Vector2();
     private final Vector2 scratchDesiredPos = new Vector2();
     private final Vector2 scratchCameraPos = new Vector2();
-
     // Directional kick + trauma-based shake
     private final Vector2 shakeOffset = new Vector2();
     private final Vector2 shakeDirection = new Vector2();
@@ -131,7 +136,6 @@ public class CameraFollow {
     public Rectangle getWorldBounds() {
         return worldBounds != null ? new Rectangle(worldBounds) : null;
     }
-
     public void transitionToRoom(LushCaveStage.Room newRoom) {
         if (newRoom == null || newRoom == currentRoom) return;
         this.currentRoom = newRoom;
@@ -179,7 +183,6 @@ public class CameraFollow {
     public boolean isBossCarryTracking() {
         return bossCarryTracking;
     }
-
     public void snapToTarget() {
         transitioning = false;
         transitionTimer = 0.0f;
@@ -187,6 +190,7 @@ public class CameraFollow {
         trauma = 0.0f;
         shakeOffset.setZero();
         currentLookAheadX = 0.0f;
+        currentLookAheadY = 0.0f;
         facingFlipTimer = 0.0f;
         stableFacingDir = target.getFacingDirection();
 
@@ -220,6 +224,11 @@ public class CameraFollow {
     public void update(float dt) {
         if (transitioning) {
             transitionTimer += dt;
+            // Keep tracking live target during room pan so plunge/run transitions finish seamlessly with zero snap
+            updateDeadzoneAndLookAhead(dt);
+            if (currentRoom != null) {
+                transitionEnd.set(computeRoomClampedPosition(currentRoom));
+            }
             float t = MathUtils.clamp(transitionTimer / transitionDuration, 0.0f, 1.0f);
             // Smooth cubic ease-in-out (Celeste room pan feel)
             float eased = t < 0.5f ? 4f * t * t * t : 1f - (float) Math.pow(-2f * t + 2f, 3) / 2f;
@@ -229,8 +238,7 @@ public class CameraFollow {
             );
             if (t >= 1.0f) {
                 transitioning = false;
-                Vector2 playerPos = target.getMotor().getPosition();
-                deadzoneFocus.set(playerPos.x + baseOffset.x, playerPos.y + baseOffset.y);
+                baseCamPos.set(transitionEnd);
             }
         } else {
             updateDeadzoneAndLookAhead(dt);
@@ -268,7 +276,6 @@ public class CameraFollow {
         if (camera != null) {
             camera.zoom = MathUtils.lerp(camera.zoom, effectiveTargetZoom, 1.0f - (float) Math.exp(-6.5f * dt));
         }
-
         shakeOffset.setZero();
         shakeTime += dt;
 
@@ -306,6 +313,7 @@ public class CameraFollow {
         if (bossCarryTracking) {
             deadzoneFocus.set(playerPos.x + baseOffset.x, playerPos.y + 1.0f);
             currentLookAheadX = 0.0f;
+            currentLookAheadY = 0.0f;
             return;
         }
         float focusX = playerPos.x + baseOffset.x;
@@ -332,9 +340,27 @@ public class CameraFollow {
             facingFlipTimer = 0.0f;
         }
 
-        float targetAhead = stableFacingDir * lookAheadX;
-        float lookFactor = 1.0f - (float) Math.exp(-LOOK_AHEAD_SMOOTH_SPEED * dt);
-        currentLookAheadX = MathUtils.lerp(currentLookAheadX, targetAhead, lookFactor);
+        float targetAheadX = stableFacingDir * lookAheadX;
+        float lookFactorX = 1.0f - (float) Math.exp(-LOOK_AHEAD_SMOOTH_SPEED * dt);
+        currentLookAheadX = MathUtils.lerp(currentLookAheadX, targetAheadX, lookFactorX);
+
+        // Vertical velocity look-ahead (Ch. 6 cameraOffsetTrigger feel for vertical plunges & climbs)
+        Vector2 vel = target.getVelocity();
+        float targetAheadY = 0.0f;
+        if (vel != null) {
+            if (vel.y < -7.5f) {
+                float fallRatio = MathUtils.clamp((-vel.y - 7.5f) / 12.5f, 0.0f, 1.0f);
+                targetAheadY = MAX_PLUNGE_LOOK_AHEAD_Y * fallRatio;
+            } else if (vel.y > 4.0f) {
+                float riseRatio = MathUtils.clamp((vel.y - 4.0f) / 8.0f, 0.0f, 1.0f);
+                targetAheadY = MAX_CLIMB_LOOK_AHEAD_Y * riseRatio;
+            }
+        }
+        float speedY = (Math.abs(targetAheadY) > Math.abs(currentLookAheadY))
+                ? LOOK_AHEAD_Y_ACTIVE_SPEED
+                : LOOK_AHEAD_Y_RETURN_SPEED;
+        float lookFactorY = 1.0f - (float) Math.exp(-speedY * dt);
+        currentLookAheadY = MathUtils.lerp(currentLookAheadY, targetAheadY, lookFactorY);
     }
 
     private Vector2 computeRoomClampedPosition(LushCaveStage.Room room) {
@@ -346,6 +372,8 @@ public class CameraFollow {
         }
 
         Vector2 desired = computeTargetPosition();
+        desired.x += room.cameraBiasX;
+        desired.y += room.cameraBiasY;
         float viewW = (camera != null) ? camera.viewportWidth : fallbackViewportWidth;
         float viewH = (camera != null) ? camera.viewportHeight : fallbackViewportHeight;
         float halfW = viewW * 0.5f;
@@ -403,13 +431,16 @@ public class CameraFollow {
     }
 
     private Vector2 computeTargetPosition() {
-        return scratchTargetPos.set(deadzoneFocus.x + currentLookAheadX, deadzoneFocus.y);
+        return scratchTargetPos.set(deadzoneFocus.x + currentLookAheadX, deadzoneFocus.y + currentLookAheadY);
     }
 
     public float getCurrentLookAheadX() {
         return currentLookAheadX;
     }
 
+    public float getCurrentLookAheadY() {
+        return currentLookAheadY;
+    }
     public Vector2 getDeadzoneFocus() {
         return deadzoneFocus;
     }
