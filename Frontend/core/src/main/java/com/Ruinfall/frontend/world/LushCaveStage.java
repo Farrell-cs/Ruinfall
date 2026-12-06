@@ -175,75 +175,75 @@ public class LushCaveStage {
         // Cozy ceiling overhang above Room 1 entry alcove
         blocks.add(new SolidBlock(-14.0f, 10.5f, 7.0f, 3.0f, stoneDeep));
 
-        // --- Room 1: Mossy Alcove (0-Intro lvl_-1 & lvl_0 inspired stepped descent + optional upper perch, -14 to 16) ---
-        // Stepped elevated entry slope (matching 0-Intro lvl_-1 organic steps)
+        // --- Room 1: Reflection Lake Entry (Ch. 6 lvl_00 inspired multi-tier crystal cave & lake, -14 to 16) ---
+        // Stepped crystal entry cliff descending toward the lake
         blocks.add(new SolidBlock(-14.0f, 0.0f, 7.5f, 4.5f, stoneMid));
-        blocks.add(new SolidBlock(-6.5f, 0.0f, 2.0f, 2.5f, stoneMid));
-        blocks.add(new SolidBlock(-4.5f, 0.0f, 1.5f, 1.0f, stoneMid));
-        // Optional upper breather perch (0-Intro lvl_0b inspired)
-        blocks.add(new SolidBlock(-2.5f, 6.5f, 4.5f, 1.0f, stoneMid));
+        blocks.add(new SolidBlock(-6.5f, 0.0f, 2.5f, 2.5f, stoneMid));
+        blocks.add(new SolidBlock(-4.0f, 0.0f, 2.0f, 1.0f, stoneMid));
+        // Overhanging crystal ceiling arches framing the cavern opening
+        blocks.add(new SolidBlock(-7.0f, 11.5f, 5.0f, 2.0f, stoneDeep));
+        blocks.add(new SolidBlock(10.0f, 11.0f, 6.0f, 2.5f, stoneDeep));
+        // Upper floating grass sanctuary shelf (Ch. 6 Reflection overhanging grass platform)
+        blocks.add(new SolidBlock(-2.0f, 6.5f, 5.0f, 1.0f, stoneMid));
+        blocks.add(new SolidBlock(-1.0f, 5.5f, 3.0f, 1.0f, stoneDeep));
         // Lower cavern floor under the drop
         blocks.add(new SolidBlock(-14.0f, -3.5f, 20.0f, 3.5f, stoneMid));
         // Recessed shimmering reflective water basin (x = 6 to 14, bed top = -1.8, safe 0.54x jump-out)
         blocks.add(new SolidBlock(6.0f, -4.5f, 8.0f, 2.7f, stoneDeep));
         waterPools.add(new WaterPool(6.0f, -1.8f, 8.0f, 1.2f));
-        // Cozy moss-capped stepping stone over the pool (top = 2.0, <= 0.60x real vertical reach)
+        // Floating grass-topped Reflection island over the lake (top = 2.0)
         blocks.add(new SolidBlock(8.0f, 1.0f, 4.2f, 1.0f, stoneMid));
-        // Exit ledge into Room 2 with stepped ceiling arch
+        // Exit shore into Room 2
         blocks.add(new SolidBlock(14.0f, -3.5f, 10.0f, 3.5f, stoneMid));
-        blocks.add(new SolidBlock(10.5f, 11.5f, 5.5f, 2.0f, stoneDeep));
 
-        // --- Room 2: Sunken Moss Shaft (0-Intro lvl_1 staggered climb outcrops & ceiling spire, 16 to 38) ---
-        // Angled/stepped ceiling dip creating a snug shaft entrance
+        // --- Room 2: Crystal Hollows Shaft (Ch. 6 lvl_01 / lvl_02 staggered vertical hollow, 16 to 38) ---
+        // Multi-tier sculpted ceiling arch creating a dramatic vertical shaft opening
         blocks.add(new SolidBlock(16.0f, 11.2f, 6.5f, 2.3f, stoneDeep));
-        blocks.add(new SolidBlock(22.5f, 12.2f, 3.5f, 1.3f, stoneDeep));
-        // Main climbable mossy stone wall with lower stepped rock base
+        blocks.add(new SolidBlock(22.5f, 12.0f, 4.0f, 1.5f, stoneDeep));
+        blocks.add(new SolidBlock(31.5f, 11.5f, 6.5f, 2.0f, stoneDeep));
+        // Main climbable crystal-and-grass pillar with stepped base outcrop
         blocks.add(new SolidBlock(24.0f, 0.0f, 2.6f, 7.2f, stoneMid));
         blocks.add(new SolidBlock(22.5f, 0.0f, 1.5f, 1.5f, stoneMid));
-        // Cozy breather alcove on left of shaft
+        // Staggered left grass alcove + upper hanging crystal outcrop
         blocks.add(new SolidBlock(19.0f, 3.6f, 3.2f, 0.9f, stoneMid));
+        blocks.add(new SolidBlock(16.0f, 7.2f, 2.5f, 1.0f, stoneMid));
         // Sunken floor under upper ledge with shallow reflective pool + spikes
         blocks.add(new SolidBlock(24.0f, -3.5f, 14.0f, 2.5f, stoneMid));
         waterPools.add(new WaterPool(26.6f, -1.0f, 11.4f, 1.1f));
         spikes.add(new SpikeHazard(27.2f, -1.0f, 8.8f, 0.55f));
-        // Upper moss landing overlooking the Reflection Lake (0-Intro lvl_3 tapered cliff edge)
+        // Multi-tier Reflection cliff landing overlooking the Waterfall Chasm
         blocks.add(new SolidBlock(29.2f, 6.2f, 6.5f, 1.1f, stoneMid));
         blocks.add(new SolidBlock(30.2f, 5.2f, 4.5f, 1.0f, stoneDeep));
-        // Safe Room 3 entry perch inside [38.0, 58.0) (gap from 35.7 is 1.9 <= 0.25x reach)
+        blocks.add(new SolidBlock(31.2f, 4.2f, 2.5f, 1.0f, stoneDeep));
+        // Safe Room 3 entry perch inside [38.0, 58.0)
         blocks.add(new SolidBlock(37.6f, 6.2f, 2.2f, 1.1f, stoneMid));
 
-        // --- Room 3: Reflection Lake Chasm (Dash & Grapple over shimmering lake, 38 to 58) ---
-        // Lake bed (positioned cleanly inside Room 3's locked 14-unit viewport)
+        // --- Room 3: The Waterfall Chasm (Ch. 6 lvl_03 / lvl_04b lake chasm, 38 to 58) ---
         blocks.add(new SolidBlock(38.0f, -4.2f, 20.0f, 2.0f, stoneDeep));
-        // Large shimmering reflective cave lake (Reflection-inspired!)
         waterPools.add(new WaterPool(38.0f, -2.2f, 20.0f, 2.1f));
         spikes.add(new SpikeHazard(38.5f, -2.2f, 19.0f, 0.55f));
-        // Central mossy sanctuary island in the lake
+        // Two-tier floating grass-and-crystal sanctuary island in the lake
         blocks.add(new SolidBlock(46.0f, 2.0f, 3.8f, 1.2f, stoneMid));
-        // Cozy upper rock overhang
+        blocks.add(new SolidBlock(46.8f, 1.0f, 2.2f, 1.0f, stoneDeep));
+        // Sculpted stepped crystal ceiling arch above the lake
         blocks.add(new SolidBlock(44.5f, 11.5f, 7.0f, 2.0f, stoneDeep));
+        blocks.add(new SolidBlock(46.0f, 10.5f, 4.0f, 1.0f, stoneDeep));
 
-        // --- Room 4: Dripping Stalactite Grotto (Vertical step-down into Boss Lair, 58 to 74) ---
-        // Elevated grotto entry ledge
+        // --- Room 4: Dripstone Hollow (Stepped crystal descent into Boss Sanctum, 58 to 74) ---
         blocks.add(new SolidBlock(58.0f, -2.0f, 6.5f, 4.2f, stoneMid));
-        // Lower grotto floor (step down!)
         blocks.add(new SolidBlock(64.5f, -2.5f, 9.5f, 2.5f, stoneMid));
-        // Shallow grotto reflection puddle
         waterPools.add(new WaterPool(65.0f, -0.3f, 5.5f, 0.45f));
-        // Sculpted grotto ceiling overhang keeping tutorial stalactite inside locked 14-unit viewport
         blocks.add(new SolidBlock(65.5f, 11.4f, 6.0f, 2.1f, stoneDeep));
-        // Low cavern arch leading into Wave Mantis Lair
+        blocks.add(new SolidBlock(60.0f, 11.8f, 4.5f, 1.7f, stoneDeep));
         blocks.add(new SolidBlock(71.5f, 8.2f, 2.5f, 5.3f, stoneDeep));
 
-        // --- Room 5: Wave Mantis Lair (74 to 104) ---
-        // Main arena floor
+        // --- Room 5: Wave Mantis Sanctum (74 to 104) ---
         blocks.add(new SolidBlock(74.0f, -2.0f, 24.0f, 2.0f, stoneMid));
-        // Cozy elevated side-wall breather ledges in the arena
         blocks.add(new SolidBlock(74.5f, 4.6f, 2.6f, 0.85f, stoneMid));
         blocks.add(new SolidBlock(100.8f, 4.6f, 3.0f, 0.85f, stoneMid));
-        // Right arena wall
+        blocks.add(new SolidBlock(74.0f, 11.5f, 5.5f, 2.0f, stoneDeep));
+        blocks.add(new SolidBlock(98.5f, 11.5f, 5.5f, 2.0f, stoneDeep));
         blocks.add(new SolidBlock(104.0f, -10.0f, 2.5f, 26.0f, stoneDeep));
-        // Left shaft wall below arena floor
         blocks.add(new SolidBlock(95.5f, -10.0f, 2.5f, 8.0f, stoneDeep));
 
         // Sealed floor over the Lava Shaft (removed when Wave Mantis is defeated)
@@ -409,18 +409,26 @@ public class LushCaveStage {
             }
         }
 
-        // Place Chapter 6 environmental decals (mushrooms & emerald crystal shards) on walkable tops
+        // Place real extracted Chapter 6 environmental decals along walkable shores & islands
+        // types: 0=mushA, 1=crystalA, 2=grassA, 3=algaeA, 4=mushB, 5=crystalB
         decals.clear();
-        decals.add(new float[]{-11.8f, 4.5f, 0f});
-        decals.add(new float[]{-8.2f, 4.5f, 1f});
-        decals.add(new float[]{1.5f, 0.0f, 0f});
-        decals.add(new float[]{9.5f, 2.0f, 1f});
-        decals.add(new float[]{16.2f, 0.0f, 0f});
-        decals.add(new float[]{20.2f, 4.5f, 1f});
-        decals.add(new float[]{31.5f, 7.3f, 0f});
+        decals.add(new float[]{-12.0f, 4.5f, 0f});
+        decals.add(new float[]{-9.0f, 4.5f, 2f});
+        decals.add(new float[]{-7.5f, 4.5f, 1f});
+        decals.add(new float[]{-0.5f, 7.5f, 4f});
+        decals.add(new float[]{1.5f, 0.0f, 2f});
+        decals.add(new float[]{4.5f, 0.0f, 3f});
+        decals.add(new float[]{9.5f, 2.0f, 5f});
+        decals.add(new float[]{15.5f, 0.0f, 0f});
+        decals.add(new float[]{20.0f, 4.5f, 1f});
+        decals.add(new float[]{31.0f, 7.3f, 2f});
+        decals.add(new float[]{33.5f, 7.3f, 4f});
         decals.add(new float[]{47.2f, 3.2f, 1f});
-        decals.add(new float[]{60.0f, 2.2f, 0f});
-        decals.add(new float[]{75.4f, 5.45f, 1f});
+        decals.add(new float[]{48.4f, 3.2f, 2f});
+        decals.add(new float[]{59.5f, 2.2f, 0f});
+        decals.add(new float[]{68.0f, 0.0f, 3f});
+        decals.add(new float[]{75.2f, 5.45f, 5f});
+        decals.add(new float[]{101.6f, 5.45f, 1f});
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
@@ -465,12 +473,16 @@ public class LushCaveStage {
             }
         }
 
-        // Render Chapter 6 environmental decals (mushrooms & crystal shards)
+        // Render extracted Chapter 6 environmental decals
         for (float[] d : decals) {
-            if (d[2] < 0.5f) {
-                batch.draw(ReflectionTileSheets.decalMushroom, d[0], d[1], 0.75f, 0.75f);
-            } else {
-                batch.draw(ReflectionTileSheets.decalCrystal, d[0], d[1], 0.75f, 1.0f);
+            int type = (int) d[2];
+            switch (type) {
+                case 0 -> batch.draw(ReflectionTileSheets.decalMushroomA, d[0], d[1], 0.7f, 0.7f);
+                case 1 -> batch.draw(ReflectionTileSheets.decalCrystalA, d[0], d[1], 0.7f, 1.25f);
+                case 2 -> batch.draw(ReflectionTileSheets.decalGrassA, d[0], d[1], 0.95f, 0.95f);
+                case 3 -> batch.draw(ReflectionTileSheets.decalAlgaeA, d[0], d[1], 0.95f, 1.05f);
+                case 4 -> batch.draw(ReflectionTileSheets.decalMushroomB, d[0], d[1], 0.75f, 0.75f);
+                default -> batch.draw(ReflectionTileSheets.decalCrystalB, d[0], d[1], 0.8f, 1.0f);
             }
         }
 

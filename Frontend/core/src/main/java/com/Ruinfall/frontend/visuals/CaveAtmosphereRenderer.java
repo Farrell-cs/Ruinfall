@@ -273,6 +273,27 @@ public class CaveAtmosphereRenderer {
             batch.draw(ReflectionTileSheets.bg2CrystalArch, px, bottom + viewH * 0.02f, tileW2, viewH * 0.96f);
         }
 
+        // --- Layer 2.5: Chapter 6 Reflection translucent waterfalls feeding into the pools ---
+        float[] wfX = {11.8f, 28.0f, 41.0f, 54.6f};
+        float[] wfW = {1.5f, 1.2f, 2.0f, 1.5f};
+        float[] wfBot = {-0.6f, 0.1f, -0.1f, -0.1f};
+        for (int k = 0; k < wfX.length; k++) {
+            if (wfX[k] + wfW[k] < left || wfX[k] > right) continue;
+            float h = 13.6f - wfBot[k];
+            batch.setColor(0.32f, 0.84f, 0.92f, 0.28f);
+            batch.draw(blockTexture, wfX[k], wfBot[k], wfW[k], h);
+            // Animated vertical white foam streaks
+            batch.setColor(0.85f, 0.98f, 1.0f, 0.36f);
+            for (int s = 0; s < 3; s++) {
+                float sy = 13.4f - ((time * (4.5f + s * 0.9f) + s * 3.7f) % h);
+                float sx = wfX[k] + (0.2f + s * 0.28f) * wfW[k];
+                float segH = Math.min(2.2f, sy - wfBot[k]);
+                if (segH > 0.1f) {
+                    batch.draw(blockTexture, sx, sy - segH, 0.14f, segH);
+                }
+            }
+        }
+
         // --- Layer 3: World-space swaying mossy hanging vines from ceiling ---
         int startVine = (int) Math.floor(left / 5.0f) - 1;
         int endVine = (int) Math.ceil(right / 5.0f) + 1;
