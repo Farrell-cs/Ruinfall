@@ -7,6 +7,7 @@ import com.Ruinfall.frontend.objects.Interactables.Barrels;
 import com.Ruinfall.frontend.objects.Interactables.CrystalStalactite;
 import com.Ruinfall.frontend.objects.Interactables.DashCrystal;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
+import com.Ruinfall.frontend.objects.Interactables.PickaxePickup;
 import com.Ruinfall.frontend.objects.Interactables.PlayerBomb;
 import com.Ruinfall.frontend.objects.Interactables.RegeneratingStalactite;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
@@ -694,6 +695,7 @@ public class Main extends ApplicationAdapter {
         }
         player.setGrappleNetwork(stage1Grapples);
         player.getMotor().setSolids(stage.getBlocks());
+        player.setHasPickaxe(false);
         player.resetHealth();
         playerHurtCooldown = 0f;
         handlingControlledRespawn = true;
@@ -729,6 +731,7 @@ public class Main extends ApplicationAdapter {
         bossSession.reset();
         player.setHitInvulnerabilityEnabled(true);
         player.setGrabbedByBoss(false);
+        player.setHasPickaxe(true);
 
         populateStage2ArenaEntities();
         fakeDragon = spawnBossForStage(1);
@@ -1263,6 +1266,22 @@ public class Main extends ApplicationAdapter {
                         cx - size * 0.5f, cy - size * 0.5f, size, size);
             }
         }
+        PickaxePickup pickaxe = stage.getPickaxePickup();
+        if (pickaxe != null && !pickaxe.isCollected() && LushCaveParallaxTextures.pickaxeItem != null) {
+            float pxPick = pickaxe.getX();
+            float pyPick = pickaxe.getY() + pickaxe.getBobOffset();
+            float pulse = 0.78f + 0.22f * MathUtils.sin(visualTime * 4.2f);
+            float size = 1.25f;
+            float glowSize = size * (1.42f + 0.10f * pulse);
+            batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+            batch.setColor(0.98f, 0.84f, 0.36f, 0.32f * pulse);
+            batch.draw(LushCaveParallaxTextures.pickaxeItem,
+                    pxPick - glowSize * 0.5f, pyPick - glowSize * 0.5f, glowSize, glowSize);
+            batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            batch.setColor(Color.WHITE);
+            batch.draw(LushCaveParallaxTextures.pickaxeItem,
+                    pxPick - size * 0.5f, pyPick - size * 0.5f, size, size);
+        }
         batch.setColor(Color.WHITE);
 
         for (Stalactite s : stage.getStalactites()) {
@@ -1479,6 +1498,24 @@ public class Main extends ApplicationAdapter {
         }
 
         checkStage1Collisions();
+
+        PickaxePickup pickaxe = stage.getPickaxePickup();
+        if (pickaxe != null && pickaxe.tryCollect(player)) {
+            vfx.triggerHitStop(0.10f);
+            cameraFollow.addTrauma(0.30f);
+            particles.emitRing(pickaxe.getX(), pickaxe.getY(), 0.25f, 2.6f, 0.16f, 0.36f, COLOR_CYAN_SPARK);
+            for (int i = 0; i < 16; i++) {
+                float ang = MathUtils.random(0f, MathUtils.PI2);
+                float spd = MathUtils.random(2.5f, 7.5f);
+                particles.emitSpark(
+                        pickaxe.getX(), pickaxe.getY(),
+                        MathUtils.cos(ang) * spd, MathUtils.sin(ang) * spd + 1.5f,
+                        MathUtils.random(0.10f, 0.18f), 0.45f,
+                        COLOR_SWING_SPARK_START, COLOR_CYAN_SPARK, true
+                );
+            }
+            showBanner("ANCIENT PICKAXE", "PRESS [F] TO SWING & MINE", 3.2f);
+        }
 
         stage.update(dt);
         if (stage.consumeSolidsDirty()) {

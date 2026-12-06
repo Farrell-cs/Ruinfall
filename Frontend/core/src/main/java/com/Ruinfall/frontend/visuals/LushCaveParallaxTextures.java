@@ -38,6 +38,10 @@ public final class LushCaveParallaxTextures {
     public static Texture frogCroak;
     public static Texture frogHop;
 
+    // 16x16 Ancient Pickaxe item sprite & 4-frame 28x28 sweeping pickaxe swing arc
+    public static Texture pickaxeItem;
+    public static Texture[] pickaxeSwingFrames;
+
     // 4x4 Bayer matrix for authentic pixel-art ordered dithering (values 0..15)
     private static final int[][] BAYER4 = {
             {0,  8,  2, 10},
@@ -65,6 +69,9 @@ public final class LushCaveParallaxTextures {
         frogBlink = buildFrogBlink();
         frogCroak = buildFrogCroak();
         frogHop = buildFrogHop();
+
+        pickaxeItem = buildPickaxeItem();
+        pickaxeSwingFrames = buildPickaxeSwingFrames();
     }
 
     public static boolean isLoaded() {
@@ -82,6 +89,8 @@ public final class LushCaveParallaxTextures {
     public static Texture getFrogBlink() { ensureLoaded(); return frogBlink; }
     public static Texture getFrogCroak() { ensureLoaded(); return frogCroak; }
     public static Texture getFrogHop() { ensureLoaded(); return frogHop; }
+    public static Texture getPickaxeItem() { ensureLoaded(); return pickaxeItem; }
+    public static Texture[] getPickaxeSwingFrames() { ensureLoaded(); return pickaxeSwingFrames; }
 
     // -------------------------------------------------------------------------
     // 1. BG0: Warm Golden-Amber / Honey-Ochre Sunlit Cenote Cavern Glow (320x180)
@@ -899,19 +908,210 @@ public final class LushCaveParallaxTextures {
         return tex;
     }
 
+    // -------------------------------------------------------------------------
+    // 8. Ancient Pickaxe Item (16x16) & 4-Frame Sweeping Pickaxe Arc (28x28)
+    // -------------------------------------------------------------------------
+    private static Texture buildPickaxeItem() {
+        Pixmap pm = new Pixmap(16, 16, Pixmap.Format.RGBA8888);
+        pm.setBlending(Pixmap.Blending.None);
+        pm.setColor(0, 0, 0, 0);
+        pm.fill();
+
+        int outline = Color.rgba8888(Color.valueOf("181a24"));
+        int woodDark = Color.rgba8888(Color.valueOf("5c361d"));
+        int woodMid = Color.rgba8888(Color.valueOf("8c552b"));
+        int woodLight = Color.rgba8888(Color.valueOf("b87a42"));
+        int steelDark = Color.rgba8888(Color.valueOf("44566c"));
+        int steelMid = Color.rgba8888(Color.valueOf("7c98b3"));
+        int steelLight = Color.rgba8888(Color.valueOf("c8e4f5"));
+        int jadeTip = Color.rgba8888(Color.valueOf("66f2c8"));
+        int goldCollar = Color.rgba8888(Color.valueOf("f2c94c"));
+
+        // Diagonal wooden handle from bottom-left (2,13) to upper-right (10,5)
+        for (int i = 0; i <= 8; i++) {
+            int hx = 2 + i;
+            int hy = 13 - i;
+            pm.drawPixel(hx - 1, hy, outline);
+            pm.drawPixel(hx + 1, hy, outline);
+            pm.drawPixel(hx, hy - 1, outline);
+            pm.drawPixel(hx, hy + 1, outline);
+        }
+        for (int i = 0; i <= 8; i++) {
+            int hx = 2 + i;
+            int hy = 13 - i;
+            pm.drawPixel(hx, hy, (i % 2 == 0) ? woodMid : woodLight);
+            if (hx + 1 < 16 && hy < 15) {
+                pm.drawPixel(hx + 1, hy, woodDark);
+            }
+        }
+        // Gold binding collar near head
+        pm.drawPixel(9, 6, goldCollar);
+        pm.drawPixel(10, 5, goldCollar);
+        pm.drawPixel(10, 6, woodDark);
+
+        // Curved pickaxe head spanning from upper-left tip (4,2) through crown (10,4) to lower-right tip (13,11)
+        int[][] headArc = {
+                {4, 2}, {5, 2}, {6, 2}, {7, 2}, {8, 3}, {9, 3}, {10, 4},
+                {11, 5}, {12, 6}, {12, 7}, {13, 8}, {13, 9}, {13, 10}, {13, 11}
+        };
+        for (int[] p : headArc) {
+            for (int ox = -1; ox <= 1; ox++) {
+                for (int oy = -1; oy <= 1; oy++) {
+                    int px = p[0] + ox;
+                    int py = p[1] + oy;
+                    if (px >= 0 && px < 16 && py >= 0 && py < 16) {
+                        if (pm.getPixel(px, py) == 0) {
+                            pm.drawPixel(px, py, outline);
+                        }
+                    }
+                }
+            }
+        }
+        for (int idx = 0; idx < headArc.length; idx++) {
+            int px = headArc[idx][0];
+            int py = headArc[idx][1];
+            boolean isTip = (idx <= 1 || idx >= headArc.length - 2);
+            pm.drawPixel(px, py, isTip ? jadeTip : steelLight);
+            if (idx >= 2 && idx <= headArc.length - 3) {
+                if (px - 1 >= 0 && py + 1 < 16) {
+                    pm.drawPixel(px - 1, py + 1, steelMid);
+                }
+            }
+        }
+        pm.drawPixel(9, 4, steelDark);
+        pm.drawPixel(11, 6, steelDark);
+        pm.drawPixel(10, 4, steelLight);
+
+        Texture tex = toNearestTexture(pm, false, false);
+        pm.dispose();
+        return tex;
+    }
+
+    private static Texture[] buildPickaxeSwingFrames() {
+        Texture[] frames = new Texture[4];
+        final int size = 28;
+        final float cx = 9.0f;
+        final float cy = 14.0f;
+
+        Color arcOuter = Color.valueOf("66f2c8");
+        Color arcCore = Color.valueOf("f4fff8");
+        Color steel = Color.valueOf("c8e4f5");
+        Color steelDark = Color.valueOf("44566c");
+        Color wood = Color.valueOf("a66835");
+        Color outline = Color.valueOf("181a24");
+
+        // 4 sweep angles from top-front (+68 deg) down through front (0 deg) to low-front (-68 deg)
+        float[] headAnglesDeg = {62f, 16f, -26f, -64f};
+        float[] trailStartDeg = {84f, 76f, 44f, -4f};
+        float[] trailAlpha = {0.55f, 0.92f, 0.85f, 0.42f};
+
+        for (int f = 0; f < 4; f++) {
+            Pixmap pm = new Pixmap(size, size, Pixmap.Format.RGBA8888);
+            pm.setBlending(Pixmap.Blending.SourceOver);
+            pm.setColor(0, 0, 0, 0);
+            pm.fill();
+
+            float headDeg = headAnglesDeg[f];
+            float startDeg = trailStartDeg[f];
+
+            // 1. Crisp sweeping crescent slash trail behind the pickaxe head
+            for (int y = 0; y < size; y++) {
+                for (int x = 0; x < size; x++) {
+                    float dx = x - cx;
+                    float dy = cy - y; // +Y up
+                    float dist = (float) Math.sqrt(dx * dx + dy * dy);
+                    if (dist < 8.5f || dist > 16.5f) continue;
+
+                    float angDeg = MathUtils.atan2(dy, dx) * MathUtils.radiansToDegrees;
+                    if (angDeg >= headDeg && angDeg <= startDeg) {
+                        float t = (startDeg > headDeg)
+                                ? 1f - (angDeg - headDeg) / (startDeg - headDeg)
+                                : 1f;
+                        float bandDist = Math.abs(dist - 12.8f);
+                        float maxBand = 1.1f + 2.4f * t;
+                        if (bandDist <= maxBand) {
+                            float a = trailAlpha[f] * (0.28f + 0.72f * t);
+                            Color c = (bandDist < maxBand * 0.45f && t > 0.35f) ? arcCore : arcOuter;
+                            pm.setColor(c.r, c.g, c.b, MathUtils.clamp(a, 0f, 1f));
+                            pm.drawPixel(x, y);
+                        }
+                    }
+                }
+            }
+
+            // 2. Crisp pixel-art pickaxe handle + curved iron/jade head at headDeg
+            if (f < 3) {
+                float rad = headDeg * MathUtils.degreesToRadians;
+                float cos = MathUtils.cos(rad);
+                float sin = MathUtils.sin(rad);
+                float perpX = -sin;
+                float perpY = cos;
+
+                // Wooden handle
+                for (int r = 2; r <= 12; r++) {
+                    int px = Math.round(cx + cos * r);
+                    int py = Math.round(cy - sin * r);
+                    drawOutlinedPixel(pm, px, py, wood, outline);
+                }
+
+                // Curved dual-tip pickaxe head perpendicular to handle at r = 12
+                for (int s = -5; s <= 5; s++) {
+                    float curveBack = (s * s) * 0.085f;
+                    float r = 12.2f - curveBack;
+                    int px = Math.round(cx + cos * r + perpX * s);
+                    int py = Math.round(cy - sin * r - perpY * s);
+                    Color headCol = (Math.abs(s) >= 4) ? arcOuter : (s == 0 ? steelDark : steel);
+                    drawOutlinedPixel(pm, px, py, headCol, outline);
+                }
+            }
+
+            frames[f] = toNearestTexture(pm, false, false);
+            pm.dispose();
+        }
+        return frames;
+    }
+
+    private static void drawOutlinedPixel(Pixmap pm, int x, int y, Color fill, Color outline) {
+        int w = pm.getWidth();
+        int h = pm.getHeight();
+        int outRgba = Color.rgba8888(outline);
+        for (int ox = -1; ox <= 1; ox++) {
+            for (int oy = -1; oy <= 1; oy++) {
+                int nx = x + ox;
+                int ny = y + oy;
+                if (nx >= 0 && nx < w && ny >= 0 && ny < h && pm.getPixel(nx, ny) == 0) {
+                    pm.setColor(outline);
+                    pm.drawPixel(nx, ny);
+                }
+            }
+        }
+        if (x >= 0 && x < w && y >= 0 && y < h) {
+            pm.setColor(fill);
+            pm.drawPixel(x, y);
+        }
+    }
+
     public static void dispose() {
         if (!loaded) return;
         loaded = false;
         Texture[] all = {
                 bg0, bg1, bg2, fx0, vignette,
                 dashCrystalFull, dashCrystalOutline,
-                frogIdle, frogBlink, frogCroak, frogHop
+                frogIdle, frogBlink, frogCroak, frogHop,
+                pickaxeItem
         };
         for (Texture t : all) {
             if (t != null) t.dispose();
         }
+        if (pickaxeSwingFrames != null) {
+            for (Texture t : pickaxeSwingFrames) {
+                if (t != null) t.dispose();
+            }
+            pickaxeSwingFrames = null;
+        }
         bg0 = bg1 = bg2 = fx0 = vignette = null;
         dashCrystalFull = dashCrystalOutline = null;
         frogIdle = frogBlink = frogCroak = frogHop = null;
+        pickaxeItem = null;
     }
 }

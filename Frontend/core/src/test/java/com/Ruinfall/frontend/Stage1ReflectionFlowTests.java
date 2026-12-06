@@ -4,6 +4,7 @@ import com.Ruinfall.frontend.input.PlayerInputHandler;
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
 import com.Ruinfall.frontend.objects.Interactables.DashCrystal;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
+import com.Ruinfall.frontend.objects.Interactables.PickaxePickup;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.enemies.WaveMantis;
@@ -40,6 +41,34 @@ public class Stage1ReflectionFlowTests {
         testInputBindingSeparationAndVariableJump();
         testStalactiteNonZeroFloorAndWaveMantisArbitraryFloor();
         testAllNineStage1RoomsTopologyFrogsAndFlow();
+        testPickaxeUnlockAndRoom6Discovery();
+    }
+
+    private static void testPickaxeUnlockAndRoom6Discovery() {
+        LushCaveStage stage = new LushCaveStage();
+        PickaxePickup pickup = stage.getPickaxePickup();
+        assertTrue(pickup != null, "Stage 1 has an in-world PickaxePickup");
+        assertTrue(!pickup.isCollected(), "PickaxePickup starts uncollected");
+        LushCaveStage.Room r6 = stage.getRooms().get(5);
+        assertTrue(r6.contains(pickup.getX(), pickup.getY()), "PickaxePickup is placed inside R6 Whispering Grotto");
+        assertTrue(pickup.getX() < 231.0f, "PickaxePickup is placed before R6 cracked rock barrier");
+
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(stage.getBlocks());
+        player.setHasPickaxe(false);
+        player.getMotor().getPosition().set(stage.getStartSpawnX(), stage.getStartSpawnY());
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(!player.tryStartSwing(), "Player cannot swing before discovering the Pickaxe");
+
+        player.getMotor().getPosition().set(pickup.getX(), pickup.getY() - 0.5f);
+        assertTrue(pickup.tryCollect(player), "Overlapping PickaxePickup collects it");
+        assertTrue(pickup.isCollected(), "PickaxePickup marked collected");
+        assertTrue(player.hasPickaxe(), "Collecting PickaxePickup unlocks player pickaxe");
+        assertTrue(!pickup.tryCollect(player), "PickaxePickup cannot be collected twice");
+
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(player.tryStartSwing(), "Player can swing immediately after discovering the Pickaxe");
+        System.out.println("[PASS] testPickaxeUnlockAndRoom6Discovery");
     }
 
     private static void testDashCrystalCelesteRefillRule() {

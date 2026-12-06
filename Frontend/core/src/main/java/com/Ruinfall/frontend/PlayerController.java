@@ -54,6 +54,7 @@ public class PlayerController extends GameObject implements Player {
 
     private final Vector2 velocity = new Vector2();
     private int facingDirection = 1;
+    private boolean hasPickaxe = true;
 
     private float coyoteTimer;
     private float varJumpTimer;
@@ -260,7 +261,18 @@ public class PlayerController extends GameObject implements Player {
         stamina.refill();
     }
 
+    public boolean hasPickaxe() {
+        return hasPickaxe;
+    }
+
+    public void setHasPickaxe(boolean hasPickaxe) {
+        this.hasPickaxe = hasPickaxe;
+    }
+
     public boolean tryStartSwing() {
+        if (!hasPickaxe) {
+            return false;
+        }
         if (input.isSwingPressed()) {
             clearGrappleCoast();
             stateMachine.changeState(swingState);

@@ -344,7 +344,34 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
 
         // Directional weapon slash sprite (synced to swingTimer/swingDuration, matched to broadened hitbox)
         if (player.isSwinging()) {
-            renderSwordSwingOverlay(batch, blockTexture, bounds);
+            // Render subtle Ancient Pickaxe strapped on the player's back once unlocked
+        if (player.hasPickaxe() && !player.isSwinging() && LushCaveParallaxTextures.isLoaded()
+                && LushCaveParallaxTextures.pickaxeItem != null) {
+            int facing = player.getFacingDirection() < 0 ? -1 : 1;
+            float pickSize = 0.92f;
+            float backX = bounds.x + bounds.width * 0.5f - facing * 0.24f;
+            float backY = bounds.y + bounds.height * 0.58f;
+            batch.setColor(0.92f, 0.96f, 0.98f, 0.92f);
+            batch.draw(
+                    LushCaveParallaxTextures.pickaxeItem,
+                    backX - pickSize * 0.5f,
+                    backY - pickSize * 0.5f,
+                    pickSize * 0.5f,
+                    pickSize * 0.5f,
+                    pickSize,
+                    pickSize,
+                    facing,
+                    1f,
+                    facing > 0 ? 18f : -18f,
+                    0, 0,
+                    LushCaveParallaxTextures.pickaxeItem.getWidth(),
+                    LushCaveParallaxTextures.pickaxeItem.getHeight(),
+                    false, false
+            );
+            batch.setColor(prevBatchColor);
+        }
+
+        renderPickaxeSwingOverlay(batch, blockTexture, bounds);
         }
 
         // Dash cooldown indicator bar above player while recharging
@@ -386,56 +413,57 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         batch.setColor(prevBatchColor);
     }
 
-    private void renderSwordSwingOverlay(SpriteBatch batch, Texture blockTexture, Rectangle bounds) {
+    private void renderPickaxeSwingOverlay(SpriteBatch batch, Texture blockTexture, Rectangle bounds) {
         Rectangle swingBox = player.getActiveSwingHitbox(scratchSwingHitbox);
         if (swingBox == null) return;
 
         SwingState swing = player.getSwingState();
-        AssetManager assets = AssetManager.getInstance();
-        String swingKey = (swing.getSwingComboIndex() % 2 == 0) ? "sword_swing_1" : "sword_swing_2";
-        Animation<TextureRegion> swordAnim = assets.getPlayerAnimation(swingKey);
-        if (swordAnim == null) {
-            swordAnim = assets.getPlayerAnimation("sword_swing_1");
-        }
+        Texture[] pickFrames = LushCaveParallaxTextures.isLoaded()
+                ? LushCaveParallaxTextures.pickaxeSwingFrames
+                : null;
 
-        if (swordAnim != null) {
-            float progress = swing.getSwingProgress();
-            TextureRegion slashFrame = swordAnim.getKeyFrame(progress * swordAnim.getAnimationDuration(), false);
-            float aspect = slashFrame.getRegionWidth() / (float) Math.max(1, slashFrame.getRegionHeight());
-            float drawH = Math.max(swingBox.height * 1.18f, 2.55f);
-            float drawW = Math.max(swingBox.width * 1.08f, drawH * aspect);
+        if (pickFrames != null && pickFrames.length > 0) {
+            float progress = MathUtils.clamp(swing.getSwingProgress(), 0f, 0.999f);
+            int frameIdx = MathUtils.clamp((int) (progress * pickFrames.length), 0, pickFrames.length - 1);
+            Texture frame = pickFrames[frameIdx];
+            if (frame != null) {
+                float drawSize = Math.max(swingBox.width, swingBox.height) * 1.48f;
+                float handX = bounds.x + bounds.width * 0.5f;
+                float handY = bounds.y + bounds.height * 0.52f;
+                float boxCx = swingBox.x + swingBox.width * 0.5f;
+                float boxCy = swingBox.y + swingBox.height * 0.5f;
+                float cx = MathUtils.lerp(handX, boxCx, 0.65f);
+                float cy = MathUtils.lerp(handY, boxCy, 0.65f);
 
-            float handX = bounds.x + bounds.width * 0.5f;
-            float handY = bounds.y + bounds.height * 0.52f;
-            float boxCx = swingBox.x + swingBox.width * 0.5f;
-            float boxCy = swingBox.y + swingBox.height * 0.5f;
-            float cx = MathUtils.lerp(handX, boxCx, 0.72f);
-            float cy = MathUtils.lerp(handY, boxCy, 0.72f);
+                int facing = player.getFacingDirection() < 0 ? -1 : 1;
+                boolean flipY = (swing.getSwingComboIndex() % 2 == 1);
+                float rotDeg = switch (swing.getCurrentDirection()) {
+                    case UP -> facing < 0 ? -90f : 90f;
+                    case DOWN -> facing < 0 ? 90f : -90f;
+                    case DIAGONAL_UP -> facing < 0 ? -45f : 45f;
+                    case DIAGONAL_DOWN -> facing < 0 ? 45f : -45f;
+                    case FRONT -> 0f;
+                };
 
-            int facing = player.getFacingDirection() < 0 ? -1 : 1;
-            float scaleX = facing;
-            float rotDeg = switch (swing.getCurrentDirection()) {
-                case UP -> facing < 0 ? -90f : 90f;
-                case DOWN -> facing < 0 ? 90f : -90f;
-                case DIAGONAL_UP -> facing < 0 ? -45f : 45f;
-                case DIAGONAL_DOWN -> facing < 0 ? 45f : -45f;
-                case FRONT -> 0f;
-            };
-
-            batch.setColor(1.0f, 1.0f, 1.0f, 0.96f);
-            batch.draw(
-                slashFrame,
-                cx - drawW * 0.5f,
-                cy - drawH * 0.5f,
-                drawW * 0.5f,
-                drawH * 0.5f,
-                drawW,
-                drawH,
-                scaleX,
-                1f,
-                rotDeg
-            );
-            return;
+                batch.setColor(1.0f, 1.0f, 1.0f, 0.98f);
+                batch.draw(
+                        frame,
+                        cx - drawSize * 0.5f,
+                        cy - drawSize * 0.5f,
+                        drawSize * 0.5f,
+                        drawSize * 0.5f,
+                        drawSize,
+                        drawSize,
+                        facing,
+                        flipY ? -1f : 1f,
+                        rotDeg,
+                        0, 0,
+                        frame.getWidth(),
+                        frame.getHeight(),
+                        false, false
+                );
+                return;
+            }
         }
 
         if (blockTexture == null) return;
