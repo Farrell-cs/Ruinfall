@@ -5,11 +5,13 @@ import com.Ruinfall.frontend.objects.Interactables.DashCrystal;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
+import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.systems.StalactiteFactory;
 import com.Ruinfall.frontend.visuals.CelesteAutotiler;
 import com.Ruinfall.frontend.visuals.CrystalOvergrowthTextures;
 import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
+import com.Ruinfall.frontend.visuals.StageDecorHelper;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -201,6 +203,10 @@ public class CrystalOvergrowthStage {
     //       9=decalBrazier (animated 0/1), 10=decalShrineStatue
     private final List<float[]> bgDecals = new ArrayList<>();
     private final List<float[]> fgDecals = new ArrayList<>();
+    // Pre-computed darker crystal clusters & deeper overgrowth props (built once at load time)
+    private final List<StageDecorHelper.CrystalCluster> bgCrystalClusters = new ArrayList<>();
+    private final List<StageDecorHelper.CrystalCluster> fgCrystalClusters = new ArrayList<>();
+    private final List<StageDecorHelper.OvergrowthProp> overgrowthProps = new ArrayList<>();
     // prismLightShafts: {x, y, width, height, angleDeg, isLavender, phase}
     private final List<float[]> prismLightShafts = new ArrayList<>();
 
@@ -223,7 +229,9 @@ public class CrystalOvergrowthStage {
         buildBackgroundWalls();
         buildHangingVinesAndChains();
         buildDecals();
+        buildCrystalClustersAndOvergrowth();
         buildPrismLightShafts();
+        validateAllSpikes();
     }
 
     // ------------------------------------------------------------------ //
@@ -335,6 +343,7 @@ public class CrystalOvergrowthStage {
 
         // Tier 2: West wall-climb + crystal spike pogo ledge + CrystalStalactite #1
         addBlock(100.0f, 20.5f, 7.5f, 1.5f);  // Stamina Rest Ledge #2 (top y=22.0)
+        addAltCrystal(108.5f, 14.0f, 5.5f, 1.5f); // solid crystal shelf anchoring pogo spikes flush
         addSpike(108.5f, 15.5f, 4.5f, 0.75f); // optional pogo spikes on inner lip
         stalactites.add(StalactiteFactory.createCrystal(111.0f, 26.5f));
         addCeiling(109.5f, 27.5f, 4.0f, 1.5f); // crystal overhang holding stalactite #1
@@ -776,6 +785,75 @@ public class CrystalOvergrowthStage {
         addFgDecal(271.5f, 24.5f, 6, true, false);
     }
 
+    private void buildCrystalClustersAndOvergrowth() {
+        // Recessed background & foreground darker crystal clusters (4 anchor normals: floor, ceiling, left-wall, right-wall)
+        // Zone A (R1-R2)
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(3.0f, 5.0f, 1.35f, StageDecorHelper.AnchorNormal.FLOOR_UP, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(14.0f, 13.5f, 1.25f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(2.0f, 8.5f, 1.15f, StageDecorHelper.AnchorNormal.RIGHT_WALL, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(23.5f, 6.0f, 1.20f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(40.0f, 5.0f, 1.30f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(58.0f, 19.5f, 1.35f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(70.5f, 7.5f, 1.25f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(91.0f, 5.5f, 1.15f, StageDecorHelper.AnchorNormal.LEFT_WALL, false));
+
+        // Zone B (R3-R4)
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(100.0f, 25.0f, 1.25f, StageDecorHelper.AnchorNormal.RIGHT_WALL, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(126.0f, 18.0f, 1.25f, StageDecorHelper.AnchorNormal.LEFT_WALL, false));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(114.0f, 35.5f, 1.40f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(118.0f, 24.5f, 1.15f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(146.5f, 35.5f, 1.30f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(153.5f, 27.5f, 1.25f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+
+        // Zone C (R5-R6)
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(192.0f, 34.5f, 1.45f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(210.5f, 24.5f, 1.30f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(244.0f, 34.5f, 1.45f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(251.5f, 23.5f, 1.30f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(273.0f, 12.0f, 1.35f, StageDecorHelper.AnchorNormal.RIGHT_WALL, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(281.0f, 4.0f, 1.35f, StageDecorHelper.AnchorNormal.LEFT_WALL, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(273.0f, -4.0f, 1.40f, StageDecorHelper.AnchorNormal.RIGHT_WALL, false));
+
+        // Deeper overgrowth pass (pine/blue-green moss blending with dark crystals)
+        Color pine = StageDecorHelper.DEEP_PINE_MOSS;
+        Color shadow = StageDecorHelper.DEEP_SHADOW_MOSS;
+        // R1-R2: grass tufts, hanging algae under overhangs/ceilings, mushrooms & rubble at crystal bases
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(4.2f, 5.0f, 1.0f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(9.0f, 5.0f, 0.95f, StageDecorHelper.OvergrowthKind.MUSHROOM, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(22.0f, 6.0f, 1.0f, StageDecorHelper.OvergrowthKind.RUBBLE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(24.0f, 4.5f, 1.0f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(16.0f, 13.5f, 1.05f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(39.0f, 5.0f, 1.0f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(47.2f, 5.0f, 0.95f, StageDecorHelper.OvergrowthKind.MUSHROOM, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(69.5f, 7.5f, 1.0f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(70.5f, 6.0f, 1.0f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(92.5f, 9.5f, 1.0f, StageDecorHelper.OvergrowthKind.RUBBLE, pine));
+
+        // R3-R4: deeper pine -> shadow moss transitions
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(102.5f, 9.5f, 0.95f, StageDecorHelper.OvergrowthKind.MUSHROOM, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(116.5f, 15.5f, 1.0f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(111.0f, 27.5f, 1.0f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(131.5f, 27.5f, 0.95f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(152.5f, 27.5f, 0.95f, StageDecorHelper.OvergrowthKind.MUSHROOM, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(160.0f, 35.5f, 1.0f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, shadow));
+
+        // R5-R6: sparse shadow-moss mushrooms & rubble at crystal bases / landing pads
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(184.0f, 27.5f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(210.2f, 24.5f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(228.5f, 24.5f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(251.0f, 23.5f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(268.0f, 24.5f, 1.0f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+    }
+
+    private void validateAllSpikes() {
+        List<SpikeHazard> validationList = new ArrayList<>(spikes.size());
+        for (int i = 0; i < spikes.size(); i++) {
+            Rectangle b = spikes.get(i).bounds;
+            validationList.add(new SpikeHazard(b.x, b.y, b.width, b.height, SpikeHazard.Orientation.UP));
+        }
+        StageDecorHelper.validateSpikeAnchors("CrystalOvergrowthStage", validationList, blocks);
+    }
+
     private void buildPrismLightShafts() {
         // Subtle angled translucent cyan & lavender prism light shafts diagonally across R3–R4 grottos
         // {x, y, width, height, angleDeg, isLavender, phase}
@@ -1015,8 +1093,11 @@ public class CrystalOvergrowthStage {
         // 2. Glowing cyan-indigo plunge shaft ambiance in R6
         renderPlungeGlow(batch, blockTexture);
 
-        // 3. Background decals & grapple anchor chains & hanging crystal vines
+        // 3. Background decals, recessed crystal clusters, grapple anchor chains & hanging crystal vines
         renderDecalList(batch, bgDecals);
+        for (int i = 0; i < bgCrystalClusters.size(); i++) {
+            StageDecorHelper.renderCrystalCluster(batch, bgCrystalClusters.get(i));
+        }
         renderAnchorChains(batch);
         renderHangingVines(batch);
 
@@ -1049,11 +1130,17 @@ public class CrystalOvergrowthStage {
             }
         }
 
-        // 6. Foreground decals
+        // 6. Foreground decals, dark crystal clusters & deeper overgrowth props
         renderDecalList(batch, fgDecals);
+        for (int i = 0; i < fgCrystalClusters.size(); i++) {
+            StageDecorHelper.renderCrystalCluster(batch, fgCrystalClusters.get(i));
+        }
+        for (int i = 0; i < overgrowthProps.size(); i++) {
+            StageDecorHelper.renderOvergrowthProp(batch, overgrowthProps.get(i));
+        }
 
-        // 7. Forgiving crystal spikes (tinted electric cyan-violet)
-        batch.setColor(0.55f, 0.90f, 1.0f, 1.0f);
+        // 7. Forgiving crystal spikes (tinted crisp dark-crystal icy cyan)
+        batch.setColor(StageDecorHelper.SPIKE_ICY_CYAN);
         for (int i = 0; i < spikes.size(); i++) {
             Rectangle r = spikes.get(i).bounds;
             int count = Math.max(1, Math.round(r.width));

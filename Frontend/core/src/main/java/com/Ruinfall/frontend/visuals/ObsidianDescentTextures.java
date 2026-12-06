@@ -495,9 +495,37 @@ public final class ObsidianDescentTextures {
         drawSilhouetteArch(pm, 204, 114, 34, 42, silDark, silMid, warmBounce);
         drawSilhouetteArch(pm, 242, 122, 26, 34, silDark, silMid, warmBounce);
 
+        // Dimmed recessed obsidian/amethyst crystal clusters embedded into cavern vault pillars
+        Color recBody = Color.valueOf("19162c");
+        Color recRim = Color.valueOf("322652");
+        drawRecessedCrystalSpire(pm, 84, 78, 68, 62, 5, recBody, recRim);
+        drawRecessedCrystalSpire(pm, 108, 104, 124, 88, 5, recBody, recRim);
+        drawRecessedCrystalSpire(pm, 238, 86, 224, 72, 4, recBody, recRim);
+        drawRecessedCrystalSpire(pm, 258, 112, 272, 98, 4, recBody, recRim);
+
         Texture tex = toNearestTexture(pm, true, false);
         pm.dispose();
         return tex;
+    }
+
+    private static void drawRecessedCrystalSpire(Pixmap pm, int bx, int by, int tx, int ty,
+                                                 int halfW, Color body, Color rim) {
+        int w = pm.getWidth();
+        int h = pm.getHeight();
+        int steps = Math.max(Math.abs(by - ty), Math.abs(bx - tx)) * 2 + 1;
+        for (int i = 0; i <= steps; i++) {
+            float t = i / (float) steps;
+            float cx = MathUtils.lerp(bx, tx, t);
+            float cy = MathUtils.lerp(by, ty, t);
+            int curW = Math.max(0, Math.round(halfW * (1f - t * 0.92f)));
+            int py = Math.round(cy);
+            if (py < 0 || py >= h) continue;
+            for (int dx = -curW; dx <= curW; dx++) {
+                int px = ((Math.round(cx) + dx) % w + w) % w;
+                pm.setColor(dx == -curW ? rim : body);
+                pm.drawPixel(px, py);
+            }
+        }
     }
 
     private static void drawSilhouettePillar(Pixmap pm, int cx, int halfW, Color dark, Color mid, Color rim) {

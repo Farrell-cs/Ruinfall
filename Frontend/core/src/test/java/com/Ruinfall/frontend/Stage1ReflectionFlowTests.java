@@ -15,8 +15,10 @@ import com.Ruinfall.frontend.systems.StalactiteFactory;
 import com.Ruinfall.frontend.visuals.PrologueCutsceneRenderer;
 import com.Ruinfall.frontend.visuals.StageIntroSequencer;
 import com.Ruinfall.frontend.visuals.StageTransitionRenderer;
+import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.LushCaveStage;
 import com.Ruinfall.frontend.world.CrystalOvergrowthStage;
+import com.Ruinfall.frontend.world.ObsidianDescentStage;
 import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -61,6 +63,7 @@ public class Stage1ReflectionFlowTests {
         testFakeDragonIntroVisualsRoarAndReset();
         testCrystalOvergrowthSixRoomsRoofCapStrawberriesAndTrigger();
         testWaveMantisPhase2EnrageLeapSlamDazedCapAndReset();
+        testAllStagesSpikeAnchorsZeroFloating();
     }
 
     private static void testPickaxeUnlockAndRoom6Discovery() {
@@ -1107,6 +1110,27 @@ public class Stage1ReflectionFlowTests {
         assertTrue(!boss.consumePhase2RoarEvent(), "reset() clears phase2RoarEvent");
         assertTrue(Float.isNaN(boss.consumeArenaTremorX()), "reset() clears pendingArenaTremorX");
         System.out.println("[PASS] testWaveMantisPhase2EnrageLeapSlamDazedCapAndReset");
+    }
+
+    private static void testAllStagesSpikeAnchorsZeroFloating() {
+        java.io.PrintStream origErr = System.err;
+        java.io.ByteArrayOutputStream errBuf = new java.io.ByteArrayOutputStream();
+        System.setErr(new java.io.PrintStream(errBuf));
+        try {
+            new LushCaveStage();
+            new CrystalOvergrowthStage();
+            new ObsidianDescentStage();
+            BoxRoom boxRoom = new BoxRoom();
+            for (BoxRoom.ArenaLayout layout : BoxRoom.ArenaLayout.values()) {
+                boxRoom.loadLayout(layout);
+            }
+        } finally {
+            System.setErr(origErr);
+        }
+        String errText = errBuf.toString();
+        assertTrue(!errText.contains("Unanchored SpikeHazard"),
+                "Zero floating spikes across all 4 stages, but got:\n" + errText);
+        System.out.println("[PASS] testAllStagesSpikeAnchorsZeroFloating");
     }
 
     private static boolean hasSolidFloorAt(List<SolidBlock> blocks, float x, float y, float tol) {

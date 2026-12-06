@@ -38,6 +38,8 @@ public final class ReflectionTileSheets {
     public static Texture decalMushroomB;
     public static Texture decalCrystalA;
     public static Texture decalCrystalB;
+    public static Texture decalCrystalDarkA;
+    public static Texture decalCrystalDarkB;
     public static Texture decalGrassA;
     public static Texture decalGrassB;
     public static Texture decalAlgaeA;
@@ -126,6 +128,19 @@ public final class ReflectionTileSheets {
         };
         decalCrystalA = loadRemappedRamp("celeste_ch6/decal_crystal_a.png", jadeCrystalRamp, false);
         decalCrystalB = loadRemappedRamp("celeste_ch6/decal_crystal_b.png", jadeCrystalRamp, false);
+
+        // Re-shaded darker obsidian-core / midnight-amethyst / abyssal-sapphire crystals
+        // for grounded foreground clusters & recessed background wall crystal accents
+        Color[] darkCrystalRamp = {
+                Color.valueOf("090b18"),
+                Color.valueOf("151932"),
+                Color.valueOf("262952"),
+                Color.valueOf("3f3478"),
+                Color.valueOf("6655a8"),
+                Color.valueOf("9cb8e8")
+        };
+        decalCrystalDarkA = loadRemappedRamp("celeste_ch6/decal_crystal_a.png", darkCrystalRamp, false);
+        decalCrystalDarkB = loadRemappedRamp("celeste_ch6/decal_crystal_b.png", darkCrystalRamp, false);
 
         // Remap cobalt-blue rubble decal into weathered mossy limestone rubble
         decalRubbleA = loadRemappedRamp(
@@ -948,6 +963,7 @@ public final class ReflectionTileSheets {
         Texture[] owned = {
                 reflectionTex, reflectionAltTex, grassTex, grassTopBlades,
                 decalMushroomA, decalMushroomB, decalCrystalA, decalCrystalB,
+                decalCrystalDarkA, decalCrystalDarkB,
                 decalGrassA, decalGrassB, decalAlgaeA, decalRubbleA,
                 stalactiteSprite, boulderSprite, spikeSprite, gateTile,
                 bgFoliageTile, decalBerryVine, decalRedFlowerBush,
@@ -960,6 +976,7 @@ public final class ReflectionTileSheets {
         reflectionTex = reflectionAltTex = grassTex = grassTopBlades = null;
         bg0Sunset = bg1CrystalArch = bg2CrystalArch = null;
         decalMushroomA = decalMushroomB = decalCrystalA = decalCrystalB = null;
+        decalCrystalDarkA = decalCrystalDarkB = null;
         decalGrassA = decalGrassB = decalAlgaeA = decalRubbleA = null;
         stalactiteSprite = boulderSprite = spikeSprite = gateTile = null;
         bgFoliageTile = decalBerryVine = decalRedFlowerBush = null;

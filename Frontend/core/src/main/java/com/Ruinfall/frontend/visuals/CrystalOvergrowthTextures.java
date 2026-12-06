@@ -465,6 +465,26 @@ public final class CrystalOvergrowthTextures {
             }
         }
 
+        // Dimmed obsidian-amethyst & abyssal-sapphire crystal clusters embedded into mid-layer pillars
+        Color recObsidian = Color.valueOf("13162a");
+        Color recAmethyst = Color.valueOf("291b48");
+        Color recSapphire = Color.valueOf("172b4d");
+        Color recRim = Color.valueOf("3f3668");
+        int[][] pillarClusters = {
+                {46, 86, 30, 70, 5},
+                {48, 94, 34, 86, 4},
+                {66, 118, 82, 102, 5},
+                {162, 74, 144, 58, 6},
+                {186, 128, 202, 112, 5},
+                {274, 92, 258, 78, 5},
+                {294, 134, 310, 118, 4}
+        };
+        for (int i = 0; i < pillarClusters.length; i++) {
+            int[] pc = pillarClusters[i];
+            Color body = (i % 3 == 0) ? recObsidian : ((i % 2 == 0) ? recAmethyst : recSapphire);
+            drawWrappedSpire(pm, pc[0], pc[1], pc[2], pc[3], pc[4], body, recRim);
+        }
+
         Texture tex = toNearestTexture(pm, true, false);
         pm.dispose();
         return tex;

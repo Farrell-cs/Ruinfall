@@ -6,11 +6,13 @@ import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.hazards.LavaHazard;
+import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.systems.StalactiteFactory;
 import com.Ruinfall.frontend.visuals.CelesteAutotiler;
 import com.Ruinfall.frontend.visuals.ObsidianDescentTextures;
 import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
+import com.Ruinfall.frontend.visuals.StageDecorHelper;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -152,6 +154,10 @@ public class ObsidianDescentStage {
     private final List<RockBarrier> rockBarriers = new ArrayList<>();
     private final List<Strawberry> strawberries = new ArrayList<>();
     private final List<LushCaveStage.Room> rooms = new ArrayList<>();
+    // Pre-computed darker crystal clusters & deeper overgrowth props (built once at load time)
+    private final List<StageDecorHelper.CrystalCluster> bgCrystalClusters = new ArrayList<>();
+    private final List<StageDecorHelper.CrystalCluster> fgCrystalClusters = new ArrayList<>();
+    private final List<StageDecorHelper.OvergrowthProp> overgrowthProps = new ArrayList<>();
 
     private SolidBlock r1RoofCapBlock;
     private boolean r1RoofSealed = false;
@@ -179,6 +185,8 @@ public class ObsidianDescentStage {
         buildGeometry();
         buildInteractables();
         buildAutotileGrid();
+        buildCrystalClustersAndOvergrowth();
+        validateAllSpikes();
     }
 
     private void buildRooms() {
@@ -209,8 +217,9 @@ public class ObsidianDescentStage {
 
         addBlock(0.0f, 0.0f, 11.0f, 5.5f);             // Spawn landing platform (top y=5.5)
         addBlock(11.0f, 0.0f, 26.0f, 2.0f);            // Recessed spike bed floor (top y=2.0)
-        spikes.add(new LushCaveStage.SpikeHazard(11.5f, 2.0f, 25.0f, 0.75f));
+        spikes.add(new LushCaveStage.SpikeHazard(11.5f, 2.0f, 10.5f, 0.75f));
         addBareStone(22.5f, 2.0f, 3.5f, 4.0f);         // Mid-chasm stepping pillar (top y=6.0)
+        spikes.add(new LushCaveStage.SpikeHazard(26.5f, 2.0f, 10.0f, 0.75f));
         addBlock(37.0f, 0.0f, 7.0f, 6.0f);             // East landing into R2 (top y=6.0)
 
         // =========================================================================
@@ -598,6 +607,70 @@ public class ObsidianDescentStage {
         }
     }
 
+    private void buildCrystalClustersAndOvergrowth() {
+        // Darker crystal formation clusters across all 4 anchor normals (floor, ceiling, left-wall, right-wall)
+        // R1-R2 (emerald-slate transition)
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(2.5f, 5.5f, 1.30f, StageDecorHelper.AnchorNormal.FLOOR_UP, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(14.5f, 14.0f, 1.25f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(0.0f, 9.0f, 1.15f, StageDecorHelper.AnchorNormal.RIGHT_WALL, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(24.0f, 6.0f, 1.15f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(39.5f, 6.0f, 1.25f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(59.0f, 19.0f, 1.35f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(68.2f, 7.0f, 1.20f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(86.0f, 6.0f, 1.15f, StageDecorHelper.AnchorNormal.LEFT_WALL, false));
+
+        // R3-R4 (fractured basalt & amber)
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(100.0f, 25.0f, 1.25f, StageDecorHelper.AnchorNormal.RIGHT_WALL, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(116.0f, 20.0f, 1.25f, StageDecorHelper.AnchorNormal.LEFT_WALL, false));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(108.0f, 34.0f, 1.35f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(112.5f, 16.0f, 1.20f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(138.0f, 36.0f, 1.30f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(157.0f, 28.0f, 1.25f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+
+        // R5-R6 (obsidian core & Stage 3 crystal plunge)
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(188.0f, 34.5f, 1.40f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(192.5f, 24.0f, 1.25f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(206.5f, 24.5f, 1.25f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(238.0f, 34.5f, 1.45f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(243.8f, 24.5f, 1.25f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(PLUNGE_SHAFT_MIN_X, 10.0f, 1.35f, StageDecorHelper.AnchorNormal.RIGHT_WALL, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(PLUNGE_SHAFT_MAX_X, 2.0f, 1.35f, StageDecorHelper.AnchorNormal.LEFT_WALL, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(PLUNGE_SHAFT_MIN_X, -5.0f, 1.40f, StageDecorHelper.AnchorNormal.RIGHT_WALL, false));
+
+        // Deeper overgrowth pass (pine/blue-green moss blending with dark crystals & basalt)
+        Color pine = StageDecorHelper.DEEP_PINE_MOSS;
+        Color shadow = StageDecorHelper.DEEP_SHADOW_MOSS;
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(3.5f, 5.5f, 1.0f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(8.2f, 5.5f, 0.95f, StageDecorHelper.OvergrowthKind.MUSHROOM, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(23.8f, 6.0f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(16.0f, 14.0f, 1.0f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(38.5f, 6.0f, 1.0f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(46.5f, 6.0f, 0.95f, StageDecorHelper.OvergrowthKind.MUSHROOM, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(67.8f, 7.0f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(62.5f, 14.5f, 1.0f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(88.5f, 10.0f, 1.0f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, pine));
+
+        // R3-R6: deep shadow moss mushrooms, rubble & hanging algae at crystal bases / overhangs
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(105.5f, 12.5f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(102.0f, 22.0f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(126.0f, 28.0f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(156.0f, 32.0f, 0.95f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(175.0f, 28.0f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(192.2f, 24.0f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(220.5f, 25.0f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(243.5f, 24.5f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(255.2f, 28.5f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+    }
+
+    private void validateAllSpikes() {
+        List<SpikeHazard> validationList = new ArrayList<>(spikes.size());
+        for (int i = 0; i < spikes.size(); i++) {
+            Rectangle b = spikes.get(i).bounds;
+            validationList.add(new SpikeHazard(b.x, b.y, b.width, b.height, SpikeHazard.Orientation.UP));
+        }
+        StageDecorHelper.validateSpikeAnchors("ObsidianDescentStage", validationList, blocks);
+    }
+
     public void render(SpriteBatch batch, Texture blockTexture) {
         if (batch == null || blockTexture == null) return;
         ReflectionTileSheets.ensureLoaded();
@@ -609,6 +682,11 @@ public class ObsidianDescentStage {
             batch.draw(ObsidianDescentTextures.ruinedArchBg, 134.5f, 28.0f, 5.4f, 4.5f);
             batch.draw(ObsidianDescentTextures.ruinedArchBg, 204.2f, 24.5f, 5.0f, 4.2f);
             batch.draw(ObsidianDescentTextures.ruinedArchBg, 241.5f, 24.5f, 5.2f, 4.3f);
+        }
+
+        // 0b. Recessed dark crystal clusters behind terrain
+        for (int i = 0; i < bgCrystalClusters.size(); i++) {
+            StageDecorHelper.renderCrystalCluster(batch, bgCrystalClusters.get(i));
         }
 
         // 1. Glowing Stage 3 Crystal-Cyan + Amber Caldera Plunge shaft at the end of R6
@@ -724,8 +802,16 @@ public class ObsidianDescentStage {
             }
         }
 
-        // 5. Render crisp crystal/obsidian spikes
-        batch.setColor(0.98f, 0.36f, 0.38f, 1.0f);
+        // 4b. Foreground dark crystal clusters & deeper overgrowth props
+        for (int i = 0; i < fgCrystalClusters.size(); i++) {
+            StageDecorHelper.renderCrystalCluster(batch, fgCrystalClusters.get(i));
+        }
+        for (int i = 0; i < overgrowthProps.size(); i++) {
+            StageDecorHelper.renderOvergrowthProp(batch, overgrowthProps.get(i));
+        }
+
+        // 5. Render crisp crystal/obsidian spikes (tinted dark violet-steel)
+        batch.setColor(StageDecorHelper.SPIKE_VIOLET_STEEL);
         for (int i = 0; i < spikes.size(); i++) {
             Rectangle r = spikes.get(i).bounds;
             int count = Math.max(1, Math.round(r.width));

@@ -10,6 +10,7 @@ import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.systems.StalactiteFactory;
 import com.Ruinfall.frontend.visuals.CelesteAutotiler;
 import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
+import com.Ruinfall.frontend.visuals.StageDecorHelper;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -107,9 +108,37 @@ public class LushCaveStage {
 
     public static class SpikeHazard {
         public final Rectangle bounds;
+        public final Rectangle visualBounds;
+        public final com.Ruinfall.frontend.objects.hazards.SpikeHazard.Orientation orientation;
 
         public SpikeHazard(float x, float y, float width, float height) {
-            this.bounds = new Rectangle(x, y, width, height);
+            this(x, y, width, height, com.Ruinfall.frontend.objects.hazards.SpikeHazard.Orientation.UP);
+        }
+
+        public SpikeHazard(float x, float y, float width, float height,
+                           com.Ruinfall.frontend.objects.hazards.SpikeHazard.Orientation orientation) {
+            this.orientation = (orientation != null)
+                    ? orientation
+                    : com.Ruinfall.frontend.objects.hazards.SpikeHazard.Orientation.UP;
+            this.visualBounds = new Rectangle(x, y, width, height);
+            // Inset damage hitbox ~18% inside the visual sprite while keeping visualBounds flush to its solid anchor
+            float insetX = Math.min(0.16f, width * 0.18f);
+            float insetY = Math.min(0.16f, height * 0.18f);
+            switch (this.orientation) {
+                case DOWN:
+                    this.bounds = new Rectangle(x + insetX, y + insetY, Math.max(0.1f, width - insetX * 2f), Math.max(0.1f, height - insetY));
+                    break;
+                case LEFT:
+                    this.bounds = new Rectangle(x + insetX, y + insetY, Math.max(0.1f, width - insetX), Math.max(0.1f, height - insetY * 2f));
+                    break;
+                case RIGHT:
+                    this.bounds = new Rectangle(x, y + insetY, Math.max(0.1f, width - insetX), Math.max(0.1f, height - insetY * 2f));
+                    break;
+                case UP:
+                default:
+                    this.bounds = new Rectangle(x + insetX, y, Math.max(0.1f, width - insetX * 2f), Math.max(0.1f, height - insetY));
+                    break;
+            }
         }
     }
 
@@ -273,7 +302,13 @@ public class LushCaveStage {
     //        6=berryVine, 7=redFlowerBush, 8=emeraldCrystalBig, 9=roseCrystal, 10=grassTuft, 11=woodBridge
     private final List<float[]> decals = new ArrayList<>();
 
+    // Pre-computed crystal clusters & overgrowth props (zero per-frame allocations)
+    private final List<StageDecorHelper.CrystalCluster> bgCrystalClusters = new ArrayList<>();
+    private final List<StageDecorHelper.CrystalCluster> fgCrystalClusters = new ArrayList<>();
+    private final List<StageDecorHelper.OvergrowthProp> overgrowthProps = new ArrayList<>();
+
     // Lush Mossy Caverns palette
+    private static final Color CHASM_SEAL_TINT = new Color(0.55f, 0.96f, 0.92f, 0.92f);
     private final Color stoneDeep = new Color(0.08f, 0.17f, 0.19f, 1.0f);
     private final Color stoneMid = new Color(0.12f, 0.24f, 0.26f, 1.0f);
     private final Color gateColor = new Color(0.32f, 0.56f, 0.46f, 1.0f);
@@ -289,6 +324,8 @@ public class LushCaveStage {
         buildAutotileGrid();
         buildBackgroundFoliage();
         buildDecals();
+        buildCrystalClustersAndOvergrowth();
+        validateStageSpikes();
     }
 
     private void buildRooms() {
@@ -1249,6 +1286,100 @@ public class LushCaveStage {
         bgDecals.add(new float[]{321.1f, -17.1f, 9f, 1f});// rose crystal on deep basalt shelf
     }
 
+    /**
+     * Pre-computes darker crystal formation clusters (2-4 overlapping shards across all 4 anchor normals)
+     * and depth-shaded overgrowth props (grass tufts, hanging algae, mushrooms, rubble) once at load time.
+     */
+    private void buildCrystalClustersAndOvergrowth() {
+        bgCrystalClusters.clear();
+        fgCrystalClusters.clear();
+        overgrowthProps.clear();
+
+        // --- Recessed background crystal clusters (framing walls, ceilings & alcoves) ---
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(7.8f, 13.0f, 0.95f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(27.5f, 12.5f, 1.05f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(42.0f, 11.5f, 0.90f, StageDecorHelper.AnchorNormal.RIGHT_WALL, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(46.5f, 17.5f, 0.95f, StageDecorHelper.AnchorNormal.LEFT_WALL, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(60.0f, 15.0f, 1.10f, StageDecorHelper.AnchorNormal.RIGHT_WALL, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(127.0f, 18.0f, 1.00f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(170.0f, 21.5f, 1.05f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(220.0f, 16.0f, 1.00f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(251.5f, 10.5f, 1.05f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(274.0f, 12.0f, 1.00f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(300.0f, 12.0f, 1.00f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(311.0f, -14.0f, 1.15f, StageDecorHelper.AnchorNormal.RIGHT_WALL, true));
+        bgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(323.0f, -12.0f, 1.15f, StageDecorHelper.AnchorNormal.LEFT_WALL, true));
+
+        // --- Foreground darker crystal clusters (FLOOR_UP, CEILING_DOWN, LEFT_WALL, RIGHT_WALL) ---
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(25.0f, 4.5f, 0.85f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(52.5f, 8.5f, 0.90f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(42.0f, 23.5f, 0.85f, StageDecorHelper.AnchorNormal.RIGHT_WALL, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(50.5f, 22.0f, 0.85f, StageDecorHelper.AnchorNormal.LEFT_WALL, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(104.2f, 9.5f, 0.90f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(149.0f, 9.5f, 0.90f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(181.8f, 16.0f, 0.92f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(203.2f, 9.5f, 0.88f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(241.2f, 4.5f, 0.95f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(254.0f, 4.5f, 0.95f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(272.2f, 5.5f, 0.88f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(301.2f, 5.5f, 0.88f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(312.2f, -8.0f, 0.95f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(321.5f, -17.0f, 0.95f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+
+        // --- Overgrowth pass: sunlit emerald (R1-R5) -> deeper pine moss (R6-R7) -> deep shadow moss (R8-R9) ---
+        // R1-R5: Sunlit Lush Emerald
+        Color lush = StageDecorHelper.LUSH_EMERALD;
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(4.2f, 4.5f, 1.0f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(17.5f, 3.5f, 0.95f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(25.0f, 4.5f, 0.90f, StageDecorHelper.OvergrowthKind.RUBBLE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(8.2f, 13.0f, 1.05f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(25.5f, 12.5f, 1.10f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(38.5f, 9.0f, 1.0f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(52.5f, 8.5f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(73.0f, 18.0f, 1.10f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(85.0f, 9.5f, 0.95f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(104.2f, 9.5f, 0.90f, StageDecorHelper.OvergrowthKind.RUBBLE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(126.5f, 18.0f, 1.15f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(141.5f, 18.0f, 1.05f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(125.0f, 9.5f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(149.0f, 9.5f, 0.90f, StageDecorHelper.OvergrowthKind.RUBBLE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(163.0f, 21.5f, 1.15f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(179.5f, 9.5f, 0.95f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(181.8f, 16.0f, 0.90f, StageDecorHelper.OvergrowthKind.RUBBLE, lush));
+
+        // R6-R7: Deeper Pine Moss
+        Color pine = StageDecorHelper.DEEP_PINE_MOSS;
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(212.0f, 16.0f, 1.10f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(219.2f, 5.0f, 0.95f, StageDecorHelper.OvergrowthKind.MUSHROOM, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(226.5f, 4.5f, 0.95f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(241.2f, 4.5f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(243.5f, 13.5f, 1.05f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(254.0f, 4.5f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, pine));
+
+        // R8-R9: Deep Shadow Moss (perches & plunge shelves only — boss floor stays clean)
+        Color shadow = StageDecorHelper.DEEP_SHADOW_MOSS;
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(272.2f, 5.5f, 0.85f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(301.2f, 5.5f, 0.85f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(308.2f, 0.0f, 0.95f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(312.2f, -8.0f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(321.5f, -17.0f, 0.90f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+    }
+
+    /**
+     * Load-time validation guaranteeing 0 floating spikes in LushCaveStage.
+     */
+    private void validateStageSpikes() {
+        List<com.Ruinfall.frontend.objects.hazards.SpikeHazard> adapted = new ArrayList<>(spikes.size());
+        for (int i = 0; i < spikes.size(); i++) {
+            SpikeHazard s = spikes.get(i);
+            Rectangle vb = s.visualBounds;
+            adapted.add(new com.Ruinfall.frontend.objects.hazards.SpikeHazard(
+                    vb.x, vb.y, vb.width, vb.height, s.orientation
+            ));
+        }
+        StageDecorHelper.validateSpikeAnchors("LushCaveStage", adapted, blocks);
+    }
+
     public void render(SpriteBatch batch, Texture blockTexture) {
         ReflectionTileSheets.ensureLoaded();
 
@@ -1264,8 +1395,11 @@ public class LushCaveStage {
         // 1b. Layered dark-emerald background foliage wall pass (BEFORE foreground terrain tiles!)
         renderBackgroundFoliage(batch);
 
-        // 1c. Background-layer environmental storytelling props (crystal pillars, berry vines, crystals, bridge trims)
+        // 1c. Background-layer environmental storytelling props (crystal pillars, recessed crystal clusters, berry vines, crystals, bridge trims)
         renderCrystalPillars(batch);
+        for (int i = 0; i < bgCrystalClusters.size(); i++) {
+            StageDecorHelper.renderCrystalCluster(batch, bgCrystalClusters.get(i));
+        }
         renderDecalList(batch, bgDecals);
 
         // 2. Render shimmering bright aqua-cyan reflective cave water pools (behind foreground terrain edges)
@@ -1299,24 +1433,76 @@ public class LushCaveStage {
         if (blocks.contains(chasmSealGate)) {
             Rectangle b = chasmSealGate.getBounds();
             float shimmer = 0.78f + 0.22f * MathUtils.sin(waterTime * 3.6f);
-            renderTiledGate(batch, b, new Color(0.55f, 0.96f, 0.92f, 0.92f));
+            renderTiledGate(batch, b, CHASM_SEAL_TINT);
             batch.setColor(0.65f, 1.0f, 0.95f, 0.35f * shimmer);
             batch.draw(blockTexture, b.x + b.width * 0.28f, b.y + 0.3f, b.width * 0.16f, b.height - 0.6f);
             batch.draw(blockTexture, b.x + b.width * 0.60f, b.y + 0.6f, b.width * 0.12f, b.height - 1.2f);
             batch.setColor(Color.WHITE);
         }
 
-        // 5. Render foreground surface decals (red-flower bushes, grass tufts, mushrooms)
+        // 5. Render foreground surface decals, darker crystal clusters & depth-shaded overgrowth
+        for (int i = 0; i < fgCrystalClusters.size(); i++) {
+            StageDecorHelper.renderCrystalCluster(batch, fgCrystalClusters.get(i));
+        }
         renderDecalList(batch, decals);
+        for (int i = 0; i < overgrowthProps.size(); i++) {
+            StageDecorHelper.renderOvergrowthProp(batch, overgrowthProps.get(i));
+        }
 
-        // 6. Render crisp crystal spikes (R5 Hollows Crossing only)
-        batch.setColor(0.95f, 0.42f, 0.48f, 1.0f);
-        for (SpikeHazard spike : spikes) {
-            Rectangle r = spike.bounds;
-            int count = Math.max(1, Math.round(r.width));
-            float tw = r.width / count;
-            for (int i = 0; i < count; i++) {
-                batch.draw(ReflectionTileSheets.spikeSprite, r.x + i * tw, r.y, tw, Math.max(0.75f, r.height));
+        // 6. Render crisp dark-crystal spikes (rotated/flipped to match anchor normal, R5 Hollows Crossing)
+        renderSpikes(batch);
+    }
+
+    private void renderSpikes(SpriteBatch batch) {
+        Texture spikeTex = ReflectionTileSheets.spikeSprite;
+        if (spikeTex == null) return;
+        batch.setColor(StageDecorHelper.SPIKE_ICY_CYAN);
+        int texW = spikeTex.getWidth();
+        int texH = spikeTex.getHeight();
+        for (int sIdx = 0; sIdx < spikes.size(); sIdx++) {
+            SpikeHazard spike = spikes.get(sIdx);
+            Rectangle r = spike.visualBounds;
+            switch (spike.orientation) {
+                case DOWN: {
+                    int count = Math.max(1, Math.round(r.width));
+                    float tw = r.width / count;
+                    float th = Math.max(0.75f, r.height);
+                    float drawY = r.y + r.height - th;
+                    for (int i = 0; i < count; i++) {
+                        batch.draw(spikeTex, r.x + i * tw, drawY, tw, th, 0, 0, texW, texH, false, true);
+                    }
+                    break;
+                }
+                case LEFT: {
+                    int count = Math.max(1, Math.round(r.height));
+                    float th = r.height / count;
+                    float tw = Math.max(0.75f, r.width);
+                    for (int i = 0; i < count; i++) {
+                        batch.draw(spikeTex, r.x, r.y + i * th, tw * 0.5f, th * 0.5f, th, tw,
+                                1f, 1f, 90f, 0, 0, texW, texH, false, false);
+                    }
+                    break;
+                }
+                case RIGHT: {
+                    int count = Math.max(1, Math.round(r.height));
+                    float th = r.height / count;
+                    float tw = Math.max(0.75f, r.width);
+                    for (int i = 0; i < count; i++) {
+                        batch.draw(spikeTex, r.x, r.y + i * th, tw * 0.5f, th * 0.5f, th, tw,
+                                1f, 1f, -90f, 0, 0, texW, texH, false, false);
+                    }
+                    break;
+                }
+                case UP:
+                default: {
+                    int count = Math.max(1, Math.round(r.width));
+                    float tw = r.width / count;
+                    float th = Math.max(0.75f, r.height);
+                    for (int i = 0; i < count; i++) {
+                        batch.draw(spikeTex, r.x + i * tw, r.y, tw, th);
+                    }
+                    break;
+                }
             }
         }
         batch.setColor(Color.WHITE);

@@ -92,11 +92,11 @@ public class CaveAtmosphereRenderer {
     private final Color berryGlow = new Color(0.98f, 0.88f, 0.46f, 0.92f);
     private final Color berryCrimson = new Color(0.92f, 0.18f, 0.26f, 0.94f);
 
-    // Stage 2 Crystal Cavern backdrop palette
+    // Stage 2 Crystal Cavern backdrop palette (re-shaded darker obsidian/amethyst for crisp foreground contrast)
     private final Color bossFarRockColor = new Color(0.05f, 0.08f, 0.13f, 1.0f);
     private final Color bossMidRockColor = new Color(0.07f, 0.11f, 0.18f, 1.0f);
-    private final Color bossCrystalCore = new Color(0.38f, 0.90f, 0.96f, 0.75f);
-    private final Color bossCrystalGlow = new Color(0.32f, 0.78f, 0.95f, 0.11f);
+    private final Color bossCrystalCore = new Color(0.32f, 0.24f, 0.54f, 0.72f);
+    private final Color bossCrystalGlow = new Color(0.20f, 0.28f, 0.56f, 0.09f);
     private boolean volcanicTheme = false;
 
     public CaveAtmosphereRenderer() {
@@ -1386,6 +1386,8 @@ public class CaveAtmosphereRenderer {
         }
         int startCrys = (int) Math.floor(left / 14.0f) - 1;
         int endCrys = (int) Math.ceil(right / 14.0f) + 1;
+        Texture darkCrysA = (!volcanicTheme) ? ReflectionTileSheets.decalCrystalDarkA : null;
+        Texture darkCrysB = (!volcanicTheme) ? ReflectionTileSheets.decalCrystalDarkB : null;
         for (int i = startCrys; i <= endCrys; i++) {
             float cx = i * 14.0f + MathUtils.sin(i * 4.3f) * 2.5f;
             if (cx < arenaBounds.x + 2.0f || cx > arenaBounds.x + arenaBounds.width - 2.0f) continue;
@@ -1396,14 +1398,35 @@ public class CaveAtmosphereRenderer {
                 batch.setColor(1.0f, 0.26f, 0.06f, 0.20f * pulse);
                 batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
                 batch.setColor(1.0f, 0.45f, 0.12f, 0.86f * pulse);
+                batch.draw(blockTexture, cx, cy, 0.34f, 1.45f);
+                batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.95f);
+                batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.74f);
+            } else if (darkCrysA != null && darkCrysB != null) {
+                batch.setColor(bossCrystalGlow.r, bossCrystalGlow.g, bossCrystalGlow.b, bossCrystalGlow.a * pulse);
+                batch.draw(blockTexture, cx - 1.1f, cy - 0.4f, 2.5f, 2.6f);
+                // Recessed darker crystal cluster embedded into background wall
+                batch.setColor(
+                        StageDecorHelper.RECESSED_BG_CRYSTAL.r,
+                        StageDecorHelper.RECESSED_BG_CRYSTAL.g,
+                        StageDecorHelper.RECESSED_BG_CRYSTAL.b,
+                        StageDecorHelper.RECESSED_BG_CRYSTAL.a * pulse
+                );
+                batch.draw(darkCrysB, cx - 0.55f, cy, 1.05f, 1.55f);
+                batch.setColor(
+                        StageDecorHelper.OBSIDIAN_CORE.r,
+                        StageDecorHelper.OBSIDIAN_CORE.g,
+                        StageDecorHelper.OBSIDIAN_CORE.b,
+                        0.72f * pulse
+                );
+                batch.draw(darkCrysA, cx - 0.10f, cy, 0.85f, 1.20f);
             } else {
                 batch.setColor(bossCrystalGlow.r, bossCrystalGlow.g, bossCrystalGlow.b, bossCrystalGlow.a * pulse);
                 batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
                 batch.setColor(bossCrystalCore.r, bossCrystalCore.g, bossCrystalCore.b, bossCrystalCore.a * pulse);
+                batch.draw(blockTexture, cx, cy, 0.34f, 1.45f);
+                batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.95f);
+                batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.74f);
             }
-            batch.draw(blockTexture, cx, cy, 0.34f, 1.45f);
-            batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.95f);
-            batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.74f);
         }
 
         batch.setColor(Color.WHITE);
