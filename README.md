@@ -121,12 +121,3 @@ cd Backend
 All BGM tracks and SFX in `Frontend/assets/audio/` use open-licensed CC0 assets; full track attributions and post-processing details are documented in [`Frontend/assets/audio/CREDITS.md`](Frontend/assets/audio/CREDITS.md).
 
 ---
-
-## Team & Presentation
-
-- **Team Members & Roles:**
-  - <!-- TODO: Add team member names, NPM/student IDs, and roles -->
-- **Video Presentation (YouTube):**
-  - <!-- TODO: Add YouTube presentation link -->
-- **Game Jam Submission (`itch.io`):**
-  - <!-- TODO: Add itch.io page link -->
