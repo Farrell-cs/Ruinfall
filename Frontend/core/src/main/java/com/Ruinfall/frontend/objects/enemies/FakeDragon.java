@@ -99,9 +99,11 @@ public class FakeDragon extends Boss {
         }
     }
 
+    public static final int DEFAULT_MAX_HP = 2500;
     public static final int DEFAULT_SEGMENT_COUNT = 60;
     public static final float DEFAULT_SEGMENT_SPACING = 0.62f;
-    public static final float STAGE_3_SURVIVAL_DURATION = 30.0f;
+    public static final float STAGE_3_SURVIVAL_DURATION = 40.0f;
+    public static final float STAGE_3_SURVIVAL_SECONDS = STAGE_3_SURVIVAL_DURATION;
     private static final int HISTORY_CAPACITY = 2048;
 
     private static final Color VOLCANIC_EYE_COLOR = new Color(1.0f, 0.95f, 0.72f, 1f);
@@ -113,17 +115,19 @@ public class FakeDragon extends Boss {
     private static final Color HUD_BAR_STAGE3 = new Color(1.0f, 0.28f, 0.16f, 0.98f);
     private static final Color HUD_BAR_SHIELDED = new Color(0.45f, 0.86f, 1.0f, 1.0f);
 
-    // HomingOrb turrets act as occasional pressure rather than constant spam
+    // HomingOrb turrets act as rare pressure in Stage 2 and moderate pressure in Stage 3
     public static final int STAGE_2_MAX_ORBS = 1;
-    public static final float STAGE_2_ORB_SPAWN_INTERVAL = 11.0f;
-    public static final float STAGE_2_FIRST_ORB_DELAY = 6.0f;
+    public static final float STAGE_2_ORB_SPAWN_INTERVAL = 22.0f;
+    public static final float STAGE_2_FIRST_ORB_DELAY = 12.0f;
+    public static final float STAGE_2_ORB_FIRST_SHOT_DELAY = 1.6f;
+    public static final float STAGE_2_ORB_FIRE_INTERVAL = 3.4f;
     public static final int STAGE_3_MAX_ORBS = 2;
     public static final float STAGE_3_ORB_SPAWN_INTERVAL = 9.0f;
     public static final float STAGE_3_FIRST_ORB_DELAY = 4.0f;
 
-    // Stage thresholds (fraction of max HP) shared by stage evaluation and checkpoint HP
-    private static final float STAGE_2_HP_RATIO = 0.66f;
-    private static final float STAGE_3_HP_RATIO = 0.33f;
+    // Exact 40% / 40% / 20% stage split (100->60%, 60->20%, 20->0%)
+    public static final float STAGE_2_HP_RATIO = 0.60f;
+    public static final float STAGE_3_HP_RATIO = 0.20f;
     private static final float PILLAR_BREAK_ACCEL_SECONDS = 2.0f;
 
     private final Rectangle mapBounds;
@@ -399,7 +403,7 @@ public class FakeDragon extends Boss {
         this.stage1Behavior = new LinearBullet(mapBounds, 4.0f);
 
         // Stage 2: spaced-out 3-bubble curtains along high-speed dash trails
-        this.stage2Pattern = new SpreadShot(0.85f, 6.5f, 1, 3, 44f);
+        this.stage2Pattern = new SpreadShot(1.35f, 6.5f, 1, 3, 44f);
         this.stage2Behavior = new BubbleBullet(1.1f, 2.3f, 8.5f, false, mapBounds);
 
         // Stage 3: faster firing cadence & ~1.45x projectile velocity for intense 30s survival
@@ -755,12 +759,17 @@ public class FakeDragon extends Boss {
                 homingOrbs.remove(i);
             }
         }
-        orbSpawnTimer -= dt;
-        if (orbSpawnTimer <= 0f && homingOrbs.size() < maxActiveOrbs) {
-            orbSpawnTimer = orbSpawnInterval;
-            float ox = MathUtils.clamp(getHeadCenterX() + MathUtils.random(-8f, 8f), mapBounds.x + 6f, mapBounds.x + mapBounds.width - 6f);
-            float oy = MathUtils.clamp(getHeadCenterY() + MathUtils.random(-2f, 3f), mapBounds.y + 5f, mapBounds.y + mapBounds.height - 6f);
-            homingOrbs.add(EntityFactory.createHomingOrb(ox, oy, mapBounds));
+        if (homingOrbs.size() < maxActiveOrbs) {
+            orbSpawnTimer -= dt;
+            if (orbSpawnTimer <= 0f) {
+                orbSpawnTimer = orbSpawnInterval;
+                float ox = MathUtils.clamp(getHeadCenterX() + MathUtils.random(-8f, 8f), mapBounds.x + 6f, mapBounds.x + mapBounds.width - 6f);
+                float oy = MathUtils.clamp(getHeadCenterY() + MathUtils.random(-2f, 3f), mapBounds.y + 5f, mapBounds.y + mapBounds.height - 6f);
+                HomingOrb orb = EntityFactory.createHomingOrb(ox, oy, mapBounds);
+                orb.setFireTimer(STAGE_2_ORB_FIRST_SHOT_DELAY);
+                orb.setFireInterval(STAGE_2_ORB_FIRE_INTERVAL);
+                homingOrbs.add(orb);
+            }
         }
     }
 
@@ -1146,9 +1155,10 @@ public class FakeDragon extends Boss {
         // Continuous volcanic fire & ember emitters along molten head & spine
         tickVolcanicParticles(dt, 5);
 
-        // 30-second survival auto-drain clamped at 1 HP (finisher lock)
+        // 40s survival auto-drain across the Stage 3 20% HP segment, clamped at 1 HP finisher lock
         if (hp > 1) {
-            float drainPerSec = Math.max(1.0f, (stage3HpAtEntry - 1.0f) / STAGE_3_SURVIVAL_DURATION);
+            float stage3Pool = Math.max(1.0f, maxHP * STAGE_3_HP_RATIO);
+            float drainPerSec = Math.max(1.0f, (stage3Pool - 1.0f) / STAGE_3_SURVIVAL_DURATION);
             stage3DrainAccumulator += drainPerSec * dt;
             if (stage3DrainAccumulator >= 1.0f) {
                 int drainPts = (int) stage3DrainAccumulator;
@@ -1453,7 +1463,8 @@ public class FakeDragon extends Boss {
                 }
             }
             if (hp > 1) {
-                float drainPerSec = Math.max(1.0f, (stage3HpAtEntry - 1.0f) / STAGE_3_SURVIVAL_DURATION);
+                float stage3Pool = Math.max(1.0f, maxHP * STAGE_3_HP_RATIO);
+                float drainPerSec = Math.max(1.0f, (stage3Pool - 1.0f) / STAGE_3_SURVIVAL_DURATION);
                 int bonusDrain = Math.max(1, Math.round(bonusSeconds * drainPerSec));
                 hp = Math.max(1, hp - bonusDrain);
                 if (hp <= 1) {
@@ -1694,11 +1705,15 @@ public class FakeDragon extends Boss {
             return maxHP;
         }
         float ratio = stage == Stage.STAGE_2_SIDE_SWEEPS ? STAGE_2_HP_RATIO : STAGE_3_HP_RATIO;
-        int candidate = Math.min(maxHP, (int) Math.floor(maxHP * ratio) + 1);
+        int candidate = Math.min(maxHP, Math.max(1, Math.round(maxHP * ratio)));
         while (candidate > 1 && stageForHp(candidate) != stage) {
             candidate--;
         }
         return Math.max(1, candidate);
+    }
+
+    public int checkpointHpForStage(int stageNumber) {
+        return checkpointHpForStage(Stage.fromNumber(stageNumber));
     }
 
     /**
@@ -1856,7 +1871,7 @@ public class FakeDragon extends Boss {
         stage2Movement.reset();
         setMovementPattern(stage2Movement);
         slimeDropTimer = 0f;
-        orbSpawnTimer = STAGE_2_FIRST_ORB_DELAY - 1.0f;
+        orbSpawnTimer = STAGE_2_FIRST_ORB_DELAY;
         useSegmentedHitboxes = true;
         hitboxCacheDirty = true;
         if (announce) {
@@ -2820,6 +2835,7 @@ public class FakeDragon extends Boss {
         bossHudPayload.bossShielded = shielded;
         bossHudPayload.remainingPillars = shielded ? getActiveShieldPillarCount() : 0;
         bossHudPayload.bossFinisherLocked = awake && waitingForFinisher && !shielded;
+        bossHudPayload.showStageDividers = true;
         if (!awake) {
             bossHudPayload.bossBarColor.set(HUD_BAR_STAGE1);
         } else if (shielded) {

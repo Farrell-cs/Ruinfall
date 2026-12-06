@@ -1,6 +1,8 @@
 package com.Ruinfall.frontend.visuals;
 
 import com.Ruinfall.frontend.objects.Interactables.DashCrystal;
+import com.Ruinfall.frontend.systems.AssetManager;
+import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.LushCaveStage;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
@@ -8,8 +10,10 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Rectangle;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -29,8 +33,29 @@ import java.util.List;
 public class CaveAtmosphereRenderer {
 
     private static final class CeilingDroplet {
+        boolean inUse;
         float x, y, vy, targetY;
+        boolean foreground;
     }
+
+    private static final int DROPLET_POOL_CAPACITY = 32;
+    private static final Color MIST_END = new Color(0.65f, 1.0f, 0.92f, 0.0f);
+    private static final Color DRIP_START = new Color(0.58f, 0.95f, 0.92f, 0.72f);
+    private static final Color DRIP_END = new Color(0.58f, 0.95f, 0.92f, 0.0f);
+    private static final Color SPLASH_START = new Color(0.65f, 0.98f, 0.92f, 0.85f);
+    private static final Color SPLASH_END = new Color(0.32f, 0.85f, 0.78f, 0.0f);
+    private static final Color CRYS_SPARK_S = new Color(0.55f, 1.0f, 0.82f, 0.85f);
+    private static final Color CRYS_SPARK_E = new Color(1.0f, 0.86f, 0.38f, 0.0f);
+    private static final Color EMBER_END = new Color(1.0f, 0.25f, 0.05f, 0.0f);
+    private static final Color BOSS_MIST_S = new Color(0.42f, 0.94f, 0.84f, 0.32f);
+    private static final Color BOSS_ROCK_MOTE = new Color(0.54f, 0.64f, 0.74f, 0.58f);
+    private static final Color BOSS_ROCK_END = new Color(0.54f, 0.64f, 0.74f, 0.0f);
+    private static final Color VOLC_EMBER_END = new Color(0.85f, 0.10f, 0.04f, 0.0f);
+    private static final Color VOLC_CINDER_S = new Color(1.0f, 0.42f, 0.12f, 0.72f);
+    private static final Color VOLC_CINDER_E = new Color(0.65f, 0.12f, 0.04f, 0.0f);
+    private static final Color BG_TINT_STAGE1 = new Color(0.76f, 0.84f, 0.90f, 1.0f);
+    private static final Color BG_TINT_STAGE2 = new Color(0.74f, 0.82f, 0.92f, 1.0f);
+    private static final Color BG_TINT_STAGE3_VOLCANIC = new Color(1.0f, 0.42f, 0.32f, 1.0f);
 
     private float time = 0f;
     private float sporeAccum = 0f;
@@ -42,17 +67,83 @@ public class CaveAtmosphereRenderer {
     private float emberAccum = 0f;
     private boolean godraysRenderedThisFrame = false;
 
+    // Stage 2 FakeDragon crystal cavern accumulators & droplet pool
+    private float bossBgSporeAccum = 0f;
+    private float bossFgSporeAccum = 0f;
+    private float bossShaftMoteAccum = 0f;
+    private float bossCrystalAccum = 0f;
+    private float bossEmberAccum = 0f;
+    private float bossRockMoteAccum = 0f;
+    private float bossDripAccum = 0f;
+    private float bossMistAccum = 0f;
+    private final CeilingDroplet[] bossDroplets = new CeilingDroplet[DROPLET_POOL_CAPACITY];
+
     private final List<CeilingDroplet> droplets = new ArrayList<>();
-    private final ShapeRenderer shapeRenderer = new ShapeRenderer();
+    private ShapeRenderer shapeRenderer;
     private final float[] quadVerts = new float[20];
     private final Color tmpColor = new Color();
     private final Color tmpColor2 = new Color();
+    private final Color scratchStartCol = new Color();
+    private final Color prevBatchColor = new Color();
 
     // Lush Cavern hanging vine & berry colors (crimson + golden cave berries)
     private final Color vineColor = new Color(0.10f, 0.36f, 0.20f, 0.90f);
     private final Color vineTipColor = new Color(0.24f, 0.62f, 0.32f, 0.92f);
     private final Color berryGlow = new Color(0.98f, 0.88f, 0.46f, 0.92f);
     private final Color berryCrimson = new Color(0.92f, 0.18f, 0.26f, 0.94f);
+
+    // Stage 2 Crystal Cavern backdrop palette
+    private final Color bossFarRockColor = new Color(0.05f, 0.08f, 0.13f, 1.0f);
+    private final Color bossMidRockColor = new Color(0.07f, 0.11f, 0.18f, 1.0f);
+    private final Color bossCrystalCore = new Color(0.38f, 0.90f, 0.96f, 0.75f);
+    private final Color bossCrystalGlow = new Color(0.32f, 0.78f, 0.95f, 0.11f);
+    private boolean volcanicTheme = false;
+
+    public CaveAtmosphereRenderer() {
+        for (int i = 0; i < DROPLET_POOL_CAPACITY; i++) {
+            bossDroplets[i] = new CeilingDroplet();
+        }
+    }
+
+    public void setVolcanicTheme(boolean volcanicTheme) {
+        this.volcanicTheme = volcanicTheme;
+    }
+
+    public boolean isVolcanicTheme() {
+        return volcanicTheme;
+    }
+
+    public void reset() {
+        volcanicTheme = false;
+        sporeAccum = 0f;
+        shaftMoteAccum = 0f;
+        mistAccum = 0f;
+        wfMistAccum = 0f;
+        dripAccum = 0f;
+        crystalAccum = 0f;
+        emberAccum = 0f;
+        bossBgSporeAccum = 0f;
+        bossFgSporeAccum = 0f;
+        bossShaftMoteAccum = 0f;
+        bossCrystalAccum = 0f;
+        bossEmberAccum = 0f;
+        bossRockMoteAccum = 0f;
+        bossDripAccum = 0f;
+        bossMistAccum = 0f;
+        droplets.clear();
+        for (int i = 0; i < DROPLET_POOL_CAPACITY; i++) {
+            bossDroplets[i].inUse = false;
+        }
+    }
+
+    private static CeilingDroplet obtainDroplet(CeilingDroplet[] arr) {
+        for (int i = 0; i < arr.length; i++) {
+            if (!arr[i].inUse) {
+                return arr[i];
+            }
+        }
+        return null;
+    }
 
     public void update(float dt) {
         time += dt;
@@ -513,6 +604,9 @@ public class CaveAtmosphereRenderer {
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
 
+        if (shapeRenderer == null) {
+            shapeRenderer = new ShapeRenderer();
+        }
         shapeRenderer.setProjectionMatrix(camera.combined);
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
         for (int i = 0; i < skylights.size(); i++) {
@@ -773,7 +867,552 @@ public class CaveAtmosphereRenderer {
         out.set(r, g, b, baseAlpha);
     }
 
+    public void updateBossCavernParticles(
+        float dt,
+        OrthographicCamera camera,
+        Rectangle arenaBounds,
+        ParticleSystem bgParticles,
+        ParticleSystem fgParticles
+    ) {
+        if (dt <= 0f || camera == null || arenaBounds == null) return;
+        float halfW = camera.viewportWidth * 0.5f;
+        float halfH = camera.viewportHeight * 0.5f;
+        updateBossCavernParticles(
+            dt,
+            camera.position.x - halfW - 2.0f,
+            camera.position.x + halfW + 2.0f,
+            camera.position.y - halfH - 2.0f,
+            camera.position.y + halfH + 2.0f,
+            arenaBounds,
+            bgParticles,
+            fgParticles
+        );
+    }
+
+    public void updateBossCavernParticles(
+        float dt,
+        float viewLeft,
+        float viewRight,
+        float viewBottom,
+        float viewTop,
+        Rectangle arenaBounds,
+        ParticleSystem bgParticles,
+        ParticleSystem fgParticles
+    ) {
+        if (dt <= 0f || arenaBounds == null || (bgParticles == null && fgParticles == null)) return;
+
+        ParticleSystem bg = bgParticles != null ? bgParticles : fgParticles;
+        ParticleSystem fg = fgParticles != null ? fgParticles : bgParticles;
+
+        float left = Math.max(arenaBounds.x, viewLeft);
+        float right = Math.min(arenaBounds.x + arenaBounds.width, viewRight);
+        float bottom = Math.max(arenaBounds.y, viewBottom);
+        float top = Math.min(arenaBounds.y + arenaBounds.height, viewTop);
+        if (right <= left || top <= bottom) {
+            return;
+        }
+
+        if (volcanicTheme) {
+            updateVolcanicBossParticles(dt, left, right, bottom, top, arenaBounds, bg, fg);
+            return;
+        }
+
+        // 1a. Background bioluminescent cave spores
+        bossBgSporeAccum += dt * 11.0f;
+        while (bossBgSporeAccum >= 1.0f) {
+            bossBgSporeAccum -= 1.0f;
+            float sx = MathUtils.random(left, right);
+            float sy = MathUtils.random(bottom, top);
+            boolean teal = MathUtils.randomBoolean(0.70f);
+            if (teal) {
+                scratchStartCol.set(0.28f, 0.90f, 0.72f, MathUtils.random(0.26f, 0.48f));
+            } else {
+                scratchStartCol.set(0.45f, 0.86f, 1.0f, MathUtils.random(0.24f, 0.44f));
+            }
+            bg.emitSpore(
+                sx, sy,
+                MathUtils.random(-0.28f, 0.28f),
+                MathUtils.random(0.20f, 0.58f),
+                MathUtils.random(0.06f, 0.12f),
+                MathUtils.random(2.4f, 4.0f),
+                scratchStartCol
+            );
+        }
+
+        // 1b. Foreground bioluminescent cave spores
+        bossFgSporeAccum += dt * 7.5f;
+        while (bossFgSporeAccum >= 1.0f) {
+            bossFgSporeAccum -= 1.0f;
+            float sx = MathUtils.random(left, right);
+            float sy = MathUtils.random(bottom, top);
+            boolean jade = MathUtils.randomBoolean(0.62f);
+            if (jade) {
+                scratchStartCol.set(0.32f, 0.94f, 0.68f, MathUtils.random(0.30f, 0.54f));
+            } else {
+                scratchStartCol.set(0.55f, 0.96f, 0.52f, MathUtils.random(0.26f, 0.48f));
+            }
+            fg.emitSpore(
+                sx, sy,
+                MathUtils.random(-0.35f, 0.35f),
+                MathUtils.random(0.25f, 0.72f),
+                MathUtils.random(0.08f, 0.15f),
+                MathUtils.random(2.2f, 3.6f),
+                scratchStartCol
+            );
+        }
+
+        // 2. Drifting golden-crystal light-shaft dust motes
+        bossShaftMoteAccum += dt * 8.0f;
+        while (bossShaftMoteAccum >= 1.0f) {
+            bossShaftMoteAccum -= 1.0f;
+            int startRay = (int) Math.floor(left / 14.0f) - 1;
+            int endRay = (int) Math.ceil(right / 14.0f) + 1;
+            if (endRay >= startRay) {
+                int rayIdx = MathUtils.random(startRay, endRay);
+                float topX = rayIdx * 14.0f + MathUtils.sin(rayIdx * 2.9f) * 3.0f;
+                float tY = MathUtils.random(0.05f, 0.95f);
+                float mx = topX + tY * 4.5f + MathUtils.random(-0.4f, 2.4f);
+                if (mx >= left && mx <= right) {
+                    float my = MathUtils.lerp(Math.min(arenaBounds.y + arenaBounds.height - 0.5f, top), bottom, tY);
+                    ParticleSystem targetLayer = MathUtils.randomBoolean(0.65f) ? bg : fg;
+                    scratchStartCol.set(1.0f, 0.88f, 0.48f, MathUtils.random(0.26f, 0.48f));
+                    targetLayer.emitSpore(
+                        mx, my,
+                        MathUtils.random(-0.22f, 0.30f),
+                        MathUtils.random(-0.18f, 0.25f),
+                        MathUtils.random(0.06f, 0.12f),
+                        MathUtils.random(2.0f, 3.4f),
+                        scratchStartCol
+                    );
+                }
+            }
+        }
+
+        // 3. Glowing crystal cluster sparkles & floor shimmer mist
+        bossCrystalAccum += dt * 7.5f;
+        while (bossCrystalAccum >= 1.0f) {
+            bossCrystalAccum -= 1.0f;
+            float cx = MathUtils.random(left, right);
+            float cy = MathUtils.randomBoolean(0.55f)
+                ? MathUtils.random(bottom, Math.min(top, arenaBounds.y + 7.5f))
+                : MathUtils.random(bottom, top);
+            ParticleSystem targetLayer = MathUtils.randomBoolean(0.5f) ? bg : fg;
+            targetLayer.emitSpark(
+                cx, cy,
+                MathUtils.random(-0.32f, 0.32f),
+                MathUtils.random(0.40f, 1.15f),
+                MathUtils.random(0.07f, 0.13f),
+                MathUtils.random(0.45f, 0.88f),
+                CRYS_SPARK_S,
+                CRYS_SPARK_E,
+                false
+            );
+        }
+
+        bossMistAccum += dt * 4.5f;
+        while (bossMistAccum >= 1.0f) {
+            bossMistAccum -= 1.0f;
+            float mx = MathUtils.random(left, right);
+            float floorY = arenaBounds.y + 1.55f;
+            if (floorY >= bottom - 1.0f && floorY <= top) {
+                fg.spawnFull(
+                    mx, floorY + 0.05f,
+                    MathUtils.random(-0.25f, 0.25f), MathUtils.random(0.32f, 0.75f),
+                    0f, 0.08f, 0.8f,
+                    MathUtils.random(1.0f, 1.8f),
+                    MathUtils.random(0.09f, 0.16f), 0.03f,
+                    1.0f, 45f, 0f,
+                    BOSS_MIST_S,
+                    MIST_END,
+                    0.28f, 2.5f, true, ParticleSystem.Shape.DIAMOND
+                );
+            }
+        }
+
+        // 4. Falling ceiling water droplets & ceiling rock/dust motes
+        bossRockMoteAccum += dt * 5.0f;
+        while (bossRockMoteAccum >= 1.0f) {
+            bossRockMoteAccum -= 1.0f;
+            float rx = MathUtils.random(left, right);
+            float ry = MathUtils.random(Math.max(bottom, top - 3.5f), top);
+            ParticleSystem targetLayer = MathUtils.randomBoolean(0.55f) ? bg : fg;
+            targetLayer.spawnFull(
+                rx, ry,
+                MathUtils.random(-0.35f, 0.35f), MathUtils.random(-1.8f, -0.7f),
+                0f, -2.6f, 1.1f,
+                MathUtils.random(1.1f, 2.1f),
+                MathUtils.random(0.08f, 0.14f), 0.03f,
+                1.0f, MathUtils.random(0f, 360f), MathUtils.random(-110f, 110f),
+                BOSS_ROCK_MOTE,
+                BOSS_ROCK_END,
+                0f, 0f, false, ParticleSystem.Shape.SQUARE
+            );
+        }
+
+        bossDripAccum += dt * 2.0f;
+        while (bossDripAccum >= 1.0f) {
+            bossDripAccum -= 1.0f;
+            float dy = Math.min(top, arenaBounds.y + arenaBounds.height - 0.5f);
+            float targetY = arenaBounds.y + 1.55f;
+            if (dy > targetY + 2.0f) {
+                CeilingDroplet d = obtainDroplet(bossDroplets);
+                if (d != null) {
+                    d.inUse = true;
+                    d.x = MathUtils.random(left, right);
+                    d.y = dy;
+                    d.vy = -1.4f;
+                    d.targetY = targetY;
+                    d.foreground = MathUtils.randomBoolean(0.45f);
+                }
+            }
+        }
+
+        for (int i = 0; i < DROPLET_POOL_CAPACITY; i++) {
+            CeilingDroplet d = bossDroplets[i];
+            if (!d.inUse) continue;
+            d.vy -= 18.0f * dt;
+            d.y += d.vy * dt;
+            ParticleSystem layer = d.foreground ? fg : bg;
+            layer.spawn(
+                d.x, d.y,
+                0f, d.vy * 0.15f,
+                0f, 0f, 0f,
+                0.06f, 0.07f, 0.03f,
+                DRIP_START,
+                DRIP_END,
+                false, ParticleSystem.Shape.STREAK
+            );
+            if (d.y <= d.targetY) {
+                for (int s = 0; s < 5; s++) {
+                    float svx = MathUtils.random(-2.0f, 2.0f);
+                    float svy = MathUtils.random(1.3f, 2.9f);
+                    layer.spawn(
+                        d.x, d.targetY + 0.03f,
+                        svx, svy,
+                        0f, -18.0f, 1.0f,
+                        MathUtils.random(0.20f, 0.34f),
+                        0.08f, 0.02f,
+                        SPLASH_START,
+                        SPLASH_END,
+                        true, ParticleSystem.Shape.DIAMOND
+                    );
+                }
+                d.inUse = false;
+            }
+        }
+
+        // 5. Rising deep-cavern boss-lair embers
+        bossEmberAccum += dt * 5.5f;
+        while (bossEmberAccum >= 1.0f) {
+            bossEmberAccum -= 1.0f;
+            float ex = MathUtils.random(left, right);
+            float ey = MathUtils.random(bottom, Math.min(top, bottom + 6.5f));
+            boolean crimson = MathUtils.randomBoolean(0.32f);
+            if (crimson) {
+                scratchStartCol.set(1.0f, 0.32f, 0.14f, MathUtils.random(0.52f, 0.78f));
+            } else {
+                scratchStartCol.set(1.0f, 0.72f, 0.22f, MathUtils.random(0.50f, 0.76f));
+            }
+            ParticleSystem targetLayer = MathUtils.randomBoolean(0.6f) ? bg : fg;
+            targetLayer.emitEmber(
+                ex, ey,
+                MathUtils.random(-0.55f, 0.55f),
+                MathUtils.random(0.95f, 2.3f),
+                MathUtils.random(0.08f, 0.15f),
+                MathUtils.random(1.4f, 2.8f),
+                scratchStartCol, EMBER_END
+            );
+        }
+    }
+
+    private void updateVolcanicBossParticles(
+        float dt,
+        float left,
+        float right,
+        float bottom,
+        float top,
+        Rectangle arenaBounds,
+        ParticleSystem bg,
+        ParticleSystem fg
+    ) {
+        bossEmberAccum += dt * 22.0f;
+        while (bossEmberAccum >= 1.0f) {
+            bossEmberAccum -= 1.0f;
+            float ex = MathUtils.random(left, right);
+            float ey = MathUtils.random(bottom, Math.min(top, arenaBounds.y + 8.5f));
+            boolean whiteHot = MathUtils.randomBoolean(0.24f);
+            if (whiteHot) {
+                scratchStartCol.set(1.0f, 0.88f, 0.35f, MathUtils.random(0.65f, 0.92f));
+            } else {
+                scratchStartCol.set(1.0f, MathUtils.random(0.22f, 0.48f), 0.08f, MathUtils.random(0.60f, 0.92f));
+            }
+            ParticleSystem layer = MathUtils.randomBoolean(0.55f) ? bg : fg;
+            layer.emitEmber(
+                ex, ey,
+                MathUtils.random(-0.9f, 0.9f),
+                MathUtils.random(1.8f, 4.8f),
+                MathUtils.random(0.09f, 0.18f),
+                MathUtils.random(1.4f, 3.0f),
+                scratchStartCol, VOLC_EMBER_END
+            );
+        }
+
+        bossBgSporeAccum += dt * 12.0f;
+        while (bossBgSporeAccum >= 1.0f) {
+            bossBgSporeAccum -= 1.0f;
+            float ax = MathUtils.random(left, right);
+            float ay = MathUtils.random(bottom, top);
+            ParticleSystem layer = MathUtils.randomBoolean(0.6f) ? bg : fg;
+            scratchStartCol.set(0.55f, 0.24f, 0.16f, MathUtils.random(0.32f, 0.55f));
+            layer.emitSpore(
+                ax, ay,
+                MathUtils.random(-0.65f, 0.45f),
+                MathUtils.random(-0.35f, 0.55f),
+                MathUtils.random(0.06f, 0.13f),
+                MathUtils.random(1.8f, 3.2f),
+                scratchStartCol
+            );
+        }
+
+        bossRockMoteAccum += dt * 4.5f;
+        while (bossRockMoteAccum >= 1.0f) {
+            bossRockMoteAccum -= 1.0f;
+            float cx = MathUtils.random(left, right);
+            float cy = MathUtils.random(Math.max(bottom, top - 3.0f), top);
+            bg.spawnFull(
+                cx, cy,
+                MathUtils.random(-0.4f, 0.4f), MathUtils.random(-2.2f, -0.8f),
+                0f, -3.0f, 0.8f,
+                MathUtils.random(0.9f, 1.8f),
+                MathUtils.random(0.08f, 0.15f), 0.03f,
+                1.0f, 45f, MathUtils.random(-90f, 90f),
+                VOLC_CINDER_S,
+                VOLC_CINDER_E,
+                0f, 0f, true, ParticleSystem.Shape.DIAMOND
+            );
+        }
+    }
+
+    public void renderStageBackground(
+        SpriteBatch batch,
+        TextureRegion bgRegion,
+        OrthographicCamera camera,
+        Rectangle parallaxBounds,
+        Color tint,
+        float alpha
+    ) {
+        if (batch == null || bgRegion == null || camera == null || alpha <= 0.001f) {
+            return;
+        }
+        float viewW = camera.viewportWidth * camera.zoom;
+        float viewH = camera.viewportHeight * camera.zoom;
+        if (viewW <= 0f || viewH <= 0f) {
+            return;
+        }
+        float regionAspect = bgRegion.getRegionWidth() / (float) Math.max(1, bgRegion.getRegionHeight());
+        float overscan = 1.18f;
+        float minW = viewW * overscan;
+        float minH = viewH * overscan;
+        float drawW = minW;
+        float drawH = drawW / regionAspect;
+        if (drawH < minH) {
+            drawH = minH;
+            drawW = drawH * regionAspect;
+        }
+
+        float slackX = (drawW - viewW) * 0.45f;
+        float slackY = (drawH - viewH) * 0.45f;
+        float normX = 0f;
+        float normY = 0f;
+        if (parallaxBounds != null && parallaxBounds.width > 1f && parallaxBounds.height > 1f) {
+            float cx = parallaxBounds.x + parallaxBounds.width * 0.5f;
+            float cy = parallaxBounds.y + parallaxBounds.height * 0.5f;
+            normX = MathUtils.clamp((camera.position.x - cx) / (parallaxBounds.width * 0.5f), -1f, 1f);
+            normY = MathUtils.clamp((camera.position.y - cy) / (parallaxBounds.height * 0.5f), -1f, 1f);
+        } else {
+            normX = MathUtils.clamp((camera.position.x - 45f) / 60f, -1f, 1f);
+            normY = MathUtils.clamp((camera.position.y - 5f) / 14f, -1f, 1f);
+        }
+
+        float drawX = camera.position.x - drawW * 0.5f - normX * slackX;
+        float drawY = camera.position.y - drawH * 0.5f - normY * slackY;
+
+        prevBatchColor.set(batch.getColor());
+        Color effTint = tint != null ? tint : Color.WHITE;
+        batch.setColor(effTint.r, effTint.g, effTint.b, effTint.a * alpha);
+        batch.draw(bgRegion, drawX, drawY, drawW, drawH);
+        batch.setColor(prevBatchColor);
+    }
+
+    public void renderBossTransitionBackdrop(
+        SpriteBatch batch,
+        Texture blockTexture,
+        OrthographicCamera camera,
+        BoxRoom boxRoom
+    ) {
+        if (batch == null || camera == null || boxRoom == null) {
+            return;
+        }
+        BoxRoom.ArenaLayout toLayout = boxRoom.getTransitionToLayout();
+        BoxRoom.ArenaLayout fromLayout = (toLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM)
+            ? BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER
+            : BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN;
+
+        AssetManager assets = AssetManager.getInstance();
+        int fromIdx = (fromLayout == BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER) ? 2 : 1;
+        int toIdx = (toLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM) ? 3 : 2;
+        TextureRegion fromBg = assets.getStageBackground(fromIdx);
+        TextureRegion toBg = assets.getStageBackground(toIdx);
+
+        if (fromBg != null && toBg != null) {
+            Rectangle srcBounds = boxRoom.getTransitionSourceArenaBounds();
+            Rectangle dstBounds = boxRoom.getTransitionDestArenaBounds();
+            float blend;
+            if (toLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM) {
+                blend = MathUtils.clamp((srcBounds.y + 8.0f - camera.position.y) / 16.0f, 0f, 1f);
+            } else {
+                float seamX = srcBounds.x + srcBounds.width;
+                blend = MathUtils.clamp((camera.position.x - (seamX - 12.0f)) / 24.0f, 0f, 1f);
+            }
+            Color fromTint = (fromIdx == 2) ? BG_TINT_STAGE2 : BG_TINT_STAGE1;
+            Color toTint = (toIdx == 3) ? BG_TINT_STAGE3_VOLCANIC : BG_TINT_STAGE2;
+            renderStageBackground(batch, fromBg, camera, srcBounds, fromTint, 1.0f);
+            renderStageBackground(batch, toBg, camera, dstBounds, toTint, blend);
+            if (toIdx == 3 && blend > 0.05f && blockTexture != null) {
+                float heatPulse = 0.5f + 0.5f * MathUtils.sin(time * 3.2f);
+                prevBatchColor.set(batch.getColor());
+                batch.setColor(0.95f, 0.22f, 0.06f, (0.14f + 0.06f * heatPulse) * blend);
+                batch.draw(blockTexture, dstBounds.x, dstBounds.y, dstBounds.width, 5.5f);
+                batch.setColor(prevBatchColor);
+            }
+            return;
+        }
+
+        boolean savedVolc = volcanicTheme;
+        volcanicTheme = false;
+        renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getTransitionSourceArenaBounds(), fromLayout);
+        volcanicTheme = (toLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        renderBossCavernBackdrop(batch, blockTexture, camera, boxRoom.getTransitionDestArenaBounds(), toLayout);
+        volcanicTheme = savedVolc;
+    }
+
+    public void renderBossCavernBackdrop(
+        SpriteBatch batch,
+        Texture blockTexture,
+        OrthographicCamera camera,
+        Rectangle arenaBounds
+    ) {
+        renderBossCavernBackdrop(
+            batch,
+            blockTexture,
+            camera,
+            arenaBounds,
+            volcanicTheme ? BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM : BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN
+        );
+    }
+
+    public void renderBossCavernBackdrop(
+        SpriteBatch batch,
+        Texture blockTexture,
+        OrthographicCamera camera,
+        Rectangle arenaBounds,
+        BoxRoom.ArenaLayout layout
+    ) {
+        if (batch == null || blockTexture == null || camera == null || arenaBounds == null) return;
+
+        int stageIdx = (layout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM || volcanicTheme)
+            ? 3
+            : (layout == BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER ? 2 : 1);
+        TextureRegion bgRegion = AssetManager.getInstance().getStageBackground(stageIdx);
+        if (bgRegion != null) {
+            Color tint = (stageIdx >= 3)
+                ? BG_TINT_STAGE3_VOLCANIC
+                : (stageIdx == 2 ? BG_TINT_STAGE2 : BG_TINT_STAGE1);
+            renderStageBackground(batch, bgRegion, camera, arenaBounds, tint, 1.0f);
+            if (stageIdx >= 3) {
+                float heatPulse = 0.5f + 0.5f * MathUtils.sin(time * 3.2f);
+                prevBatchColor.set(batch.getColor());
+                batch.setColor(0.95f, 0.22f, 0.06f, 0.16f + 0.06f * heatPulse);
+                batch.draw(blockTexture, arenaBounds.x, arenaBounds.y, arenaBounds.width, 5.5f);
+                batch.setColor(prevBatchColor);
+            }
+            return;
+        }
+
+        float camX = camera.position.x;
+        float viewW = camera.viewportWidth;
+        float left = Math.max(arenaBounds.x, camX - viewW * 0.65f);
+        float right = Math.min(arenaBounds.x + arenaBounds.width, camX + viewW * 0.65f);
+        float botY = arenaBounds.y;
+        float topY = arenaBounds.y + arenaBounds.height;
+
+        if (volcanicTheme) {
+            batch.setColor(0.11f, 0.04f, 0.05f, 1.0f);
+        } else {
+            batch.setColor(bossFarRockColor);
+        }
+        float farShift = camX * 0.75f;
+        int startFar = (int) Math.floor((left - farShift) / 11.0f) - 1;
+        int endFar = (int) Math.ceil((right - farShift) / 11.0f) + 1;
+        for (int i = startFar; i <= endFar; i++) {
+            float px = farShift + i * 11.0f;
+            float w = 3.6f + Math.abs(MathUtils.sin(i * 1.7f)) * 2.8f;
+            if (px + w < arenaBounds.x || px > arenaBounds.x + arenaBounds.width) continue;
+            batch.draw(blockTexture, px, botY, w, arenaBounds.height);
+        }
+
+        if (volcanicTheme) {
+            batch.setColor(0.16f, 0.06f, 0.06f, 1.0f);
+        } else {
+            batch.setColor(bossMidRockColor);
+        }
+        float midShift = camX * 0.50f;
+        int startMid = (int) Math.floor((left - midShift) / 8.0f) - 1;
+        int endMid = (int) Math.ceil((right - midShift) / 8.0f) + 1;
+        for (int i = startMid; i <= endMid; i++) {
+            float px = midShift + i * 8.0f;
+            float w = 2.1f + Math.abs(MathUtils.cos(i * 2.3f)) * 1.8f;
+            if (px + w < arenaBounds.x || px > arenaBounds.x + arenaBounds.width) continue;
+            float baseH = 4.0f + Math.abs(MathUtils.sin(i * 3.1f)) * 6.5f;
+            batch.draw(blockTexture, px, botY, w, baseH);
+            float ceilH = 2.5f + Math.abs(MathUtils.cos(i * 1.9f)) * 4.5f;
+            batch.draw(blockTexture, px + 2.0f, topY - ceilH, w * 0.75f, ceilH);
+        }
+
+        if (volcanicTheme) {
+            float heatPulse = 0.5f + 0.5f * MathUtils.sin(time * 3.2f);
+            batch.setColor(0.95f, 0.22f, 0.06f, 0.14f + 0.06f * heatPulse);
+            batch.draw(blockTexture, arenaBounds.x, botY, arenaBounds.width, 5.2f);
+        }
+        int startCrys = (int) Math.floor(left / 14.0f) - 1;
+        int endCrys = (int) Math.ceil(right / 14.0f) + 1;
+        for (int i = startCrys; i <= endCrys; i++) {
+            float cx = i * 14.0f + MathUtils.sin(i * 4.3f) * 2.5f;
+            if (cx < arenaBounds.x + 2.0f || cx > arenaBounds.x + arenaBounds.width - 2.0f) continue;
+            float cy = botY + 1.4f + Math.abs(MathUtils.cos(i * 2.7f)) * 1.6f;
+            float pulse = 0.85f + 0.15f * MathUtils.sin(time * 2.2f + i * 1.3f);
+
+            if (volcanicTheme) {
+                batch.setColor(1.0f, 0.26f, 0.06f, 0.20f * pulse);
+                batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
+                batch.setColor(1.0f, 0.45f, 0.12f, 0.86f * pulse);
+            } else {
+                batch.setColor(bossCrystalGlow.r, bossCrystalGlow.g, bossCrystalGlow.b, bossCrystalGlow.a * pulse);
+                batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
+                batch.setColor(bossCrystalCore.r, bossCrystalCore.g, bossCrystalCore.b, bossCrystalCore.a * pulse);
+            }
+            batch.draw(blockTexture, cx, cy, 0.34f, 1.45f);
+            batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.95f);
+            batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.74f);
+        }
+
+        batch.setColor(Color.WHITE);
+    }
+
     public void dispose() {
-        shapeRenderer.dispose();
+        if (shapeRenderer != null) {
+            shapeRenderer.dispose();
+            shapeRenderer = null;
+        }
     }
 }

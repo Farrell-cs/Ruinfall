@@ -1,5 +1,6 @@
 package com.Ruinfall.frontend.visuals;
 
+import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.systems.LevelTimer;
 import com.badlogic.gdx.Gdx;
@@ -75,6 +76,7 @@ public class GameHUD implements GameEventBus.GameEventListener {
         public boolean bossFinisherLocked = false;
         public boolean bossShielded = false;
         public int remainingPillars = 0;
+        public boolean showStageDividers = false;
 
         public void copyFrom(BossHudState other) {
             if (other == null) return;
@@ -86,6 +88,7 @@ public class GameHUD implements GameEventBus.GameEventListener {
             this.bossFinisherLocked = other.bossFinisherLocked;
             this.bossShielded = other.bossShielded;
             this.remainingPillars = other.remainingPillars;
+            this.showStageDividers = other.showStageDividers;
         }
     }
 
@@ -456,6 +459,18 @@ public class GameHUD implements GameEventBus.GameEventListener {
             shapeRenderer.rect(bossBarX, bossBarY, fillW, bossBarH);
             shapeRenderer.setColor(1.0f, 0.88f, 0.80f, 0.48f);
             shapeRenderer.rect(bossBarX, bossBarY + bossBarH - 3f * uiScale, fillW, 2f * uiScale);
+
+            if (bossState.showStageDividers) {
+                float notchW = Math.max(2f, 2.2f * uiScale);
+                float notchX2 = bossBarX + bossBarW * FakeDragon.STAGE_2_HP_RATIO - notchW * 0.5f;
+                float notchX3 = bossBarX + bossBarW * FakeDragon.STAGE_3_HP_RATIO - notchW * 0.5f;
+                shapeRenderer.setColor(0.03f, 0.06f, 0.08f, 0.92f);
+                shapeRenderer.rect(notchX2, bossBarY - 1f * uiScale, notchW, bossBarH + 2f * uiScale);
+                shapeRenderer.rect(notchX3, bossBarY - 1f * uiScale, notchW, bossBarH + 2f * uiScale);
+                shapeRenderer.setColor(0.95f, 0.92f, 0.82f, 0.80f);
+                shapeRenderer.rect(notchX2 + notchW * 0.2f, bossBarY, notchW * 0.6f, bossBarH);
+                shapeRenderer.rect(notchX3 + notchW * 0.2f, bossBarY, notchW * 0.6f, bossBarH);
+            }
         }
 
         // Top-right speedrun stopwatch pill
@@ -590,6 +605,7 @@ public class GameHUD implements GameEventBus.GameEventListener {
     public String getObservedBossName() { return bossState.bossName; }
     public boolean isObservedBossShielded() { return bossState.bossShielded; }
     public boolean isObservedBossFinisherLocked() { return bossState.bossFinisherLocked; }
+    public boolean isObservedBossStageDividersVisible() { return bossState.showStageDividers; }
     public long getObservedTimerMs() { return timerState.elapsedMs; }
     public boolean isObservedTimerRunning() { return timerState.running; }
     public boolean isObservedTimerCompleted() { return timerState.completed; }

@@ -108,6 +108,7 @@ public class PlayerInputHandler {
                          Gdx.input.isKeyJustPressed(Input.Keys.C);
 
         swingPressed = Gdx.input.isKeyJustPressed(swingKey) ||
+                       Gdx.input.isKeyJustPressed(Input.Keys.Z) ||
                        Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
 
         bombPressed = Gdx.input.isKeyJustPressed(Input.Keys.B) ||

@@ -17,9 +17,12 @@ public class GrapplePoint extends GameObject {
         ACTIVE      // Player is currently grappling to this point
     }
 
+    public static final float RECENT_USE_COOLDOWN = 1.35f;
+
     private GrappleState currentState = GrappleState.IDLE;
     private float grappleRadius;
     private float cooldownTimer = 0f;
+    private float recentUseCooldown = 0f;
     private final float cooldownDuration = 0.18f;
     private boolean targeted = false;
     private boolean highVisibility = false;
@@ -40,18 +43,60 @@ public class GrapplePoint extends GameObject {
 
         centerPos.set(x + width * 0.5f, y + height * 0.5f);
         rangeCircle.setPosition(centerPos);
+        updateCooldown(delta);
+    }
 
-        if (cooldownTimer > 0f) {
-            cooldownTimer = Math.max(0f, cooldownTimer - delta);
-            if (currentState != GrappleState.ACTIVE) {
-                currentState = GrappleState.IDLE;
+    public void updateCooldown(float dt) {
+        if (dt > 0f) {
+            if (cooldownTimer > 0f) {
+                cooldownTimer = Math.max(0f, cooldownTimer - dt);
+            }
+            if (recentUseCooldown > 0f) {
+                recentUseCooldown = Math.max(0f, recentUseCooldown - dt);
             }
         }
+        if ((cooldownTimer > 0f || recentUseCooldown > 0f) && currentState != GrappleState.ACTIVE) {
+            currentState = GrappleState.IDLE;
+            targeted = false;
+        }
+    }
+
+    public void markRecentlyUsed() {
+        recentUseCooldown = RECENT_USE_COOLDOWN;
+        targeted = false;
+        if (currentState != GrappleState.ACTIVE) {
+            currentState = GrappleState.IDLE;
+        }
+    }
+
+    public boolean isRecentlyUsed() {
+        return recentUseCooldown > 0f;
+    }
+
+    public float getRecentUseCooldown() {
+        return recentUseCooldown;
+    }
+
+    public float getRecentUseRechargeProgress() {
+        if (RECENT_USE_COOLDOWN <= 0f) {
+            return 1f;
+        }
+        return 1f - MathUtils.clamp(recentUseCooldown / RECENT_USE_COOLDOWN, 0f, 1f);
+    }
+
+    public void resetCooldown() {
+        cooldownTimer = 0f;
+        recentUseCooldown = 0f;
     }
 
     // THIS IS checkPlayerRange
     public void checkPlayerRange(float playerCenterX, float playerCenterY) {
-        if (!active || cooldownTimer > 0f || currentState == GrappleState.ACTIVE) {
+        if (!active || currentState == GrappleState.ACTIVE) {
+            return;
+        }
+        if (cooldownTimer > 0f || isRecentlyUsed()) {
+            currentState = GrappleState.IDLE;
+            targeted = false;
             return;
         }
 
@@ -63,8 +108,12 @@ public class GrapplePoint extends GameObject {
         }
     }
 
+    public boolean isWithinRange(float playerCenterX, float playerCenterY) {
+        return distanceSquaredTo(playerCenterX, playerCenterY) <= grappleRadius * grappleRadius;
+    }
+
     public boolean canGrapple() {
-        return active && currentState == GrappleState.IN_RANGE && cooldownTimer <= 0f;
+        return active && currentState == GrappleState.IN_RANGE && cooldownTimer <= 0f && !isRecentlyUsed();
     }
 
     public float distanceSquaredTo(float px, float py) {
@@ -104,41 +153,52 @@ public class GrapplePoint extends GameObject {
         currentState = GrappleState.IDLE;
         targeted = false;
         cooldownTimer = cooldownDuration;
+        markRecentlyUsed();
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
         if (batch == null || blockTexture == null || !active) return;
 
         float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 5.0f);
+        boolean recentlyUsed = isRecentlyUsed() && currentState != GrappleState.ACTIVE;
 
-        // High-visibility beacons above hazards emit a crisp always-on perimeter ring
-        if (highVisibility && currentState == GrappleState.IDLE) {
+        // High-visibility beacons above hazards emit a crisp always-on perimeter ring when eligible
+        if (highVisibility && currentState == GrappleState.IDLE && !recentlyUsed) {
             drawRing(batch, blockTexture, centerPos.x, centerPos.y, Math.max(width, height) * (1.35f + 0.20f * pulse), 0.06f, 20, 1.0f, 0.92f, 0.38f, 0.65f + 0.25f * pulse);
             drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.035f, 28, 0.38f, 0.94f, 1.0f, 0.12f + 0.06f * pulse);
         }
 
-        // Draw circular latch-range ring when player is within radius or actively grappling
-        if (currentState == GrappleState.IN_RANGE || currentState == GrappleState.ACTIVE) {
+        if (recentlyUsed) {
+            float rechargeRadius = Math.max(width, height) * 1.15f;
+            drawRing(batch, blockTexture, centerPos.x, centerPos.y, rechargeRadius, 0.045f, 20, 0.18f, 0.24f, 0.30f, 0.40f);
+            drawPartialRing(batch, blockTexture, centerPos.x, centerPos.y, rechargeRadius, 0.06f, 24, getRecentUseRechargeProgress(), 0.45f, 0.85f, 1.0f, 0.82f);
+        } else if (currentState == GrappleState.IN_RANGE || currentState == GrappleState.ACTIVE) {
             if (currentState == GrappleState.ACTIVE) {
                 drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.06f, 32, 0.35f, 1.0f, 0.55f, 0.28f);
             } else if (targeted) {
                 float ringAlpha = 0.28f + 0.16f * pulse;
                 drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.065f, 32, 1.0f, 0.92f, 0.30f, ringAlpha);
-                // Tight pulsing lock-on reticle around anchor
-                float lockRadius = Math.max(width, height) * (0.95f + 0.18f * pulse);
-                drawRing(batch, blockTexture, centerPos.x, centerPos.y, lockRadius, 0.06f, 16, 1.0f, 0.96f, 0.45f, 0.85f);
+                // Double pulsing lock-on reticle rings around nearest eligible auto-target
+                float innerLockRadius = Math.max(width, height) * (1.05f + 0.22f * pulse);
+                drawRing(batch, blockTexture, centerPos.x, centerPos.y, innerLockRadius, 0.065f, 18, 1.0f, 0.94f, 0.32f, 0.95f);
+                float outerLockRadius = Math.max(width, height) * (1.55f + 0.26f * pulse);
+                drawRing(batch, blockTexture, centerPos.x, centerPos.y, outerLockRadius, 0.045f, 22, 0.88f, 0.98f, 1.0f, 0.65f + 0.25f * pulse);
             } else {
                 drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.045f, 28, 0.55f, 0.92f, 1.0f, 0.16f);
             }
         }
 
         // Subtle ambient glow halo around the anchor node
-        float haloScale = (targeted || currentState == GrappleState.ACTIVE)
-            ? (1.75f + 0.22f * pulse)
-            : (1.45f + 0.12f * pulse);
+        float haloScale = recentlyUsed
+            ? 1.25f
+            : ((targeted || currentState == GrappleState.ACTIVE)
+                ? (1.75f + 0.22f * pulse)
+                : (1.45f + 0.12f * pulse));
         float haloW = width * haloScale;
         float haloH = height * haloScale;
-        if (currentState == GrappleState.ACTIVE) {
+        if (recentlyUsed) {
+            batch.setColor(0.35f, 0.45f, 0.55f, 0.12f);
+        } else if (currentState == GrappleState.ACTIVE) {
             batch.setColor(0.30f, 1.0f, 0.55f, 0.32f);
         } else if (currentState == GrappleState.IN_RANGE) {
             batch.setColor(1.0f, 0.92f, 0.30f, targeted ? 0.36f : 0.22f);
@@ -149,29 +209,86 @@ public class GrapplePoint extends GameObject {
 
         // Dark outer rim for crisp contrast against arena background
         float rimPad = 0.06f;
-        batch.setColor(0.08f, 0.12f, 0.18f, 0.95f);
+        batch.setColor(0.08f, 0.12f, 0.18f, recentlyUsed ? 0.55f : 0.95f);
         batch.draw(blockTexture, x - rimPad, y - rimPad, width + rimPad * 2f, height + rimPad * 2f);
 
-        // Tint anchor body by state
-        switch (currentState) {
-            case IDLE:
-                batch.setColor(0.25f, 0.88f, 0.98f, 1f);
-                break;
-            case IN_RANGE:
-                batch.setColor(targeted ? Color.GOLD : new Color(0.95f, 0.95f, 0.55f, 1f));
-                break;
-            case ACTIVE:
-                batch.setColor(0.35f, 1.0f, 0.52f, 1f);
-                break;
+        // Tint anchor body by state (dimmed when recently used)
+        if (recentlyUsed) {
+            batch.setColor(0.38f, 0.48f, 0.56f, 0.58f);
+        } else {
+            switch (currentState) {
+                case IDLE:
+                    batch.setColor(0.25f, 0.88f, 0.98f, 1f);
+                    break;
+                case IN_RANGE:
+                    if (targeted) {
+                        batch.setColor(1.0f, 0.88f, 0.22f, 1f);
+                    } else {
+                        batch.setColor(0.95f, 0.95f, 0.55f, 1f);
+                    }
+                    break;
+                case ACTIVE:
+                    batch.setColor(0.35f, 1.0f, 0.52f, 1f);
+                    break;
+            }
         }
         batch.draw(blockTexture, x, y, width, height);
 
-        // Bright center pip
+        // Center pip
         float pipW = width * 0.42f;
         float pipH = height * 0.42f;
-        batch.setColor(1f, 1f, 1f, 0.92f);
+        if (recentlyUsed) {
+            batch.setColor(0.62f, 0.72f, 0.80f, 0.55f);
+        } else {
+            batch.setColor(1f, 1f, 1f, 0.92f);
+        }
         batch.draw(blockTexture, centerPos.x - pipW * 0.5f, centerPos.y - pipH * 0.5f, pipW, pipH);
         batch.setColor(Color.WHITE);
+    }
+
+    private static void drawPartialRing(
+        SpriteBatch batch,
+        Texture tex,
+        float cx,
+        float cy,
+        float radius,
+        float thickness,
+        int totalSegments,
+        float fraction,
+        float r,
+        float g,
+        float b,
+        float a
+    ) {
+        if (totalSegments <= 0 || fraction <= 0.01f) {
+            return;
+        }
+        int activeSegments = Math.min(totalSegments, Math.max(1, Math.round(totalSegments * MathUtils.clamp(fraction, 0f, 1f))));
+        batch.setColor(r, g, b, a);
+        float segLen = (MathUtils.PI2 * radius) / totalSegments * 1.05f;
+        int texW = tex.getWidth();
+        int texH = tex.getHeight();
+        for (int i = 0; i < activeSegments; i++) {
+            // Fill clockwise starting from top (90 deg)
+            float angleRad = MathUtils.PI * 0.5f - (i / (float) totalSegments) * MathUtils.PI2;
+            float px = cx + MathUtils.cos(angleRad) * radius;
+            float py = cy + MathUtils.sin(angleRad) * radius;
+            float tangentDeg = angleRad * MathUtils.radiansToDegrees + 90f;
+            batch.draw(
+                tex,
+                px - segLen * 0.5f,
+                py - thickness * 0.5f,
+                segLen * 0.5f,
+                thickness * 0.5f,
+                segLen,
+                thickness,
+                1f, 1f,
+                tangentDeg,
+                0, 0,
+                texW, texH,
+                false, false
+            );
+        }
     }
 
     private static void drawRing(

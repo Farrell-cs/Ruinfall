@@ -230,6 +230,7 @@ public class DragonDashSweepMovement implements EntityMovementPattern {
             exitTargetY = dragon.getHeadCenterY() + dartDirY * 120.0f;
             return;
         }
+        Rectangle bounds = dragon.getMapBounds();
         Rectangle view = dragon.getEffectivePlayerViewBounds();
         float hx = dragon.getHeadCenterX();
         float hy = dragon.getHeadCenterY();
@@ -238,6 +239,7 @@ public class DragonDashSweepMovement implements EntityMovementPattern {
         float leftTurn = angleDiff(MathUtils.PI, heading);
         float rightTurn = angleDiff(0f, heading);
         float topTurn = angleDiff(MathUtils.PI * 0.5f, heading);
+        float bottomTurn = angleDiff(-MathUtils.PI * 0.5f, heading);
 
         float viewMidX = view.x + view.width * 0.5f;
         // Slight tie-breaker toward nearest side if heading points downward
@@ -247,7 +249,13 @@ public class DragonDashSweepMovement implements EntityMovementPattern {
             rightTurn -= 0.08f;
         }
 
-        if (leftTurn <= rightTurn && leftTurn <= topTurn) {
+        if (view.y > bounds.y + 4.0f
+            && bottomTurn < leftTurn
+            && bottomTurn < rightTurn
+            && bottomTurn < topTurn) {
+            exitTargetX = hx;
+            exitTargetY = view.y - 120.0f;
+        } else if (leftTurn <= rightTurn && leftTurn <= topTurn) {
             exitTargetX = view.x - 120.0f;
             exitTargetY = hy;
         } else if (rightTurn <= leftTurn && rightTurn <= topTurn) {
@@ -279,7 +287,7 @@ public class DragonDashSweepMovement implements EntityMovementPattern {
 
     private void pickRoamTarget(Rectangle bounds) {
         roamTargetX = bounds.x + bounds.width * MathUtils.random(0.18f, 0.82f);
-        roamTargetY = bounds.y + bounds.height * MathUtils.random(0.35f, 0.82f);
+        roamTargetY = bounds.y + bounds.height * MathUtils.random(0.24f, 0.88f);
         hasRoamTarget = true;
     }
 
@@ -291,12 +299,13 @@ public class DragonDashSweepMovement implements EntityMovementPattern {
         float leftX = view.x - ARRIVAL_VIEW_MARGIN;
         float rightX = view.x + view.width + ARRIVAL_VIEW_MARGIN;
         float topY = view.y + view.height + ARRIVAL_VIEW_MARGIN;
+        float bottomY = view.y - ARRIVAL_VIEW_MARGIN;
         float lowerCornerY = Math.max(bounds.y + 2.2f, view.y + 2.2f);
         float upperCornerY = Math.min(bounds.y + bounds.height - 1.5f, view.y + view.height - 1.5f);
         upperCornerY = Math.max(lowerCornerY + 1.0f, upperCornerY);
 
         if (blitzActive) {
-            // Alternate across Horizontal Sweep (0), Steep Diagonal (1), Vertical Dive (2)
+            // Alternate across Horizontal Sweep (0), Steep Diagonal (1), Vertical Dive/Ascent (2)
             lastBlitzAxis = (lastBlitzAxis + 1) % 3;
             switch (lastBlitzAxis) {
                 case 0 -> { // Horizontal flank sweep
@@ -309,15 +318,21 @@ public class DragonDashSweepMovement implements EntityMovementPattern {
                 case 1 -> { // Steep diagonal corner/sky strike
                     int[] diagChoices = {0, 1, 2, 3, 6, 7};
                     int diag = diagChoices[MathUtils.random(diagChoices.length - 1)];
-                    selectStandardAnchor(diag, bounds, view, px, py, leftX, rightX, topY, upperCornerY, lowerCornerY);
+                    selectStandardAnchor(diag, bounds, view, px, py, leftX, rightX, topY, bottomY, upperCornerY, lowerCornerY);
                     aimTargetX = px;
                     aimTargetY = py;
                 }
-                default -> { // High-speed vertical dive straight down through player X
+                default -> { // High-speed vertical dive or high-altitude upward ambush through player X
                     anchorX = MathUtils.clamp(px + MathUtils.random(-2.2f, 2.2f), bounds.x + 4.0f, bounds.x + bounds.width - 4.0f);
-                    anchorY = topY;
-                    aimTargetX = px;
-                    aimTargetY = Math.max(bounds.y + 1.5f, view.y + 1.5f);
+                    if (py > bounds.y + bounds.height * 0.42f && MathUtils.randomBoolean(0.45f)) {
+                        anchorY = bottomY;
+                        aimTargetX = px;
+                        aimTargetY = Math.min(bounds.y + bounds.height - 1.5f, view.y + view.height - 1.5f);
+                    } else {
+                        anchorY = topY;
+                        aimTargetX = px;
+                        aimTargetY = Math.max(bounds.y + 1.5f, view.y + 1.5f);
+                    }
                 }
             }
         } else {
@@ -326,7 +341,7 @@ public class DragonDashSweepMovement implements EntityMovementPattern {
                 anchorIdx = (anchorIdx + MathUtils.random(1, 7)) % 8;
             }
             lastAnchorIndex = anchorIdx;
-            selectStandardAnchor(anchorIdx, bounds, view, px, py, leftX, rightX, topY, upperCornerY, lowerCornerY);
+            selectStandardAnchor(anchorIdx, bounds, view, px, py, leftX, rightX, topY, bottomY, upperCornerY, lowerCornerY);
             aimTargetX = px;
             aimTargetY = py;
         }
@@ -427,6 +442,7 @@ public class DragonDashSweepMovement implements EntityMovementPattern {
         float leftX,
         float rightX,
         float topY,
+        float bottomY,
         float upperCornerY,
         float lowerCornerY
     ) {
@@ -462,10 +478,17 @@ public class DragonDashSweepMovement implements EntityMovementPattern {
                 anchorY = topY;
             }
             default -> {
-                float minX7 = view.x + view.width * 0.64f;
-                float maxX7 = view.x + view.width * 0.88f;
-                anchorX = MathUtils.clamp(MathUtils.random(minX7, maxX7), bounds.x + 2.0f, bounds.x + bounds.width - 2.0f);
-                anchorY = topY;
+                if (py > bounds.y + bounds.height * 0.45f && MathUtils.randomBoolean(0.5f)) {
+                    float minX7 = view.x + view.width * 0.18f;
+                    float maxX7 = view.x + view.width * 0.82f;
+                    anchorX = MathUtils.clamp(MathUtils.random(minX7, maxX7), bounds.x + 2.0f, bounds.x + bounds.width - 2.0f);
+                    anchorY = bottomY;
+                } else {
+                    float minX7 = view.x + view.width * 0.64f;
+                    float maxX7 = view.x + view.width * 0.88f;
+                    anchorX = MathUtils.clamp(MathUtils.random(minX7, maxX7), bounds.x + 2.0f, bounds.x + bounds.width - 2.0f);
+                    anchorY = topY;
+                }
             }
         }
     }

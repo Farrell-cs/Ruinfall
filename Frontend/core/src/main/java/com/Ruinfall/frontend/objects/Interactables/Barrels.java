@@ -12,9 +12,12 @@ import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.states.SwingState;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.BulletManager;
 import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
+import com.badlogic.gdx.graphics.g2d.Animation;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 
 import java.util.List;
 
@@ -33,6 +36,7 @@ import java.util.List;
 public class Barrels extends Rock {
     private static final float HIT_FLASH_DURATION = 0.14f;
     private static final float HIT_SHAKE_DURATION = 0.10f;
+    private static final float BREAK_ANIM_DURATION = 0.28f;
     public static final float MIN_RESPAWN_DELAY = 8.0f;
     public static final float MAX_RESPAWN_DELAY = 12.0f;
     public static final float STAGE2_MIN_RESPAWN_DELAY = 3.0f;
@@ -47,11 +51,13 @@ public class Barrels extends Rock {
     private float initialY;
     private final int maxHealth = 3;
     private float explosionRadius = 4.5f;
-    private int explosionDamage = 30;
+    private int explosionDamage = 100;
     private boolean detonated = false;
 
     private float hitFlashTimer = 0f;
     private float hitShakeTimer = 0f;
+    private float breakAnimTimer = -1f;
+    private final Color prevBatchColor = new Color();
     private boolean respawnPending = false;
     private float respawnTimer = 0f;
     private float minRespawnDelay = MIN_RESPAWN_DELAY;
@@ -95,6 +101,7 @@ public class Barrels extends Rock {
         this.knockbackVy = 0f;
         this.hitFlashTimer = 0f;
         this.hitShakeTimer = 0f;
+        this.breakAnimTimer = -1f;
         this.respawnPending = false;
         this.respawnTimer = 0f;
         this.drops.clear();
@@ -105,11 +112,25 @@ public class Barrels extends Rock {
      * Returns true once the barrel is ready to be placed at a fresh random anchor.
      */
     public boolean tickRespawn(float delta) {
+        tickBreakAnim(delta);
         if (active || !respawnPending) {
             return false;
         }
         respawnTimer -= delta;
         return respawnTimer <= 0f;
+    }
+
+    public void tickBreakAnim(float delta) {
+        if (breakAnimTimer >= 0f) {
+            breakAnimTimer += delta;
+            if (breakAnimTimer >= BREAK_ANIM_DURATION) {
+                breakAnimTimer = -1f;
+            }
+        }
+    }
+
+    public boolean isPlayingBreakAnim() {
+        return !active && breakAnimTimer >= 0f && breakAnimTimer < BREAK_ANIM_DURATION;
     }
 
     /**
@@ -153,7 +174,10 @@ public class Barrels extends Rock {
     @Override
     public void update(float delta) {
         stateTime += delta;
-        if (!active) return;
+        if (!active) {
+            tickBreakAnim(delta);
+            return;
+        }
 
         // Keep barrel strictly anchored in place — no sliding, bouncing, or horizontal drift
         this.x = initialX;
@@ -201,9 +225,14 @@ public class Barrels extends Rock {
                 GameEventBus.GameEvent.BARREL_HIT,
                 new BarrelHitPayload(x + width * 0.5f, y + height * 0.5f, health, maxHealth)
             );
-        } else if (!active && !respawnPending) {
-            respawnPending = true;
-            respawnTimer = MathUtils.random(minRespawnDelay, maxRespawnDelay);
+        } else if (!active) {
+            if (breakAnimTimer < 0f) {
+                breakAnimTimer = 0f;
+            }
+            if (!respawnPending) {
+                respawnPending = true;
+                respawnTimer = MathUtils.random(minRespawnDelay, maxRespawnDelay);
+            }
         }
     }
 
@@ -236,13 +265,66 @@ public class Barrels extends Rock {
         return maxHealth;
     }
 
+    @Override
     public void render(SpriteBatch batch, Texture blockTexture) {
-        if (batch == null || blockTexture == null || !active) return;
+        if (batch == null) return;
+        AssetManager assets = AssetManager.getInstance();
+        if (!active) {
+            if (isPlayingBreakAnim()) {
+                Animation<TextureRegion> breakAnim = assets.getBarrelBreakAnimation();
+                if (breakAnim != null) {
+                    prevBatchColor.set(batch.getColor());
+                    TextureRegion frame = breakAnim.getKeyFrame(breakAnimTimer, false);
+                    float progress = breakAnimTimer / BREAK_ANIM_DURATION;
+                    float alpha = progress > 0.70f ? MathUtils.clamp((1.0f - progress) / 0.30f, 0f, 1f) : 1.0f;
+                    float drawW = width * 2.55f;
+                    float drawH = height * 2.10f;
+                    float drawX = initialX + (width - drawW) * 0.5f;
+                    float drawY = initialY - 0.16f;
+                    batch.setColor(1.0f, 0.92f, 0.85f, alpha);
+                    batch.draw(frame, drawX, drawY, drawW, drawH);
+                    batch.setColor(prevBatchColor);
+                }
+            }
+            return;
+        }
 
         float shakeX = hitShakeTimer > 0f ? MathUtils.sin(hitShakeTimer * 160f) * 0.06f : 0f;
         float drawX = x + shakeX;
         float drawY = y;
         int damageStage = getDamageStage();
+
+        TextureRegion barrelReg = assets.getBarrelRegion(damageStage);
+        if (barrelReg != null) {
+            prevBatchColor.set(batch.getColor());
+            float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * (damageStage == 2 ? 12.0f : 4.5f) + initialX);
+            if (blockTexture != null) {
+                float auraAlpha = damageStage == 2 ? (0.18f + 0.14f * pulse) : (0.10f + 0.06f * pulse);
+                batch.setColor(1.0f, damageStage == 2 ? 0.38f : 0.48f, 0.14f, auraAlpha);
+                batch.draw(blockTexture, drawX - 0.14f, drawY - 0.08f, width + 0.28f, height + 0.18f);
+            }
+
+            if (hitFlashTimer > 0f) {
+                batch.setColor(1.0f, 0.94f, 0.72f, 1.0f);
+            } else if (damageStage == 2) {
+                batch.setColor(1.0f, 0.72f + 0.18f * pulse, 0.52f + 0.14f * pulse, 1.0f);
+            } else {
+                batch.setColor(Color.WHITE);
+            }
+            float spriteW = width * 1.12f;
+            float spriteH = height * 1.12f;
+            float sx = drawX + (width - spriteW) * 0.5f;
+            batch.draw(barrelReg, sx, drawY, spriteW, spriteH);
+
+            if (blockTexture != null) {
+                batch.setColor(1.0f, damageStage == 2 ? 0.92f : 0.74f, 0.24f, 0.68f + 0.30f * pulse);
+                batch.draw(blockTexture, drawX + width * 0.42f, drawY + height * 0.94f, width * 0.16f, 0.14f);
+            }
+            batch.setColor(prevBatchColor);
+            return;
+        }
+
+        if (blockTexture == null) return;
 
         // 1. Base barrel body (warms slightly when heavily cracked, flashes bright white/gold on hit)
         if (hitFlashTimer > 0f) {
@@ -407,8 +489,8 @@ public class Barrels extends Rock {
 
         // Spawn drops cleanly in place at the barrel's anchor coordinates using EntityFactory
         float dropY = initialY + 0.25f;
-        Item bomb = EntityFactory.createItem(initialX + width * 0.12f, dropY, ItemType.BOMB);
-        drops.add(bomb);
+        Item berry = EntityFactory.createItem(initialX + width * 0.12f, dropY, ItemType.LIFE);
+        drops.add(berry);
 
         ItemType second = rollSecondaryDrop(bossStage, Math.random());
         Item secondItem = EntityFactory.createItem(initialX + width * 0.55f, dropY, second);

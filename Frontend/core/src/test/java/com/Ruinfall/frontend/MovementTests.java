@@ -507,11 +507,12 @@ public class MovementTests {
 
         // 3. Player HP + LIFE item heal
         assertEqual(5, player.getHp(), 0.0f, "Player starts with 5 HP");
-        player.takeDamage(2);
-        assertEqual(3, player.getHp(), 0.0f, "Player HP decremented");
+        player.takeDamage(3);
+        assertEqual(2, player.getHp(), 0.0f, "Player HP decremented");
         Item lifeItem = new Item(0f, 0f, ItemType.LIFE);
         lifeItem.applyBonus(player);
-        assertEqual(4, player.getHp(), 0.0f, "LIFE item heals +1 HP");
+        int expectedHealedHp = Math.min(player.getMaxHp(), 2 + ItemType.LIFE.getHpBonus());
+        assertEqual(expectedHealedHp, player.getHp(), 0.0f, "LIFE item heals by ItemType.LIFE hpBonus");
         player.resetHealth();
         assertEqual(5, player.getHp(), 0.0f, "resetHealth restores max HP");
 

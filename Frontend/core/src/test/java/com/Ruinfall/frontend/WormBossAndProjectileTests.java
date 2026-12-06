@@ -12,6 +12,7 @@ import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.PlayerBomb;
 import com.Ruinfall.frontend.objects.Interactables.RegeneratingStalactite;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
+import com.Ruinfall.frontend.objects.Interactables.RockStalactite;
 import com.Ruinfall.frontend.objects.Interactables.ShieldPillar;
 import com.Ruinfall.frontend.objects.hazards.LavaHazard;
 import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
@@ -27,6 +28,7 @@ import com.Ruinfall.frontend.objects.enemies.HomingOrb;
 import com.Ruinfall.frontend.objects.enemies.WormBoss;
 import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
 import com.Ruinfall.frontend.commands.Command;
+import com.Ruinfall.frontend.commands.GrappleCommand;
 import com.Ruinfall.frontend.input.PlayerInputHandler;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.BossStageStrategy;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonCoreColumnMovement;
@@ -103,6 +105,9 @@ public class WormBossAndProjectileTests {
         testAssetManagerNaturalSortPlayerVisualMappingsAndBossSpriteOrientation();
         testPlayerIdleCrouchBossHeadReversalEnvironmentAndBulletStyles();
         testTilesetPoolWoodStoneSwordSwingBroadHitboxAndBulletDeletion();
+        testVerticalStage2SpreadGrapplesAndRecentUseAutoTarget();
+        testStage2ShakeDampingBossHpSplitAndInteractableSprites();
+        testStage2RarerHomingAndDenseLongWalkways();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -272,9 +277,9 @@ public class WormBossAndProjectileTests {
         assertTrue(player.isCanDash(), "Exiting SlimeHazard restores canDash = true");
         assertNear(1.0f, player.getMovementSpeedMultiplier(), 0.001f, "Exiting SlimeHazard restores normal speed");
 
-        // Transition to Stage 3: 33% - 0%
-        boss.takeDamage(600); // HP = 600 / 2000 = 30%
-        assertEqual(WormBoss.Stage.STAGE_3_BULLET_HELL_CORE, boss.getCurrentStage(), "Transitions to Stage 3 at 30% HP");
+        // Transition to Stage 3: 20% - 0%
+        boss.takeDamage(800); // HP = 400 / 2000 = 20%
+        assertEqual(WormBoss.Stage.STAGE_3_BULLET_HELL_CORE, boss.getCurrentStage(), "Transitions to Stage 3 at 20% HP");
         assertEqual(0, boss.getSlimeHazards().size(), "Stage 3 transition cleans up SlimeHazard zones");
         assertEqual(0, bm.getActiveBullets().size(), "Stage 3 transition cleans up lingering bubbles/bullets");
 
@@ -814,8 +819,8 @@ public class WormBossAndProjectileTests {
         assertTrue(maxDashSpeed > 24.0f, "Stage 2 hyper-dash accelerates to high velocity (>24 u/s)");
 
         // 5. Stage 3 Core Column & Phase Acceleration
-        dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // HP = 80 / 300 = 26.6% -> Stage 3
-        assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(), "Transitions to Stage 3 below 33% HP");
+        dragon.takeDamage(120, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // HP = 60 / 300 = 20% -> Stage 3
+        assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(), "Transitions to Stage 3 at 20% HP");
         dragon.setStage3CycleDuration(2.0f);
         dragon.updateBoss(1f / 60f, player, bm);
         dragon.accelerateStage3Phase(2.5f);
@@ -1117,7 +1122,7 @@ public class WormBossAndProjectileTests {
             0f, 16f, "FinisherDragon", 300, bounds
         );
         dragon.setArenaSolids(room.getBlocks());
-        dragon.takeDamage(210, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // HP = 90 -> Stage 3
+        dragon.takeDamage(240, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // HP = 60 -> Stage 3
         assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(), "Entered Stage 3");
 
         for (int i = 0; i < 120 && dragon.isInBossTransition(); i++) {
@@ -1238,7 +1243,7 @@ public class WormBossAndProjectileTests {
             0f, 16f, "EscalationDragon", 300, bounds
         );
         dragon.setArenaSolids(room.getBlocks());
-        dragon.takeDamage(210, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 90/300 -> Stage 3
+        dragon.takeDamage(240, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 60/300 -> Stage 3
         assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(), "Dragon entered Stage 3");
 
         for (int i = 0; i < 120 && dragon.isInBossTransition(); i++) {
@@ -1365,7 +1370,7 @@ public class WormBossAndProjectileTests {
             dragon.updateBoss(1f / 60f, player, bm); // complete scripted GRAB_LATCH/TRAVERSE_AND_SMASH & transition invulnerability
         }
         dragon.updateBoss(0.15f, player, bm); // advance past per-source EXPLOSION cooldown
-        dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 80/300 -> Stage 3
+        dragon.takeDamage(120, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 60/300 -> Stage 3
         session.recordStage(dragon.getCurrentStage());
         assertEqual(3, session.getHighestReachedBossStage(), "Checkpoint advances to Stage 3");
 
@@ -1558,7 +1563,7 @@ public class WormBossAndProjectileTests {
         Barrels testBarrel = bossBarrels.get(0);
         testBarrel.takeHit(3);
         assertEqual(2, testBarrel.getDrops().size(), "Breaking a boss-stage barrel spawns 2 floating items");
-        assertEqual(ItemType.BOMB, testBarrel.getDrops().get(0).getItemTypeEnum(), "Primary barrel drop is BOMB");
+        assertEqual(ItemType.LIFE, testBarrel.getDrops().get(0).getItemTypeEnum(), "Primary barrel drop is LIFE");
 
         Item createdShield = com.Ruinfall.frontend.systems.EntityFactory.createItem(0f, 1f, ItemType.SHIELD);
         assertEqual(ItemType.SHIELD, createdShield.getItemTypeEnum(), "EntityFactory.createItem creates ItemType.SHIELD");
@@ -1748,7 +1753,7 @@ public class WormBossAndProjectileTests {
         );
         transDragon.setArenaSolids(room.getBlocks());
         transDragon.setShieldPillarSupplier(room::createShieldPillars);
-        transDragon.takeDamage(220, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 80/300 -> Stage 3
+        transDragon.takeDamage(240, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f); // 60/300 -> Stage 3
         assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, transDragon.getCurrentStage(), "Transitioned to Stage 3");
         for (int i = 0; i < 120 && transDragon.isInBossTransition(); i++) {
             transDragon.updateBoss(1f / 60f, player, bm);
@@ -2123,7 +2128,7 @@ public class WormBossAndProjectileTests {
                 + String.format(java.util.Locale.US, "%.2f", maxAdjacentSegmentGap) + ")");
 
         // 4. Stage 2 -> Stage 3 Volcanic Awakening + Crimson Dragon + Volcanic Particles + Insta-Kill Lava Pits
-        dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, 0f, 10f, 1f, 0f); // 80/300 -> Stage 3
+        dragon.takeDamage(120, FakeDragon.DamageSource.EXPLOSION, 0f, 10f, 1f, 0f); // 60/300 -> Stage 3
         assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(),
             "FakeDragon transitions to Stage 3");
         for (int i = 0; i < 120 && dragon.isInBossTransition(); i++) {
@@ -2364,7 +2369,7 @@ public class WormBossAndProjectileTests {
         assertTrue(!dragon.isVolcanicForm(), "FakeDragon never enters volcanic form during Stage 2 combat");
 
         // 3. Physical Boss-Carry Transition 2 -> 3 (Downward Floor Smash into Volcanic Sanctum + Molten Awakening)
-        dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, dragon.getHeadCenterX(), dragon.getHeadCenterY(), 1f, 0f);
+        dragon.takeDamage(120, FakeDragon.DamageSource.EXPLOSION, dragon.getHeadCenterX(), dragon.getHeadCenterY(), 1f, 0f);
         assertEqual(FakeDragon.BossTransitionState.GRAB_LATCH, dragon.getTransitionState(),
             "Stage 2 -> Stage 3 enters physical GRAB_LATCH before floor smash");
         assertTrue(transitionBeginCount[0] == 2 && room.isTransitionOpen() && !room.getBreakawayBarrierTiles().isEmpty(),
@@ -2615,7 +2620,7 @@ public class WormBossAndProjectileTests {
 
         // 1d. Trigger transition via player Bullet hit inside BulletManager list
         FakeDragon dBullet = EntityFactory.createFakeDragon(0f, 10f, "CrashBulletDragon", 300, s1Bounds);
-        dBullet.setHp(199);
+        dBullet.setHp(182); // next 5-dmg bullet drops to 177 <= 180 (60% Stage 2 threshold)
         Bullet pBullet = bm.spawnPlayerBullet(dBullet.getHeadCenterX(), dBullet.getHeadCenterY(), 10f, 0f, 5);
         dBullet.takeDamage(pBullet.getDamage(), FakeDragon.DamageSource.PROJECTILE,
             pBullet.getX(), pBullet.getY(), pBullet.getVx(), pBullet.getVy());
@@ -2796,12 +2801,12 @@ public class WormBossAndProjectileTests {
         assertEqual(3, room.createBarrels().size(), "Stage 1 places 3 barrels cleanly on terraces/platforms");
 
         room.loadLayout(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER);
-        assertEqual(9, room.getPlatforms().size(),
-            "Stage 2 places 9 isolated floating shelves across 3 flight rows");
-        assertEqual(7, room.createBarrels().size(),
-            "Stage 2 places 7 explosive barrels along central & elevated blitz lanes");
+        assertEqual(20, room.getPlatforms().size(),
+            "Stage 2 places 20 long walkable platforms across 8 dense vertical tiers");
+        assertEqual(10, room.createBarrels().size(),
+            "Stage 2 places 10 explosive barrels along low, mid, and high blitz lanes");
         List<GrapplePoint> s2Grapples = room.createGrappleNetwork();
-        assertEqual(4, s2Grapples.size(), "Stage 2 provides 4 high-leverage aerial grapple points");
+        assertEqual(10, s2Grapples.size(), "Stage 2 provides 10 high-leverage aerial grapple points");
         for (GrapplePoint gp : s2Grapples) {
             assertTrue(gp.isHighVisibility(), "Stage 2 aerial grapple points are high visibility");
         }
@@ -2861,7 +2866,7 @@ public class WormBossAndProjectileTests {
         bus.subscribe(GameEventBus.GameEvent.BOSS_TRANSITION_BEGIN, entryListener);
         bus.subscribe(GameEventBus.GameEvent.BOSS_TRANSITION_COMPLETE, entryListener);
 
-        dragon.takeDamage(100, FakeDragon.DamageSource.EXPLOSION, dragon.getHeadCenterX(), dragon.getHeadCenterY(), 1f, 0f);
+        dragon.takeDamage(120, FakeDragon.DamageSource.EXPLOSION, dragon.getHeadCenterX(), dragon.getHeadCenterY(), 1f, 0f);
         assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(),
             "Drops to Stage 3 HP threshold");
 
@@ -3493,6 +3498,462 @@ public class WormBossAndProjectileTests {
         } finally {
             bus.unsubscribe(GameEventBus.GameEvent.BULLET_SLICED, sliceListener);
         }
+    }
+
+    private static void testVerticalStage2SpreadGrapplesAndRecentUseAutoTarget() {
+        // 1. Expanded vertical Stage 2 dimensions, seam alignment, 5 platform tiers, barrels & crystals
+        assertTrue(BoxRoom.STAGE2_HEIGHT >= 54.0f, "Stage 2 chamber ceiling expanded vertically >= 54u");
+        assertNear(0.0f, BoxRoom.STAGE2_MIN_Y, 0.001f, "Stage 2 floor remains aligned at minY=0 for wall breach seam");
+        assertNear(BoxRoom.ARENA_MIN_X + BoxRoom.ARENA_WIDTH + BoxRoom.WALL_THICKNESS, BoxRoom.STAGE2_MIN_X, 0.001f,
+            "Stage 2 east/west seam aligns seamlessly with Stage 1 breach wall");
+
+        BoxRoom room = new BoxRoom(9001L);
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER);
+        assertNoTallInteriorWalls(room, "Vertical Stage 2 chamber");
+
+        List<OneWayPlatform> s2Plats = room.getPlatforms();
+        assertEqual(20, s2Plats.size(), "Vertical Stage 2 includes 20 long walkable platforms across 8 dense tiers");
+        float maxPlatY = 0f;
+        for (int i = 0; i < s2Plats.size(); i++) {
+            maxPlatY = Math.max(maxPlatY, s2Plats.get(i).getBounds().y);
+        }
+        assertTrue(maxPlatY >= 40.0f, "Stage 2 canopy platforms extend upward >= 40u");
+
+        List<Barrels> s2Barrels = room.createBarrels();
+        assertEqual(10, s2Barrels.size(), "Vertical Stage 2 places 10 barrels across all 5 vertical tiers");
+        float maxBarrelY = 0f;
+        for (int i = 0; i < s2Barrels.size(); i++) {
+            maxBarrelY = Math.max(maxBarrelY, s2Barrels.get(i).getY());
+        }
+        assertTrue(maxBarrelY >= 40.0f, "Stage 2 barrel placement scales up into high canopy tier");
+
+        List<CrystalStalactite> s2Crystals = room.createCrystalStalactites();
+        assertEqual(6, s2Crystals.size(), "Stage 2 spawns 6 CrystalStalactites across ceiling & overhangs");
+        float maxCrystalY = 0f;
+        for (int i = 0; i < s2Crystals.size(); i++) {
+            maxCrystalY = Math.max(maxCrystalY, s2Crystals.get(i).getY());
+        }
+        assertTrue(maxCrystalY >= 52.0f, "Stage 2 ceiling crystal stalactites scale up with taller ceiling");
+
+        // Seam & camera bounds across full Stage 2 vertical span
+        room.beginPhysicalTransition(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER);
+        assertTrue(room.getTransitionArenaBounds().height >= BoxRoom.STAGE2_HEIGHT - 0.01f,
+            "Physical Stage 1 -> 2 transition spans full expanded Stage 2 height");
+        room.completePhysicalTransition();
+
+        PlayerController camPlayer = new PlayerController();
+        camPlayer.getMotor().setSolids(room.getBlocks());
+        camPlayer.getMotor().teleport(BoxRoom.STAGE2_CENTER_X, 46.0f);
+        CameraFollow cam = new CameraFollow(30.0f, 17.5f, camPlayer);
+        cam.setWorldBounds(room.getOuterBounds(), null);
+        for (int i = 0; i < 60; i++) {
+            cam.update(1f / 60f);
+        }
+        assertTrue(cam.getCameraPos().y >= 38.0f && cam.getCameraPos().y <= room.getOuterBounds().y + room.getOuterBounds().height,
+            "CameraFollow tracks player cleanly into Stage 2 upper canopy within bounds");
+
+        // 2. Stage 2 grapple network count (8-10), multi-tier spread & minimum spacing
+        List<GrapplePoint> grapples = room.createGrappleNetwork();
+        assertTrue(grapples.size() >= 8 && grapples.size() <= 10,
+            "Stage 2 grapple network places 8-10 anchors (actual=" + grapples.size() + ")");
+
+        boolean hasLow = false;
+        boolean hasMid = false;
+        boolean hasUpperMid = false;
+        boolean hasHigh = false;
+        float minPairDist = Float.MAX_VALUE;
+        for (int i = 0; i < grapples.size(); i++) {
+            GrapplePoint a = grapples.get(i);
+            float ay = a.getCenter().y;
+            if (ay <= 14.0f) hasLow = true;
+            else if (ay <= 24.0f) hasMid = true;
+            else if (ay <= 36.0f) hasUpperMid = true;
+            else hasHigh = true;
+
+            for (int j = i + 1; j < grapples.size(); j++) {
+                GrapplePoint b = grapples.get(j);
+                float dist = a.getCenter().dst(b.getCenter());
+                if (dist < minPairDist) {
+                    minPairDist = dist;
+                }
+                assertTrue(dist >= 12.0f && dist > Math.max(a.getGrappleRadius(), b.getGrappleRadius()),
+                    "Stage 2 grapple pair (" + i + "," + j + ") is well spread out (dist=" + dist + ")");
+            }
+        }
+        assertTrue(hasLow && hasMid && hasUpperMid && hasHigh,
+            "Stage 2 grapple anchors span low, mid, upper-mid, and high vertical tiers");
+        assertTrue(minPairDist >= 12.0f, "All Stage 2 grapple anchors stay at least 12u apart");
+
+        // 3. Releasing a grapple stamps recentUseCooldown so next grapple auto-connects to next nearest eligible point
+        PlayerController player = new PlayerController();
+        java.util.List<SolidBlock> openTestSolids = new java.util.ArrayList<>();
+        openTestSolids.add(new SolidBlock(-30.0f, -1.0f, 60.0f, 1.0f, Color.GRAY));
+        player.getMotor().setSolids(openTestSolids);
+        player.setGrappleNetwork(null);
+
+        // Keep player high in mid-air so ground-landing reset does not trigger during mid-air chaining tests
+        float airX = 0.0f;
+        float airY = 18.0f;
+        float centerY = airY + player.getStats().normalColliderSize.y * 0.5f;
+        player.getMotor().teleport(airX, airY);
+
+        java.util.List<GrapplePoint> chainNet = new java.util.ArrayList<>();
+        float size = 0.65f;
+        float half = size * 0.5f;
+        GrapplePoint gpA = EntityFactory.createGrapplePoint(airX + 3.0f - half, centerY - half, size, size, 12.0f, true);
+        GrapplePoint gpB = EntityFactory.createGrapplePoint(airX - 6.0f - half, centerY - half, size, size, 12.0f, true);
+        GrapplePoint gpC = EntityFactory.createGrapplePoint(airX + 9.0f - half, centerY - half, size, size, 12.0f, true);
+        chainNet.add(gpC); // Intentionally unsorted list order to prove distance-based auto-selection
+        chainNet.add(gpB);
+        chainNet.add(gpA);
+        player.setGrappleNetwork(chainNet);
+
+        assertTrue(player.refreshNearestEligibleGrapple() == gpA && gpA.isTargeted() && !gpB.isTargeted(),
+            "Auto-target initially highlights nearest eligible GrapplePoint (gpA)");
+
+        GrappleCommand cmd1 = new GrappleCommand(player);
+        cmd1.execute();
+        assertTrue(cmd1.didStart() && cmd1.getLatchedPoint() == gpA,
+            "First GrappleCommand connects automatically to closest anchor gpA");
+
+        // Release gpA -> marks gpA recently used and immediately retargets next nearest eligible anchor (gpB)
+        player.getStateMachine().changeState(player.getNormalState());
+        player.getInput().triggerGrappleForTest(false);
+        assertTrue(gpA.isRecentlyUsed() && !gpA.canGrapple(),
+            "Exiting GrappleState marks active anchor gpA as recently used");
+        assertTrue(gpA.isWithinRange(airX, centerY) && player.getNearbyGrapplePoint() == gpB && gpB.isTargeted(),
+            "Despite staying inside gpA radius, auto-target immediately snaps to next nearest non-recent anchor gpB");
+
+        // Reposition player back at (airX, airY) still right next to gpA -> re-triggering grapple MUST connect to gpB
+        player.getMotor().teleport(airX, airY);
+        GrappleCommand cmd2 = new GrappleCommand(player);
+        cmd2.execute();
+        assertTrue(cmd2.didStart() && cmd2.getLatchedPoint() == gpB && cmd2.getLatchedPoint() != gpA,
+            "Immediately re-triggering grapple auto-connects to gpB instead of re-latching recently used gpA");
+
+        // Release gpB and immediately re-trigger -> auto-connects to gpC
+        player.getStateMachine().changeState(player.getNormalState());
+        player.getInput().triggerGrappleForTest(false);
+        assertTrue(gpB.isRecentlyUsed() && player.getNearbyGrapplePoint() == gpC,
+            "Releasing gpB advances auto-target to remaining eligible anchor gpC");
+
+        player.getMotor().teleport(airX, airY);
+        GrappleCommand cmd3 = new GrappleCommand(player);
+        cmd3.execute();
+        assertTrue(cmd3.didStart() && cmd3.getLatchedPoint() == gpC,
+            "Third sequential grapple connects to final eligible anchor gpC");
+
+        // Release gpC -> all 3 anchors recently used -> refuses re-latch
+        player.getStateMachine().changeState(player.getNormalState());
+        player.getInput().triggerGrappleForTest(false);
+        assertTrue(gpC.isRecentlyUsed() && player.getNearbyGrapplePoint() == null,
+            "When all in-range anchors are recently used, nearbyGrapplePoint clears to null");
+        GrappleCommand cmdBlocked = new GrappleCommand(player);
+        cmdBlocked.execute();
+        assertTrue(!cmdBlocked.didStart(), "Refuses to re-latch while all nearby anchors are recently used");
+        player.getInput().triggerGrappleForTest(false);
+
+        // Advance gpA cooldown halfway -> still recently used with partial recharge progress
+        gpA.updateCooldown(GrapplePoint.RECENT_USE_COOLDOWN * 0.5f);
+        assertTrue(gpA.isRecentlyUsed() && gpA.getRecentUseRechargeProgress() > 0.35f && gpA.getRecentUseRechargeProgress() < 0.7f,
+            "Mid-cooldown anchor reports partial recharge progress and remains ineligible");
+
+        // Expire remaining gpA cooldown -> gpA re-enables and can be latched again
+        gpA.updateCooldown(GrapplePoint.RECENT_USE_COOLDOWN * 0.6f);
+        assertTrue(!gpA.isRecentlyUsed() && gpA.getRecentUseRechargeProgress() >= 0.999f,
+            "Expiring recent-use cooldown clears flag and restores full recharge progress");
+        player.refreshNearestEligibleGrapple();
+        assertTrue(gpA.canGrapple() && player.getNearbyGrapplePoint() == gpA && gpA.isTargeted(),
+            "Expired original anchor gpA re-enables and becomes targeted again");
+
+        player.getMotor().teleport(airX, airY);
+        GrappleCommand cmdReenabled = new GrappleCommand(player);
+        cmdReenabled.execute();
+        assertTrue(cmdReenabled.didStart() && cmdReenabled.getLatchedPoint() == gpA,
+            "GrappleCommand latches onto re-enabled gpA once recentUseCooldown expires");
+
+        // Landing on solid floor resets remaining grapple network cooldowns for rescue safety
+        player.getStateMachine().changeState(player.getNormalState());
+        player.getInput().triggerGrappleForTest(false);
+        assertTrue(gpB.isRecentlyUsed(), "gpB still on recent-use cooldown prior to solid-ground landing");
+        player.getMotor().teleport(0.0f, 0.1f);
+        player.setVelocity(0f, -6.0f);
+        for (int i = 0; i < 10; i++) {
+            player.stepPhysics(1f / 60f);
+        }
+        assertTrue(player.isGrounded() && !gpB.isRecentlyUsed() && !gpC.isRecentlyUsed(),
+            "Landing on solid ground resets grapple network cooldowns cleanly");
+    }
+
+    private static void testStage2ShakeDampingBossHpSplitAndInteractableSprites() {
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+        fx.bindRuntime(null, null, null);
+
+        // 1. Calibrated DEFAULT_MAX_HP (~3-min fight) & exact 40% / 40% / 20% stage split
+        assertTrue(FakeDragon.DEFAULT_MAX_HP >= 2000,
+            "FakeDragon DEFAULT_MAX_HP scales up for ~3-minute fight (actual=" + FakeDragon.DEFAULT_MAX_HP + ")");
+        assertNear(0.60f, FakeDragon.STAGE_2_HP_RATIO, 0.0001f, "Stage 2 threshold sits at exact 60% HP (40% Stage 1)");
+        assertNear(0.20f, FakeDragon.STAGE_3_HP_RATIO, 0.0001f, "Stage 3 threshold sits at exact 20% HP (40% Stage 2 / 20% Stage 3)");
+        assertTrue(FakeDragon.STAGE_3_SURVIVAL_DURATION >= 35.0f && FakeDragon.STAGE_3_SURVIVAL_DURATION <= 45.0f,
+            "Stage 3 passive survival duration tuned to ~40s for final 20% segment");
+
+        BoxRoom room = new BoxRoom(3030L);
+        FakeDragon dragon = EntityFactory.createFakeDragon(
+            0f, 14f, "Eocaecilia", FakeDragon.DEFAULT_MAX_HP, room.getArenaBounds()
+        );
+        int expectedS2Hp = Math.round(FakeDragon.DEFAULT_MAX_HP * 0.60f);
+        int expectedS3Hp = Math.round(FakeDragon.DEFAULT_MAX_HP * 0.20f);
+        assertEqual(FakeDragon.DEFAULT_MAX_HP, dragon.checkpointHpForStage(1), "checkpointHpForStage(1) == maxHP");
+        assertEqual(expectedS2Hp, dragon.checkpointHpForStage(2), "checkpointHpForStage(2) == 60% maxHP");
+        assertEqual(expectedS3Hp, dragon.checkpointHpForStage(3), "checkpointHpForStage(3) == 20% maxHP");
+
+        // Stage 1: 100% -> >60%
+        int stage1Span = FakeDragon.DEFAULT_MAX_HP - expectedS2Hp;
+        dragon.takeDamage(stage1Span - 1, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f);
+        assertEqual(FakeDragon.Stage.STAGE_1_BURROW_RUSH, dragon.getCurrentStage(),
+            "Remains in Stage 1 just above 60% HP threshold");
+        dragon.takeDamage(1, FakeDragon.DamageSource.MELEE_SWING, 0f, 0f, 1f, 0f);
+        assertEqual(FakeDragon.Stage.STAGE_2_SIDE_SWEEPS, dragon.getCurrentStage(),
+            "Transitions to Stage 2 strictly at 60% HP");
+
+        BulletManager bm = new BulletManager();
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(room.getPlayerSpawnX(), room.getPlayerSpawnY());
+        for (int i = 0; i < 140 && dragon.isInBossTransition(); i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+
+        // Stage 2: 60% -> >20%
+        int stage2Span = expectedS2Hp - expectedS3Hp;
+        dragon.takeDamage(stage2Span - 1, FakeDragon.DamageSource.EXPLOSION, 0f, 0f, 1f, 0f);
+        assertEqual(FakeDragon.Stage.STAGE_2_SIDE_SWEEPS, dragon.getCurrentStage(),
+            "Remains in Stage 2 just above 20% HP threshold");
+        dragon.takeDamage(1, FakeDragon.DamageSource.MELEE_SWING, 0f, 0f, 1f, 0f);
+        assertEqual(FakeDragon.Stage.STAGE_3_BULLET_HELL_CORE, dragon.getCurrentStage(),
+            "Transitions to Stage 3 strictly at 20% HP");
+
+        // Verify GameHUD receives stage divider flag
+        GameHUD hud = new GameHUD();
+        dragon.publishBossHudState();
+        assertEqual(FakeDragon.DEFAULT_MAX_HP, hud.getObservedBossMaxHp(), "HUD observes scaled DEFAULT_MAX_HP");
+        assertTrue(hud.isObservedBossStageDividersVisible(), "HUD enables 60% and 20% boss stage divider notches");
+        hud.dispose();
+
+        // 2. Stage 2 combat emits zero routine shake spam; camera trauma stays damped & throttled
+        fx.clearAll();
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER);
+        FakeDragon s2Dragon = EntityFactory.createFakeDragon(
+            BoxRoom.STAGE2_CENTER_X, 16.0f, "Stage2CalmCam", FakeDragon.DEFAULT_MAX_HP, room.getArenaBounds()
+        );
+        s2Dragon.setArenaSolids(room.getBlocks());
+        s2Dragon.startAtStage(2);
+        fx.clearAll();
+
+        // Simulate blitz telegraphs, hyper-dashes, melee hits, grapple latches, barrel hits & crystal shatters
+        for (int i = 0; i < 300; i++) {
+            s2Dragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+            fx.update(1f / 60f);
+        }
+        s2Dragon.takeDamage(15, FakeDragon.DamageSource.MELEE_SWING, s2Dragon.getHeadCenterX(), s2Dragon.getHeadCenterY(), 1f, 0f);
+        GameEventBus.getInstance().publish(GameEventBus.GameEvent.GRAPPLE_LATCHED, new EffectManager.PointPayload(100f, 12f));
+        CrystalStalactite s2Crystal = new CrystalStalactite(90f, 20f);
+        s2Crystal.onEntityHit(s2Dragon);
+        Barrels hitBarrel = new Barrels(95f, 8.5f, true);
+        hitBarrel.takeHit(1);
+        fx.update(1f / 60f);
+        assertNear(0f, fx.getCameraShake().getTrauma(), 0.0001f,
+            "Routine Stage 2 blitz dashes, telegraphs, melee hits, grapples, crystal hits & barrel taps produce zero trauma");
+
+        // High-impact events keep controlled trauma with clamp, throttle & fast decay
+        CameraFollow cam = new CameraFollow(30.0f, 17.5f, player);
+        cam.addTrauma(0.55f);
+        float firstSpike = cam.getTrauma();
+        cam.addTrauma(0.55f);
+        assertTrue(firstSpike > 0f && cam.getTrauma() <= CameraFollow.MAX_TRAUMA && cam.getTrauma() == firstSpike,
+            "CameraFollow throttles immediate back-to-back trauma spikes and clamps below MAX_TRAUMA");
+        assertTrue(cam.getMaxShakeOffset() <= 0.30f && cam.getTraumaDecay() >= 3.0f,
+            "CameraFollow lowers shake amplitude and accelerates decay");
+        for (int i = 0; i < 22; i++) {
+            cam.update(1f / 60f);
+        }
+        assertTrue(cam.getTrauma() <= 0.01f, "CameraFollow trauma decays cleanly to near zero within ~0.37s");
+
+        fx.clearAll();
+        hitBarrel.takeHit(2); // BARREL_EXPLODED -> controlled high-impact shake
+        assertTrue(fx.getCameraShake().getTrauma() > 0.25f && fx.getCameraShake().getTrauma() <= CameraShake.MAX_TRAUMA,
+            "High-impact Barrel explosion triggers controlled capped trauma");
+        fx.clearAll();
+
+        // 3. Headless safety & renderers for interactables/ sprite sheets
+        AssetManager am = AssetManager.getInstance();
+        am.dispose();
+        assertTrue(am.getBarrelRegion(0) == null && am.getBarrelRegion(1) == null && am.getBarrelRegion(2) == null,
+            "Headless getBarrelRegion returns null cleanly without OpenGL");
+        assertTrue(am.getBarrelBreakAnimation() == null && am.getRockRegions() == null && !am.hasInteractableSprites(),
+            "Headless interactable getters return null/false safely without OpenGL");
+        assertTrue(am.getStoneStalactiteRegion(0, false) == null
+            && am.getStoneStalactiteRegion(2, true) == null
+            && am.getCrystalStalactiteRegion(0) == null,
+            "Headless stalactite variant getters return null safely");
+
+        Barrels breakBarrel = new Barrels(10f, 8.5f, true);
+        breakBarrel.takeHit(3);
+        assertTrue(!breakBarrel.isActive() && breakBarrel.isPlayingBreakAnim(),
+            "Destroyed Barrels enters short shatter break animation window");
+        breakBarrel.tickBreakAnim(0.35f);
+        assertTrue(!breakBarrel.isPlayingBreakAnim(), "Barrels break animation expires cleanly");
+
+        Rock r1 = new Rock(1.2f, 3.4f);
+        Rock r2 = new Rock(5.6f, 7.8f);
+        assertTrue(r1.getSpriteVariant() >= 0 && r1.getSpriteVariant() < AssetManager.ROCK_VARIANT_COUNT
+            && r2.getSpriteVariant() >= 0 && r2.getSpriteVariant() < AssetManager.ROCK_VARIANT_COUNT,
+            "Rock variants stay deterministically within 3x2 grid count (0..5)");
+
+        RockStalactite rockStal = new RockStalactite(4f, 20f);
+        rockStal.setVolcanicTint(true);
+        assertTrue(rockStal.isVolcanicTint(), "RockStalactite tracks Stage 3 volcanic tint flag");
+
+        ShieldPillar pillar = new ShieldPillar(60f, 1.8f);
+        RegeneratingStalactite regenStal = new RegeneratingStalactite(80f, 54f);
+        // Null-safe rendering guards in headless environment
+        breakBarrel.render(null, null);
+        r1.render(null, null);
+        pillar.render(null, null);
+        rockStal.render(null, null);
+        s2Crystal.render(null, null);
+        regenStal.render(null, null);
+        assertTrue(true, "All updated interactable renderers guard null SpriteBatch/Texture safely");
+
+        bm.clearAll();
+        fx.clearAll();
+    }
+
+    private static void testStage2RarerHomingAndDenseLongWalkways() {
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+
+        BoxRoom room = new BoxRoom(4242L);
+        room.loadLayout(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER);
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(BoxRoom.STAGE2_CENTER_X, 9.0f);
+        BulletManager bm = new BulletManager();
+
+        // 1. Rarer Stage 2 HomingOrb spawns & lower tracking bullet fire rate
+        assertTrue(FakeDragon.STAGE_2_FIRST_ORB_DELAY >= 10.0f
+                && FakeDragon.STAGE_2_ORB_SPAWN_INTERVAL >= 20.0f
+                && FakeDragon.STAGE_2_ORB_FIRE_INTERVAL >= 3.0f,
+            "Stage 2 homing orb delays, respawn intervals & fire interval tuned much rarer");
+
+        bm.clearAll();
+        FakeDragon rareOrbDragon = EntityFactory.createFakeDragon(
+            BoxRoom.STAGE2_CENTER_X, 20.0f, "RareOrbDragon", FakeDragon.DEFAULT_MAX_HP, room.getArenaBounds()
+        );
+        rareOrbDragon.setArenaSolids(room.getBlocks());
+        rareOrbDragon.startAtStage(2);
+
+        boolean orbBeforeDelay = false;
+        float firstOrbFireInterval = -1f;
+        int trackingSeen = 0;
+        for (int i = 0; i < 1200; i++) { // 20s simulation
+            rareOrbDragon.updateBoss(1f / 60f, player, bm);
+            bm.update(1f / 60f);
+            float tSec = (i + 1) / 60f;
+            List<HomingOrb> orbs = rareOrbDragon.getHomingOrbs();
+            if (tSec < 11.5f && !orbs.isEmpty()) {
+                orbBeforeDelay = true;
+            }
+            if (!orbs.isEmpty() && firstOrbFireInterval < 0f) {
+                firstOrbFireInterval = orbs.get(0).getFireInterval();
+            }
+        }
+        for (Bullet b : bm.getActiveBullets()) {
+            if (b.getBulletType() == BulletType.TRACKING) {
+                trackingSeen++;
+            }
+        }
+        assertTrue(!orbBeforeDelay, "Stage 2 spawns zero HomingOrbs before ~12s first-orb delay");
+        assertNear(FakeDragon.STAGE_2_ORB_FIRE_INTERVAL, firstOrbFireInterval, 0.01f,
+            "Stage 2 HomingOrb adopts rarer STAGE_2_ORB_FIRE_INTERVAL cadence");
+        assertTrue(trackingSeen <= 3,
+            "20s of Stage 2 spawns very few active HomingOrb tracking shots (seen=" + trackingSeen + ")");
+
+        // 2. Dense vertical Stage 2 platforms: 8 tiers, <= 6u vertical gaps, >= 20u walkways, clean barrels & grapples
+        assertNoTallInteriorWalls(room, "Dense Vertical Stage 2");
+        List<OneWayPlatform> plats = room.getPlatforms();
+        assertEqual(20, plats.size(), "Stage 2 builds 20 long walkable platforms");
+
+        java.util.List<Float> tierYs = new java.util.ArrayList<>();
+        int wide36Count = 0;
+        for (OneWayPlatform p : plats) {
+            Rectangle pb = p.getBounds();
+            assertTrue(pb.width >= 20.0f, "Every Stage 2 platform forms a long walkway (>= 20u, w=" + pb.width + ")");
+            if (pb.width >= 36.0f) {
+                wide36Count++;
+            }
+            boolean knownY = false;
+            for (float ty : tierYs) {
+                if (Math.abs(ty - pb.y) < 0.05f) {
+                    knownY = true;
+                    break;
+                }
+            }
+            if (!knownY) {
+                tierYs.add(pb.y);
+            }
+        }
+        java.util.Collections.sort(tierYs);
+        assertEqual(8, tierYs.size(), "Stage 2 spaces platforms densely across 8 distinct vertical tiers");
+        assertTrue(wide36Count >= 8, "Stage 2 provides >= 8 extra-long (>= 36u) primary walkways");
+        assertTrue(tierYs.get(0) <= 6.55f, "Tier 1 walkway sits within easy jump reach of floor (" + tierYs.get(0) + ")");
+        assertTrue(tierYs.get(tierYs.size() - 1) >= 44.5f, "Tier 8 walkway reaches upper canopy");
+        for (int i = 1; i < tierYs.size(); i++) {
+            float gap = tierYs.get(i) - tierYs.get(i - 1);
+            assertTrue(gap > 4.0f && gap <= 6.0f,
+                "Consecutive vertical tier gap stays comfortable (" + gap + "u)");
+        }
+
+        // Verify all 10 Stage 2 barrels sit flush atop a Stage 2 platform and clear of spawn
+        List<Barrels> s2Barrels = room.createBarrels();
+        assertEqual(10, s2Barrels.size(), "Stage 2 places 10 barrels cleanly atop the dense walkways");
+        for (int i = 0; i < s2Barrels.size(); i++) {
+            Barrels b = s2Barrels.get(i);
+            boolean restsOnPlatform = false;
+            for (OneWayPlatform p : plats) {
+                Rectangle pb = p.getBounds();
+                if (Math.abs(b.getY() - (pb.y + pb.height)) < 0.05f
+                    && b.getX() >= pb.x
+                    && b.getX() + b.getCoreHitbox().width <= pb.x + pb.width) {
+                    restsOnPlatform = true;
+                    break;
+                }
+            }
+            assertTrue(restsOnPlatform, "Stage 2 barrel #" + i + " rests flush atop a walkway");
+        }
+
+        // Verify none of the 10 Stage 2 grapple anchors overlap any walkway (0.35u clearance)
+        List<GrapplePoint> grapples = room.createGrappleNetwork();
+        assertEqual(10, grapples.size(), "Stage 2 retains 10 spread-out grapple anchors");
+        Rectangle expandedPlat = new Rectangle();
+        for (int i = 0; i < grapples.size(); i++) {
+            Rectangle gb = grapples.get(i).getCoreHitbox();
+            boolean overlapsPlatform = false;
+            for (OneWayPlatform p : plats) {
+                Rectangle pb = p.getBounds();
+                expandedPlat.set(pb.x - 0.35f, pb.y - 0.35f, pb.width + 0.70f, pb.height + 0.70f);
+                if (expandedPlat.overlaps(gb)) {
+                    overlapsPlatform = true;
+                    break;
+                }
+            }
+            assertTrue(!overlapsPlatform, "Stage 2 grapple anchor #" + i + " stays in open air clear of platforms");
+        }
+
+        bm.clearAll();
+        fx.clearAll();
     }
 
     private static void assertNoTallInteriorWalls(BoxRoom room, String label) {

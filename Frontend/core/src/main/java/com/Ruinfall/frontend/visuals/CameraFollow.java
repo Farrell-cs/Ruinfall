@@ -65,16 +65,20 @@ public class CameraFollow {
     private final Vector2 scratchTargetPos = new Vector2();
     private final Vector2 scratchDesiredPos = new Vector2();
     private final Vector2 scratchCameraPos = new Vector2();
-    // Directional kick + trauma-based shake
+    public static final float MAX_TRAUMA = 0.72f;
+    private static final float TRAUMA_THROTTLE_WINDOW = 0.16f;
+
+    // Directional kick + trauma-based positional shake (no camera rotation)
     private final Vector2 shakeOffset = new Vector2();
     private final Vector2 shakeDirection = new Vector2();
     private float shakeTimer;
-    private float shakeDuration = 0.14f;
+    private float shakeDuration = 0.09f;
 
     private float trauma = 0.0f;
-    private float traumaDecay = 1.8f;
-    private float maxShakeOffset = 0.55f;
+    private float traumaDecay = 3.4f;
+    private float maxShakeOffset = 0.28f;
     private float shakeTime = 0.0f;
+    private float traumaThrottleTimer = 0.0f;
 
     // Clean position before shake is added (prevents shake drift)
     private final Vector2 baseCamPos = new Vector2();
@@ -188,6 +192,7 @@ public class CameraFollow {
         transitionTimer = 0.0f;
         shakeTimer = 0.0f;
         trauma = 0.0f;
+        traumaThrottleTimer = 0.0f;
         shakeOffset.setZero();
         currentLookAheadX = 0.0f;
         currentLookAheadY = 0.0f;
@@ -212,13 +217,30 @@ public class CameraFollow {
         if (scale <= 0f) return;
         shakeDirection.set(dir).nor();
         shakeTimer = shakeDuration * Math.min(1.0f, scale + 0.25f);
-        addTrauma(0.28f);
     }
 
     public void addTrauma(float amount) {
         float scale = GameSettings.getInstance().getVfxIntensity().getScreenShakeScale();
-        if (scale <= 0f) return;
-        trauma = MathUtils.clamp(trauma + amount * scale, 0.0f, 1.0f);
+        if (scale <= 0f || amount <= 0f) return;
+        float scaled = amount * scale;
+        if (traumaThrottleTimer > 0f) {
+            trauma = Math.min(MAX_TRAUMA, Math.max(trauma, scaled * 0.65f));
+            return;
+        }
+        trauma = MathUtils.clamp(Math.max(trauma, trauma * 0.45f + scaled), 0.0f, MAX_TRAUMA);
+        traumaThrottleTimer = TRAUMA_THROTTLE_WINDOW;
+    }
+
+    public float getTrauma() {
+        return trauma;
+    }
+
+    public float getMaxShakeOffset() {
+        return maxShakeOffset;
+    }
+
+    public float getTraumaDecay() {
+        return traumaDecay;
     }
 
     public void update(float dt) {
@@ -278,18 +300,21 @@ public class CameraFollow {
         }
         shakeOffset.setZero();
         shakeTime += dt;
+        if (traumaThrottleTimer > 0.0f) {
+            traumaThrottleTimer = Math.max(0.0f, traumaThrottleTimer - dt);
+        }
 
         if (shakeTimer > 0.0f) {
             shakeTimer -= dt;
             float damper = MathUtils.clamp(shakeTimer / shakeDuration, 0.0f, 1.0f);
-            float osc = MathUtils.sin((shakeDuration - shakeTimer) * 75.0f) * 0.18f * damper;
+            float osc = MathUtils.sin((shakeDuration - shakeTimer) * 55.0f) * 0.07f * damper;
             shakeOffset.add(shakeDirection.x * osc, shakeDirection.y * osc);
         }
 
         if (trauma > 0.0f) {
             float intensity = trauma * trauma;
-            float nx = MathUtils.sin(shakeTime * 67.0f) * 0.6f + MathUtils.cos(shakeTime * 113.0f) * 0.4f;
-            float ny = MathUtils.cos(shakeTime * 79.0f) * 0.6f + MathUtils.sin(shakeTime * 97.0f) * 0.4f;
+            float nx = MathUtils.sin(shakeTime * 42.0f) * 0.6f + MathUtils.cos(shakeTime * 71.0f) * 0.4f;
+            float ny = MathUtils.cos(shakeTime * 53.0f) * 0.6f + MathUtils.sin(shakeTime * 64.0f) * 0.4f;
             shakeOffset.add(nx * maxShakeOffset * intensity, ny * maxShakeOffset * intensity);
             trauma = Math.max(0.0f, trauma - traumaDecay * dt);
         }

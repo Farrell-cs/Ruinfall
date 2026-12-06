@@ -3,11 +3,13 @@ package com.Ruinfall.frontend.objects.Interactables;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.objects.patterns.BreakBehavior;
 import com.Ruinfall.frontend.states.SwingState;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 
 /**
@@ -21,6 +23,7 @@ public class ShieldPillar extends Rock {
     public static final float DEFAULT_HEIGHT = 3.0f;
 
     private float hitFlashTimer = 0f;
+    private final Color prevBatchColor = new Color();
 
     public ShieldPillar(float x, float baseY) {
         super(x, baseY, DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_HP, ItemType.LIFE, new Color(0.40f, 0.74f, 0.96f, 1f));
@@ -92,12 +95,71 @@ public class ShieldPillar extends Rock {
         return initialHealth > 0 ? health / (float) initialHealth : 0f;
     }
 
+    @Override
     public void render(SpriteBatch batch, Texture blockTexture) {
-        if (!active || batch == null || blockTexture == null) return;
-        Color prev = batch.getColor();
+        if (!active || batch == null) return;
+        prevBatchColor.set(batch.getColor());
         float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 3.4f + x);
         float ratio = getHealthRatio();
         boolean flashing = hitFlashTimer > 0f;
+
+        TextureRegion[] rockRegions = AssetManager.getInstance().getRockRegions();
+        if (rockRegions != null && rockRegions.length >= 6) {
+            if (blockTexture != null) {
+                float haloW = width * (2.2f + 0.22f * pulse);
+                float haloH = height * (1.28f + 0.08f * pulse);
+                batch.setColor(0.42f, 0.88f, 1.0f, (0.14f + 0.10f * pulse) * (0.5f + 0.5f * ratio));
+                batch.draw(blockTexture, getCenterX() - haloW * 0.5f, getCenterY() - haloH * 0.5f, haloW, haloH);
+
+                // Central glowing crystal energy core behind stacked stones
+                batch.setColor(flashing ? Color.WHITE : color);
+                batch.draw(blockTexture, getCenterX() - width * 0.14f, y + height * 0.12f, width * 0.28f, height * (0.72f * (0.45f + 0.55f * ratio)));
+            }
+
+            // Cycle to smaller / more fractured rock variants as HP drops (3 -> 2 -> 1)
+            float tint = flashing ? 1.0f : MathUtils.lerp(0.68f, 0.96f, ratio);
+            if (flashing) {
+                batch.setColor(Color.WHITE);
+            } else {
+                batch.setColor(tint * 0.78f, tint * 0.90f, Math.min(1f, tint * 1.05f), 1.0f);
+            }
+            if (health >= 3) {
+                drawRockSegment(batch, rockRegions[5], y, width * 1.15f, height * 0.42f);
+                drawRockSegment(batch, rockRegions[4], y + height * 0.30f, width * 0.96f, height * 0.36f);
+                drawRockSegment(batch, rockRegions[0], y + height * 0.58f, width * 0.80f, height * 0.32f);
+            } else if (health == 2) {
+                drawRockSegment(batch, rockRegions[4], y, width * 1.10f, height * 0.40f);
+                drawRockSegment(batch, rockRegions[1], y + height * 0.28f, width * 0.86f, height * 0.34f);
+            } else {
+                drawRockSegment(batch, rockRegions[2], y, width * 0.94f, height * 0.38f);
+            }
+
+            if (blockTexture != null) {
+                // Pulsing crystal capstone & tether beacon above rock stack
+                batch.setColor(0.62f, 0.94f, 1.0f, 0.88f + 0.12f * pulse);
+                float tip = width * (0.68f + 0.18f * ratio);
+                float tipBaseY = y + height * (0.28f + 0.58f * ratio);
+                batch.draw(
+                    blockTexture,
+                    getCenterX() - tip * 0.5f, tipBaseY,
+                    tip * 0.5f, tip * 0.5f,
+                    tip, tip,
+                    1f, 1f,
+                    45f,
+                    0, 0,
+                    blockTexture.getWidth(), blockTexture.getHeight(),
+                    false, false
+                );
+            }
+
+            batch.setColor(prevBatchColor);
+            return;
+        }
+
+        if (blockTexture == null) {
+            batch.setColor(prevBatchColor);
+            return;
+        }
 
         // Soft energy halo (stronger when healthy)
         float haloW = width * (2.1f + 0.2f * pulse);
@@ -127,7 +189,11 @@ public class ShieldPillar extends Rock {
         batch.draw(blockTexture, x + width * 0.18f, y + 0.55f, width * 0.2f, height - 1.25f);
 
         // Crystal tip (rotated diamond)
-        batch.setColor(flashing ? Color.WHITE : new Color(0.62f, 0.94f, 1.0f, 1f));
+        if (flashing) {
+            batch.setColor(Color.WHITE);
+        } else {
+            batch.setColor(0.62f, 0.94f, 1.0f, 1f);
+        }
         float tip = width * 0.95f;
         batch.draw(
             blockTexture,
@@ -149,6 +215,10 @@ public class ShieldPillar extends Rock {
                 batch.draw(blockTexture, x + width * 0.22f, y + height * 0.52f, width * 0.5f, 0.06f);
             }
         }
-        batch.setColor(prev);
+        batch.setColor(prevBatchColor);
+    }
+
+    private void drawRockSegment(SpriteBatch batch, TextureRegion reg, float segY, float segW, float segH) {
+        batch.draw(reg, getCenterX() - segW * 0.5f, segY, segW, segH);
     }
 }
