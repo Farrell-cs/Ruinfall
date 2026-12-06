@@ -23,6 +23,7 @@ import com.badlogic.gdx.math.Rectangle;
  */
 public class HomingOrb extends EntityShooter {
     public static final float DEFAULT_LIFESPAN = 6.0f;
+    public static final float DEFAULT_FIRE_INTERVAL = 2.4f;
     private static final Color CORE_GLOW_COLOR = new Color(1.0f, 0.86f, 1.0f, 0.95f);
 
     private final Color prevBatchColor = new Color();
@@ -33,7 +34,7 @@ public class HomingOrb extends EntityShooter {
     private final int maxHp = 2;
     private float lifeTimer = DEFAULT_LIFESPAN;
     private float fireTimer = 1.0f;
-    private final float fireInterval = 1.95f;
+    private float fireInterval = DEFAULT_FIRE_INTERVAL;
     private float hitFlashTimer = 0f;
 
     public HomingOrb(float x, float y, Rectangle arenaBounds) {
@@ -217,6 +218,14 @@ public class HomingOrb extends EntityShooter {
 
     public void setFireTimer(float fireTimer) {
         this.fireTimer = Math.max(0.05f, fireTimer);
+    }
+
+    public float getFireInterval() {
+        return fireInterval;
+    }
+
+    public void setFireInterval(float fireInterval) {
+        this.fireInterval = Math.max(0.25f, fireInterval);
     }
 
     public int getHp() {

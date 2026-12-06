@@ -317,7 +317,6 @@ public class EffectManager {
         bus.subscribe(GameEventBus.GameEvent.GRAPPLE_LATCHED, (event, payload) -> {
             if (payload instanceof PointPayload p) {
                 particles.emitBurst(p.x, p.y, 12, 3f, 9f, 5f, 4f, 0.12f, 0.22f, 0.18f, 0.30f, COL_GRAPPLE);
-                addTrauma(0.15f);
             }
         });
 
@@ -327,7 +326,6 @@ public class EffectManager {
                 float cy = s.getY() + s.getHeight() * 0.5f;
                 particles.emitBurst(cx, cy, 14, 3f, 10f, 2f, 28f, 0.14f, 0.28f, 0.30f, 0.55f, COL_ROCK_SHARD);
                 particles.emitBurst(cx, cy, 8, 1.5f, 4.5f, 4f, 0f, 0.25f, 0.45f, 0.25f, 0.45f, COL_ROCK_DUST);
-                addTrauma(0.22f);
             }
         });
 
@@ -336,7 +334,6 @@ public class EffectManager {
                 float cx = s.getX() + s.getWidth() * 0.5f;
                 float cy = s.getY() + s.getHeight() * 0.5f;
                 particles.emitBurst(cx, cy, 14, 3f, 10f, 2f, 22f, 0.12f, 0.24f, 0.28f, 0.50f, Color.CYAN);
-                addTrauma(0.20f);
             }
         });
 
@@ -344,7 +341,6 @@ public class EffectManager {
             if (payload instanceof Barrels.BarrelHitPayload p) {
                 particles.emitBurst(p.x, p.y, 7, 2.5f, 7.5f, 2.5f, 22f, 0.12f, 0.22f, 0.20f, 0.36f, COL_BARREL_WOOD);
                 particles.emitBurst(p.x, p.y, 6, 4.0f, 10.5f, 4.0f, 10f, 0.08f, 0.16f, 0.14f, 0.26f, COL_BARREL_GOLD);
-                addTrauma(0.08f);
             }
         });
 
@@ -355,7 +351,7 @@ public class EffectManager {
                 emitRingVfx(cx, cy, 0.4f, 4.5f, 0.22f, 0.28f, COL_BARREL_RING);
                 particles.emitBurst(cx, cy, 20, 4f, 14f, 3f, 5f, 0.18f, 0.36f, 0.28f, 0.52f, COL_BARREL_FIRE);
                 particles.emitBurst(cx, cy, 12, 3f, 11f, 1.5f, 26f, 0.16f, 0.30f, 0.35f, 0.65f, COL_BARREL_DARK);
-                addTrauma(0.55f);
+                addTrauma(0.42f);
                 triggerHitstop(0.045f);
                 triggerFlash(COL_BARREL_FLASH, 0.10f);
             }
@@ -371,7 +367,7 @@ public class EffectManager {
         bus.subscribe(GameEventBus.GameEvent.BOSS_DEATH_STARTED, (event, payload) -> {
             if (payload instanceof PointPayload p) {
                 emitRingVfx(p.x, p.y, 0.5f, 8.0f, 0.30f, 0.45f, Color.WHITE);
-                addTrauma(0.65f);
+                addTrauma(0.45f);
                 triggerHitstop(0.07f);
                 triggerFlash(COL_BOSS_DEATH_FLASH, 0.18f);
             }
@@ -382,7 +378,7 @@ public class EffectManager {
                 emitRingVfx(p.x, p.y, 0.8f, 14.0f, 0.38f, 0.60f, COL_BOSS_DEFEAT_RING);
                 particles.emitBurst(p.x, p.y, 40, 3f, 14f, 2.0f, -6f, 0.20f, 0.46f, 0.45f, 0.95f, Color.WHITE);
                 particles.emitBurst(p.x, p.y, 24, 2f, 10f, 2.5f, -8f, 0.18f, 0.38f, 0.50f, 1.0f, COL_BOSS_DEFEAT_GLOW);
-                addTrauma(0.90f);
+                addTrauma(0.60f);
                 triggerFlash(COL_BOSS_DEFEAT_FLASH, 0.22f);
             }
         });
@@ -392,7 +388,7 @@ public class EffectManager {
                 emitRingVfx(p.x, p.y, 0.35f, p.radius, 0.20f, 0.26f, COL_BOMB_RING);
                 particles.emitBurst(p.x, p.y, 22, 4f, 15f, 3f, 6f, 0.16f, 0.34f, 0.26f, 0.50f, COL_BOMB_FIRE);
                 particles.emitBurst(p.x, p.y, 10, 2f, 7f, 4f, -4f, 0.20f, 0.38f, 0.30f, 0.55f, COL_BOMB_SMOKE);
-                addTrauma(0.48f);
+                addTrauma(0.36f);
                 triggerHitstop(0.035f);
                 triggerFlash(COL_BOMB_FLASH, 0.08f);
             }
@@ -412,7 +408,6 @@ public class EffectManager {
                 float backAngle = MathUtils.atan2(-p.dirY, -p.dirX) * MathUtils.radiansToDegrees;
                 particles.emitDirectional(p.x, p.y, backAngle, 75f, 14, 3f, 10f, 2f, 22f, 0.22f, 0.45f, COL_TUNNEL_DIRT);
                 particles.emitBurst(p.x, p.y, 8, 1.5f, 5f, 4f, 0f, 0.30f, 0.50f, 0.25f, 0.45f, COL_TUNNEL_DUST);
-                addTrauma(0.25f);
             }
         });
 
@@ -421,7 +416,7 @@ public class EffectManager {
                 Color ringColor = (p.stageNumber >= 3) ? Color.MAGENTA : Color.GOLD;
                 emitRingVfx(p.x, p.y, 0.6f, 7.5f, 0.28f, 0.42f, ringColor);
                 particles.emitBurst(p.x, p.y, 32, 5f, 16f, 2.5f, 4f, 0.20f, 0.40f, 0.35f, 0.70f, ringColor);
-                addTrauma(0.85f);
+                addTrauma(0.45f);
                 triggerHitstop(0.055f);
                 scratchColor.set(ringColor.r, ringColor.g, ringColor.b, 0.35f);
                 triggerFlash(scratchColor, 0.14f);
@@ -432,7 +427,6 @@ public class EffectManager {
             if (payload instanceof PointPayload p) {
                 emitRingVfx(p.x, p.y, 0.3f, 3.2f, 0.18f, 0.25f, COL_STAGE2_TELE);
                 particles.emitBurst(p.x, p.y, 14, 3f, 9f, 4f, 0f, 0.14f, 0.28f, 0.18f, 0.32f, Color.GOLD);
-                addTrauma(0.22f);
             }
         });
 
@@ -443,7 +437,6 @@ public class EffectManager {
                 particles.emitDirectional(p.x, p.y, angleDeg, 55f, 6, 3f, 10f, 4f, 12f, 0.12f, 0.24f, COL_BOSS_HIT_GOLD);
                 if (p.melee) {
                     triggerHitstop(0.028f);
-                    addTrauma(0.14f);
                 }
             }
         });
@@ -508,7 +501,6 @@ public class EffectManager {
                     );
                 }
                 emitRingVfx(p.x, p.y, 0.15f, 1.15f, 0.10f, 0.16f, COL_DEFLECT_RING);
-                addTrauma(0.05f);
             }
         });
 
@@ -517,7 +509,7 @@ public class EffectManager {
                 emitRingVfx(p.x, p.y, 0.5f, 9.0f, 0.32f, 0.50f, COL_SHIELD_SHATTER);
                 particles.emitBurst(p.x, p.y, 36, 4f, 15f, 2.4f, 6f, 0.22f, 0.52f, 0.20f, 0.48f, COL_SHIELD_BURST);
                 particles.emitBurst(p.x, p.y, 18, 3f, 10f, 2.8f, 2f, 0.20f, 0.44f, 0.30f, 0.60f, Color.WHITE);
-                addTrauma(0.70f);
+                addTrauma(0.52f);
                 triggerHitstop(0.06f);
                 triggerFlash(COL_SHIELD_FLASH, 0.14f);
             }
@@ -526,7 +518,6 @@ public class EffectManager {
         bus.subscribe(GameEventBus.GameEvent.SHIELD_PILLAR_HIT, (event, payload) -> {
             if (payload instanceof PointPayload p) {
                 particles.emitBurst(p.x, p.y, 8, 2.5f, 8f, 3f, 18f, 0.14f, 0.28f, 0.16f, 0.32f, COL_PILLAR_HIT);
-                addTrauma(0.12f);
             }
         });
 
@@ -535,7 +526,7 @@ public class EffectManager {
                 emitRingVfx(p.x, p.y, 0.3f, 3.4f, 0.20f, 0.30f, COL_SHIELD_SHATTER);
                 particles.emitBurst(p.x, p.y, 20, 3f, 11f, 2.4f, 22f, 0.20f, 0.46f, 0.26f, 0.52f, COL_PILLAR_SHARD);
                 particles.emitBurst(p.x, p.y, 10, 2f, 7f, 3f, 4f, 0.22f, 0.40f, 0.22f, 0.40f, Color.WHITE);
-                addTrauma(0.42f);
+                addTrauma(0.36f);
                 triggerHitstop(0.04f);
             }
         });
@@ -553,7 +544,6 @@ public class EffectManager {
                 emitRingVfx(p.x, p.y, 0.3f, p.arrival ? 3.6f : 2.4f, 0.20f, 0.26f, c);
                 particles.emitBurst(p.x, p.y, p.arrival ? 22 : 12, 3f, p.arrival ? 12f : 7f, 2.6f, 0f, 0.18f, 0.40f, 0.16f, 0.34f, c);
                 if (p.arrival) {
-                    addTrauma(0.38f);
                     triggerFlash(COL_BLINK_FLASH, 0.08f);
                 }
             }
@@ -583,7 +573,7 @@ public class EffectManager {
                         true
                     );
                 }
-                addTrauma(0.24f);
+                addTrauma(0.26f);
             }
         });
 
@@ -594,7 +584,7 @@ public class EffectManager {
                 particles.emitBurst(p.x, p.y, 26, 5.5f, 17.5f, 2.5f, 0f, 0.16f, 0.34f, 0.14f, 0.28f, COL_ULT_BURST);
                 particles.emitBurst(p.x, p.y, 16, 4.0f, 14.0f, 3.0f, 0f, 0.14f, 0.28f, 0.12f, 0.24f, Color.GOLD);
                 triggerHitstop(0.055f);
-                addTrauma(0.55f);
+                addTrauma(0.45f);
                 triggerFlash(COL_ULT_FLASH, 0.12f);
             }
         });
@@ -617,7 +607,7 @@ public class EffectManager {
             if (payload instanceof PointPayload p) {
                 emitRingVfx(p.x, p.y, 0.35f, 4.2f, 0.22f, 0.28f, COL_MOUTH_GRAB);
                 particles.emitBurst(p.x, p.y, 16, 4f, 12f, 2.8f, 4f, 0.16f, 0.32f, 0.18f, 0.36f, COL_MOUTH_GRAB);
-                addTrauma(0.55f);
+                addTrauma(0.32f);
                 triggerHitstop(0.055f);
             }
         });
@@ -630,7 +620,7 @@ public class EffectManager {
                 particles.emitDirectional(p.x, p.y, outDeg + 180f, 85f, 14, 3f, 12f, 2.2f, 20f, 0.24f, 0.50f, COL_CARRY_CRYSTAL);
                 particles.emitBurst(p.x, p.y, 18, 3f, 11f, 3.5f, 4f, 0.20f, 0.44f, 0.22f, 0.42f, COL_BREACH_GLOW);
                 triggerHitstop(0.08f);
-                addTrauma(0.90f);
+                addTrauma(0.58f);
             }
         });
 
@@ -641,7 +631,7 @@ public class EffectManager {
                 particles.emitDirectional(p.x, p.y, 90f, 75f, 16, 4f, 14f, 2.0f, 22f, 0.24f, 0.52f, COL_CARRY_CRYSTAL);
                 particles.emitBurst(p.x, p.y, 20, 4f, 13f, 3.0f, 4f, 0.22f, 0.48f, 0.22f, 0.44f, COL_VOLCANIC_GOLD);
                 triggerHitstop(0.09f);
-                addTrauma(0.95f);
+                addTrauma(0.62f);
             }
         });
 
@@ -651,7 +641,7 @@ public class EffectManager {
                 emitRingVfx(p.x, p.y, 0.5f, 9.5f, 0.32f, 0.44f, COL_VOLCANIC_RING);
                 particles.emitBurst(p.x, p.y, 38, 5f, 19f, 2.2f, -4f, 0.28f, 0.65f, 0.22f, 0.50f, COL_VOLCANIC_FIRE);
                 particles.emitBurst(p.x, p.y, 20, 4f, 15f, 2.8f, -6f, 0.24f, 0.55f, 0.18f, 0.42f, COL_VOLCANIC_GOLD);
-                addTrauma(0.95f);
+                addTrauma(0.55f);
             }
         });
 
@@ -659,7 +649,7 @@ public class EffectManager {
             if (payload instanceof PointPayload p) {
                 emitRingVfx(p.x, p.y, 0.3f, 3.2f, 0.20f, 0.28f, COL_LAVA_RING);
                 particles.emitDirectional(p.x, p.y, 90f, 75f, 18, 4f, 14f, 2.2f, 22f, 0.20f, 0.45f, COL_BOMB_FIRE);
-                addTrauma(0.65f);
+                addTrauma(0.48f);
                 triggerFlash(COL_LAVA_FLASH, 0.22f);
             }
         });
@@ -735,14 +725,12 @@ public class EffectManager {
     public void onBossSegmentDissolve(float x, float y) {
         particles.emitDirectional(x, y, 90f, 55f, 8, 3.0f, 9.5f, 1.8f, -5.0f, 0.22f, 0.55f, Color.WHITE);
         particles.emitDirectional(x, y, 90f, 70f, 5, 2.0f, 7.0f, 2.0f, -6.5f, 0.18f, 0.65f, COL_DISSOLVE);
-        addTrauma(0.14f);
     }
 
     public void onBarrierTileShatter(float x, float y, boolean volcanic) {
         Color shard = volcanic ? COL_VOLCANIC_FIRE : COL_CARRY_CRYSTAL;
         particles.emitBurst(x, y, 10, 4f, 14f, 2.0f, 20f, 0.22f, 0.48f, 0.18f, 0.36f, COL_BREACH_OUT);
         particles.emitBurst(x, y, 6, 3f, 11f, 2.5f, 16f, 0.18f, 0.42f, 0.16f, 0.32f, shard);
-        addTrauma(0.28f);
     }
 
     public void onBossCarryRumbleTick(float x, float y, boolean volcanic) {
@@ -755,7 +743,6 @@ public class EffectManager {
             MathUtils.random(-1.2f, 1.2f),
             3.0f, 4.0f, 0.20f, 0.22f, 0.38f, COL_BREACH_IN
         );
-        addTrauma(0.08f);
     }
 
     /**

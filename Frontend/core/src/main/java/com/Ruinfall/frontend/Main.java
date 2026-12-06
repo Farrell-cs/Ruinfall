@@ -255,9 +255,6 @@ public class Main extends ApplicationAdapter {
             @Override
             public void onLanded(float impactSpeed) {
                 visuals.onLanded(impactSpeed);
-                if (impactSpeed > 18.0f) {
-                    cameraFollow.addTrauma(0.22f);
-                }
             }
 
             @Override
@@ -496,7 +493,6 @@ public class Main extends ApplicationAdapter {
         bus.subscribe(GameEventBus.GameEvent.BOSS_MOUTH_GRAB, (event, payload) -> {
             if (inStage2) {
                 vfx.triggerHitStop(0.06f);
-                cameraFollow.addTrauma(0.65f);
                 showBanner("DRAGON GRAB!", "BRACE FOR IMPACT!", 1.8f);
             }
         });
@@ -506,6 +502,7 @@ public class Main extends ApplicationAdapter {
                 for (int i = 0; i < stage2GrapplePoints.size(); i++) {
                     stage2GrapplePoints.get(i).destroy();
                 }
+                player.setGrappleNetwork(null);
                 player.setNearbyGrapplePoint(null);
                 stage2SpikeHazards.clear();
                 stage2LavaHazards.clear();
@@ -546,14 +543,12 @@ public class Main extends ApplicationAdapter {
                     cameraFollow.updateWorldBounds(boxRoom.getOuterBounds(), viewport);
                 }
                 vfx.triggerHitStop(0.08f);
-                cameraFollow.addTrauma(0.90f);
                 showBanner("WALL BREACHED!", "DRAGGED INTO THE CRYSTAL ABYSS", 2.8f);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_FLOOR_BREACH, (event, payload) -> {
             if (inStage2) {
                 vfx.triggerHitStop(0.08f);
-                cameraFollow.addTrauma(0.95f);
                 showBanner("FLOOR SHATTERED!", "PLUNGING INTO THE VOLCANIC CORE", 2.8f);
             }
         });
@@ -598,7 +593,6 @@ public class Main extends ApplicationAdapter {
             if (inStage2 && boxRoom != null) {
                 boxRoom.setVolcanicTheme(true);
                 atmosphere.setVolcanicTheme(true);
-                cameraFollow.addTrauma(0.90f);
                 showBanner("VOLCANIC AWAKENING", "STAGE 3 — DESTROY THE SHIELD PILLARS!", 3.6f);
             }
         });
@@ -666,6 +660,11 @@ public class Main extends ApplicationAdapter {
         EffectManager.getInstance().clearAll();
 
         LushCaveStage.Room startRoom = stage.findRoomAt(-10.5f, 5.2f);
+        List<GrapplePoint> stage1Grapples = stage.getGrapplePoints();
+        for (int i = 0, n = stage1Grapples.size(); i < n; i++) {
+            stage1Grapples.get(i).resetCooldown();
+        }
+        player.setGrappleNetwork(stage1Grapples);
         player.getMotor().setSolids(stage.getBlocks());
         player.resetHealth();
         playerHurtCooldown = 0f;
@@ -754,7 +753,7 @@ public class Main extends ApplicationAdapter {
                 bounds.x + 14.0f,
                 bounds.y + bounds.height * 0.5f,
                 "Eocaecilia",
-                300,
+                FakeDragon.DEFAULT_MAX_HP,
                 bounds
         );
         dragon.setArenaStalactites(stage2Stalactites);
@@ -790,7 +789,7 @@ public class Main extends ApplicationAdapter {
 
         float px = player.getMotor().getPosition().x;
         float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
-        cameraFollow.addTrauma(0.85f);
+        cameraFollow.addTrauma(0.55f);
         emitSparkBurst(px, py, COLOR_DEATH_RED, COLOR_DEATH_CYAN_FADE, 26);
         showBanner("DEFEATED", "RETRYING FROM STAGE " + retryStage, 1.5f);
         vfx.triggerDeathBurst(px, py, 1.0f, this::executeBossRetry);
@@ -1194,26 +1193,26 @@ public class Main extends ApplicationAdapter {
         atmosphere.render(batch, blockTexture, camera);
         stage.render(batch, blockTexture);
 
-        for (GrapplePoint gp : stage.getGrapplePoints()) {
+        List<GrapplePoint> stage1Grapples = stage.getGrapplePoints();
+        for (int i = 0, n = stage1Grapples.size(); i < n; i++) {
+            GrapplePoint gp = stage1Grapples.get(i);
             gp.render(batch, blockTexture);
             gp.renderTether(batch, blockTexture, px, py);
         }
 
         for (Stalactite s : stage.getStalactites()) {
             if (s.isActive()) {
-                batch.setColor(s.getColor() != null ? s.getColor() : Color.GRAY);
-                batch.draw(blockTexture, s.getX(), s.getY(), s.getWidth(), s.getHeight());
+                s.render(batch, blockTexture);
             }
         }
 
         for (Rock r : stage.getBreakables()) {
-            if (r.isActive()) {
-                if (r instanceof Barrels barrel) {
+            if (r instanceof Barrels barrel) {
+                if (barrel.isActive() || barrel.isPlayingBreakAnim()) {
                     barrel.render(batch, blockTexture);
-                } else {
-                    batch.setColor(r.getColor() != null ? r.getColor() : Color.DARK_GRAY);
-                    batch.draw(blockTexture, r.getX(), r.getY(), r.getWidth(), r.getHeight());
                 }
+            } else if (r.isActive()) {
+                r.render(batch, blockTexture);
             }
         }
 
@@ -1245,44 +1244,26 @@ public class Main extends ApplicationAdapter {
         stage2FgParticles.render(batch, camera);
         batch.setColor(Color.WHITE);
 
-        for (GrapplePoint gp : stage2GrapplePoints) {
-            gp.render(batch, blockTexture);
+        for (int i = 0, n = stage2GrapplePoints.size(); i < n; i++) {
+            stage2GrapplePoints.get(i).render(batch, blockTexture);
         }
-        for (GrapplePoint gp : stage2GrapplePoints) {
-            gp.renderTether(batch, blockTexture, playerCenterX, playerCenterY);
+        for (int i = 0, n = stage2GrapplePoints.size(); i < n; i++) {
+            stage2GrapplePoints.get(i).renderTether(batch, blockTexture, playerCenterX, playerCenterY);
         }
 
         for (Stalactite s : stage2Stalactites) {
-            if (!s.isActive()) continue;
-            if (s instanceof CrystalStalactite crystal) {
-                crystal.render(batch, blockTexture);
-                continue;
-            }
-            batch.setColor(s.getColor() != null ? s.getColor() : Color.GRAY);
-            if (s instanceof RegeneratingStalactite rs) {
-                float scale = rs.getRenderScale();
-                if (scale > 0.01f) {
-                    float scaledW = s.getWidth() * scale;
-                    float scaledH = s.getHeight() * scale;
-                    float drawX = s.getX() + (s.getWidth() - scaledW) * 0.5f;
-                    float drawY = (s.getY() + s.getHeight()) - scaledH;
-                    batch.draw(blockTexture, drawX, drawY, scaledW, scaledH);
-                }
-            } else {
-                batch.draw(blockTexture, s.getX(), s.getY(), s.getWidth(), s.getHeight());
+            if (s.isActive()) {
+                s.render(batch, blockTexture);
             }
         }
 
         for (Rock r : stage2Breakables) {
-            if (r.isActive()) {
-                if (r instanceof Barrels barrel) {
+            if (r instanceof Barrels barrel) {
+                if (barrel.isActive() || barrel.isPlayingBreakAnim()) {
                     barrel.render(batch, blockTexture);
-                } else if (r instanceof ShieldPillar pillar) {
-                    pillar.render(batch, blockTexture);
-                } else {
-                    batch.setColor(r.getColor() != null ? r.getColor() : Color.DARK_GRAY);
-                    batch.draw(blockTexture, r.getX(), r.getY(), r.getWidth(), r.getHeight());
                 }
+            } else if (r.isActive()) {
+                r.render(batch, blockTexture);
             }
         }
 
@@ -1389,6 +1370,8 @@ public class Main extends ApplicationAdapter {
         for (Rock r : stage.getBreakables()) {
             if (r.isActive()) {
                 r.update(dt);
+            } else if (r instanceof Barrels barrel) {
+                barrel.tickBreakAnim(dt);
             }
         }
 
@@ -1576,6 +1559,10 @@ public class Main extends ApplicationAdapter {
     private void resetRoomState(LushCaveStage.Room room) {
         if (room == null) return;
         stage.resetRoomInteractables(room);
+        List<GrapplePoint> stage1Grapples = stage.getGrapplePoints();
+        for (int i = 0, n = stage1Grapples.size(); i < n; i++) {
+            stage1Grapples.get(i).resetCooldown();
+        }
 
         Iterator<Map.Entry<Stalactite, Float>> timerIt = arenaStalactiteRespawnTimers.entrySet().iterator();
         while (timerIt.hasNext()) {
@@ -1600,7 +1587,7 @@ public class Main extends ApplicationAdapter {
         player.takeDamage(1);
         vfx.triggerHitStop(0.07f);
         vfx.triggerScreenFlash(COLOR_HURT_FLASH, 0.35f, 0.2f);
-        cameraFollow.addTrauma(0.55f);
+        cameraFollow.addTrauma(0.42f);
 
         float px = player.getMotor().getPosition().x;
         float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
@@ -1610,7 +1597,7 @@ public class Main extends ApplicationAdapter {
         player.getVelocity().set(pushDir * 9.0f, 7.5f);
 
         if (player.getHp() <= 0) {
-            cameraFollow.addTrauma(0.85f);
+            cameraFollow.addTrauma(0.55f);
             emitSparkBurst(px, py, COLOR_DEATH_RED, COLOR_DEATH_CYAN_FADE, 26);
             LushCaveStage.Room currentRoom = stage.findRoomAt(px, py);
             boolean inBossArena = stage.isArenaLocked()
@@ -1777,9 +1764,7 @@ public class Main extends ApplicationAdapter {
                 if (shattered > 0) {
                     player.getMotor().setSolids(boxRoom.getBlocks());
                     fakeDragon.setArenaSolids(boxRoom.getBlocks());
-                    cameraFollow.addTrauma(0.35f);
                 }
-                cameraFollow.addTrauma(dt * 0.65f);
             }
             bossSession.recordStage(fakeDragon.getCurrentStage());
             syncShieldPillars();
@@ -2329,8 +2314,12 @@ public class Main extends ApplicationAdapter {
     private void populateStage2ArenaEntities() {
         stage2GrapplePoints.clear();
         stage2GrapplePoints.addAll(boxRoom.createGrappleNetwork());
+        player.setGrappleNetwork(stage2GrapplePoints);
+        player.setNearbyGrapplePoint(null);
 
         stage2Stalactites.clear();
+        BoxRoom.ArenaLayout layout = boxRoom.getCurrentLayout();
+        boolean isVolcanic = (layout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
         float arenaMinY = boxRoom.getActiveArenaMinY();
         float centerX = boxRoom.getActiveArenaMinX() + boxRoom.getActiveArenaWidth() * 0.5f;
         float[] stalactiteLaneXs = {centerX - 28.0f, centerX, centerX + 28.0f};
@@ -2340,11 +2329,13 @@ public class Main extends ApplicationAdapter {
             rs.configureRandomization(1.6f, 0.35f, 1.0f, 4.5f, 8.5f, 2.0f);
             rs.setSolids(boxRoom.getBlocks());
             rs.setMinFloorY(arenaMinY);
+            rs.setVolcanicTint(isVolcanic);
             stage2Stalactites.add(rs);
         }
         List<CrystalStalactite> crystals = boxRoom.createCrystalStalactites();
         for (int i = 0; i < crystals.size(); i++) {
             crystals.get(i).setMinFloorY(arenaMinY);
+            crystals.get(i).setVolcanicTint(isVolcanic);
         }
         stage2Stalactites.addAll(crystals);
 
@@ -2355,8 +2346,7 @@ public class Main extends ApplicationAdapter {
 
         stage2SpikeHazards.clear();
         stage2LavaHazards.clear();
-        BoxRoom.ArenaLayout layout = boxRoom.getCurrentLayout();
-        if (layout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM) {
+        if (isVolcanic) {
             stage2LavaHazards.addAll(boxRoom.createLavaHazards());
         } else {
             stage2SpikeHazards.addAll(boxRoom.createSpikeHazards(generatedBarrels, stage2GrapplePoints));
@@ -2367,16 +2357,20 @@ public class Main extends ApplicationAdapter {
     }
 
     private void updateGrappleNetwork(List<GrapplePoint> grapples, float dt, float px, float py) {
+        player.setGrappleNetwork(grapples);
         GrapplePoint activeTarget = player.getGrappleState().getActiveTarget();
         GrapplePoint bestCandidate = null;
         float bestDistSq = Float.MAX_VALUE;
 
-        for (GrapplePoint gp : grapples) {
+        for (int i = 0, n = grapples.size(); i < n; i++) {
+            GrapplePoint gp = grapples.get(i);
             gp.update(dt);
             gp.checkPlayerRange(px, py);
             gp.setTargeted(false);
 
-            if (gp.canGrapple()) {
+            if (gp.getState() != GrapplePoint.GrappleState.ACTIVE
+                && gp.canGrapple()
+                && !gp.isRecentlyUsed()) {
                 float distSq = gp.distanceSquaredTo(px, py);
                 if (distSq < bestDistSq) {
                     bestDistSq = distSq;

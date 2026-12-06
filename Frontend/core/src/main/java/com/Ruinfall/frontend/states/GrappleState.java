@@ -64,8 +64,11 @@ public class GrappleState extends PlayerState {
     @Override
     public void exit() {
         if (targetPoint != null) {
-            targetPoint.release();
+            GrapplePoint released = targetPoint;
             targetPoint = null;
+            released.release();
+            released.markRecentlyUsed();
+            player.onGrappleReleased(released);
         }
     }
 

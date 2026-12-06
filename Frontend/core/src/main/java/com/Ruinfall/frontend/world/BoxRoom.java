@@ -25,7 +25,7 @@ import java.util.Random;
 /**
  * Multi-chamber boss arena builder supporting three physically connected configurations for Eocaecilia:
  * 1) STAGE_1_CRYSTAL_CAVERN  ([-48, 48] x [0, 32]) — Wide open Crystal Cave dome with low plateaus, spike pits & 4 staggered mid platforms.
- * 2) STAGE_2_CRYSTAL_CHAMBER ([50.5, 154.5] x [0, 38]) — Open multi-lane Crystal Cave flight chamber with 3 platform rows, 7 barrels & zero tall walls.
+ * 2) STAGE_2_CRYSTAL_CHAMBER ([50.5, 154.5] x [0, 56]) — Tall vertical Crystal Cave flight chamber with 8 dense platform tiers (20 long walkways), 10 barrels, 10 spread-out grapples & zero tall walls.
  * 3) STAGE_3_VOLCANIC_SANCTUM ([54.5, 150.5] x [-36.5, -2.5]) — Symmetrical Volcanic Core sanctum with insta-kill LavaHazard chasms, bridge islands & 4 ShieldPillars.
  */
 public class BoxRoom {
@@ -51,7 +51,7 @@ public class BoxRoom {
     public static final float STAGE2_MIN_X = 50.5f;
     public static final float STAGE2_MIN_Y = 0.0f;
     public static final float STAGE2_WIDTH = 104.0f;
-    public static final float STAGE2_HEIGHT = 38.0f;
+    public static final float STAGE2_HEIGHT = 56.0f;
     public static final float STAGE2_CENTER_X = STAGE2_MIN_X + STAGE2_WIDTH * 0.5f; // 102.5f
 
     public static final float STAGE3_WIDTH = 96.0f;
@@ -440,10 +440,10 @@ public class BoxRoom {
     }
 
     /**
-     * Layout 2 (Stage 2 — Crystal Chamber, east of Chamber 1 at [50.5, 154.5] x [0, 38]):
-     * Open multi-lane Crystal Cave flight chamber with zero tall interior walls, isolated flat landing
-     * shelves (so falling SlimeHazard puddles never coat every route), 3 clean platform rows, and
-     * wide horizontal/diagonal corridors for dodging 80-112 u/s blitzes while luring into barrels.
+     * Layout 2 (Stage 2 — Crystal Chamber, east of Chamber 1 at [50.5, 154.5] x [0, 56]):
+     * Tall vertical Crystal Cave flight chamber with zero tall interior walls, generous flat landing
+     * shelves (so falling SlimeHazard puddles never coat every route), 20 long continuous walkways
+     * across 8 dense vertical tiers (5.5u apart), and wide flight chutes up into the canopy.
      */
     private void buildStage2CrystalChamber(boolean openWestWallForEntry, boolean withFloorShaftBarrier) {
         if (!openWestWallForEntry) {
@@ -463,14 +463,14 @@ public class BoxRoom {
             openWestWallForEntry, false, withFloorShaftBarrier, false
         );
 
-        // 3 isolated crystal-stone landing shelves separated by 2 sunken SpikeHazard pits (zero tall dividers)
-        addFloorPlateau(STAGE2_MIN_X, STAGE2_MIN_Y, 18.0f, 1.8f, PLATEAU_COLOR);
+        // 3 crystal-stone landing shelves separated by 2 sunken SpikeHazard pits (zero tall dividers)
+        addFloorPlateau(STAGE2_MIN_X, STAGE2_MIN_Y, 22.0f, 1.8f, PLATEAU_COLOR);
         if (!withFloorShaftBarrier) {
-            spikePitRects.add(new Rectangle(cx - 34.0f, STAGE2_MIN_Y, 22.0f, 0.45f));
-            addFloorPlateau(cx - 12.0f, STAGE2_MIN_Y, 24.0f, 1.8f, PLATEAU_COLOR);
-            spikePitRects.add(new Rectangle(cx + 12.0f, STAGE2_MIN_Y, 22.0f, 0.45f));
+            spikePitRects.add(new Rectangle(cx - 30.0f, STAGE2_MIN_Y, 16.0f, 0.45f));
+            addFloorPlateau(cx - 14.0f, STAGE2_MIN_Y, 28.0f, 1.8f, PLATEAU_COLOR);
+            spikePitRects.add(new Rectangle(cx + 14.0f, STAGE2_MIN_Y, 16.0f, 0.45f));
         } else {
-            addFloorPlateau(cx - 12.0f, STAGE2_MIN_Y, 12.0f - FLOOR_SHAFT_HALF_W, 1.8f, PLATEAU_COLOR);
+            addFloorPlateau(cx - 14.0f, STAGE2_MIN_Y, 14.0f - FLOOR_SHAFT_HALF_W, 1.8f, PLATEAU_COLOR);
             addBreakawayWallTiles(
                 cx - FLOOR_SHAFT_HALF_W,
                 STAGE2_MIN_Y - WALL_THICKNESS,
@@ -479,22 +479,46 @@ public class BoxRoom {
                 4, 2,
                 BREAKAWAY_STONE_COLOR
             );
-            addFloorPlateau(cx + FLOOR_SHAFT_HALF_W, STAGE2_MIN_Y, 12.0f - FLOOR_SHAFT_HALF_W, 1.8f, PLATEAU_COLOR);
+            addFloorPlateau(cx + FLOOR_SHAFT_HALF_W, STAGE2_MIN_Y, 14.0f - FLOOR_SHAFT_HALF_W, 1.8f, PLATEAU_COLOR);
         }
-        addFloorPlateau(STAGE2_MIN_X + STAGE2_WIDTH - 18.0f, STAGE2_MIN_Y, 18.0f, 1.8f, PLATEAU_COLOR);
+        addFloorPlateau(STAGE2_MIN_X + STAGE2_WIDTH - 22.0f, STAGE2_MIN_Y, 22.0f, 1.8f, PLATEAU_COLOR);
 
-        // 3 clean, isolated floating platform rows with wide horizontal & diagonal blitz lanes
-        addPlatform(cx - 32.0f, 8.0f, 10.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
-        addPlatform(cx - 6.0f, 8.0f, 12.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
-        addPlatform(cx + 22.0f, 8.0f, 10.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        // 20 long walkable platforms across 8 dense vertical tiers (5.5u vertical spacing, zero tall walls)
+        // Tier 1 (low: y = 6.5) — twin 36u walkways framing the center floor shaft/spawn lane
+        addPlatform(cx - 46.0f, 6.5f, 36.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx + 10.0f, 6.5f, 36.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
 
-        addPlatform(cx - 42.0f, 16.0f, 9.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
-        addPlatform(cx - 17.5f, 16.0f, 9.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
-        addPlatform(cx + 8.5f, 16.0f, 9.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
-        addPlatform(cx + 33.0f, 16.0f, 9.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        // Tier 2 (lower: y = 12.0) — 40u center grand runway + 22u outer wings
+        addPlatform(cx - 50.0f, 12.0f, 22.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx - 20.0f, 12.0f, 40.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx + 28.0f, 12.0f, 22.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
 
-        addPlatform(cx - 30.0f, 24.0f, 10.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
-        addPlatform(cx + 20.0f, 24.0f, 10.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        // Tier 3 (lower-mid: y = 17.5) — twin 36u walkways
+        addPlatform(cx - 46.0f, 17.5f, 36.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx + 10.0f, 17.5f, 36.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+
+        // Tier 4 (mid: y = 23.0) — 40u center grand runway + 22u outer wings
+        addPlatform(cx - 50.0f, 23.0f, 22.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx - 20.0f, 23.0f, 40.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx + 28.0f, 23.0f, 22.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+
+        // Tier 5 (mid-high: y = 28.5) — twin 36u walkways
+        addPlatform(cx - 46.0f, 28.5f, 36.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx + 10.0f, 28.5f, 36.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+
+        // Tier 6 (upper-mid: y = 34.0) — 40u center grand runway + 22u outer wings
+        addPlatform(cx - 50.0f, 34.0f, 22.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx - 20.0f, 34.0f, 40.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx + 28.0f, 34.0f, 22.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+
+        // Tier 7 (upper: y = 39.5) — twin 36u walkways
+        addPlatform(cx - 46.0f, 39.5f, 36.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx + 10.0f, 39.5f, 36.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+
+        // Tier 8 (high canopy: y = 45.0) — 44u grand canopy runway + 20u outer canopy wings
+        addPlatform(cx - 48.0f, 45.0f, 20.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx - 22.0f, 45.0f, 44.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
+        addPlatform(cx + 28.0f, 45.0f, 20.0f, PLATFORM_HEIGHT, PLATFORM_COLOR);
     }
 
     /**
@@ -761,10 +785,20 @@ public class BoxRoom {
         float minY = activeArenaMinY;
 
         if (currentLayout == ArenaLayout.STAGE_2_CRYSTAL_CHAMBER) {
-            anchors.add(EntityFactory.createGrapplePoint(cx - 21.0f - half, minY + 11.8f - half, nodeSize, nodeSize, 10.5f, true));
-            anchors.add(EntityFactory.createGrapplePoint(cx + 21.0f - half, minY + 11.8f - half, nodeSize, nodeSize, 10.5f, true));
-            anchors.add(EntityFactory.createGrapplePoint(cx - 14.0f - half, minY + 21.0f - half, nodeSize, nodeSize, 10.6f, true));
-            anchors.add(EntityFactory.createGrapplePoint(cx + 14.0f - half, minY + 21.0f - half, nodeSize, nodeSize, 10.6f, true));
+            // 10 high-visibility aerial grapple anchors centered cleanly in vertical chutes & open air across 4 tiers
+            anchors.add(EntityFactory.createGrapplePoint(cx - 24.0f - half, minY + 9.5f - half, nodeSize, nodeSize, 11.0f, true));
+            anchors.add(EntityFactory.createGrapplePoint(cx + 24.0f - half, minY + 9.5f - half, nodeSize, nodeSize, 11.0f, true));
+
+            anchors.add(EntityFactory.createGrapplePoint(cx - 38.0f - half, minY + 20.5f - half, nodeSize, nodeSize, 11.2f, true));
+            anchors.add(EntityFactory.createGrapplePoint(cx - half, minY + 18.0f - half, nodeSize, nodeSize, 11.2f, true));
+            anchors.add(EntityFactory.createGrapplePoint(cx + 38.0f - half, minY + 20.5f - half, nodeSize, nodeSize, 11.2f, true));
+
+            anchors.add(EntityFactory.createGrapplePoint(cx - 24.0f - half, minY + 34.0f - half, nodeSize, nodeSize, 11.4f, true));
+            anchors.add(EntityFactory.createGrapplePoint(cx + 24.0f - half, minY + 34.0f - half, nodeSize, nodeSize, 11.4f, true));
+
+            anchors.add(EntityFactory.createGrapplePoint(cx - 38.0f - half, minY + 48.5f - half, nodeSize, nodeSize, 11.4f, true));
+            anchors.add(EntityFactory.createGrapplePoint(cx - half, minY + 49.0f - half, nodeSize, nodeSize, 11.4f, true));
+            anchors.add(EntityFactory.createGrapplePoint(cx + 38.0f - half, minY + 48.5f - half, nodeSize, nodeSize, 11.4f, true));
             return anchors;
         }
 
@@ -847,14 +881,22 @@ public class BoxRoom {
 
         if (currentLayout == ArenaLayout.STAGE_2_CRYSTAL_CHAMBER) {
             float[] bxCoords = {
-                cx - 27.7f, cx - 0.7f, cx + 26.3f,
-                cx - 13.7f, cx + 12.3f,
-                cx - 25.7f, cx + 24.3f
+                cx - 28.0f, cx + 26.6f,
+                cx - 0.7f,
+                cx - 28.0f, cx + 26.6f,
+                cx - 0.7f,
+                cx - 28.0f, cx + 26.6f,
+                cx - 0.7f,
+                cx - 0.7f
             };
             float[] byCoords = {
-                minY + 8.5f, minY + 8.5f, minY + 8.5f,
-                minY + 16.5f, minY + 16.5f,
-                minY + 24.5f, minY + 24.5f
+                minY + 7.0f, minY + 7.0f,
+                minY + 12.5f,
+                minY + 18.0f, minY + 18.0f,
+                minY + 23.5f,
+                minY + 29.0f, minY + 29.0f,
+                minY + 34.5f,
+                minY + 45.5f
             };
             for (int i = 0; i < bxCoords.length; i++) {
                 Barrels b = EntityFactory.createBarrel(bxCoords[i], byCoords[i], true);
@@ -941,10 +983,12 @@ public class BoxRoom {
         float cy = minY + activeArenaHeight - 1.6f;
 
         if (currentLayout == ArenaLayout.STAGE_2_CRYSTAL_CHAMBER) {
-            crystals.add(EntityFactory.createCrystalStalactite(cx - 24.0f, cy));
-            crystals.add(EntityFactory.createCrystalStalactite(cx + 24.0f, cy));
-            crystals.add(EntityFactory.createCrystalStalactite(cx - 25.0f, minY + 22.35f));
-            crystals.add(EntityFactory.createCrystalStalactite(cx + 24.3f, minY + 22.35f));
+            crystals.add(EntityFactory.createCrystalStalactite(cx - 28.0f, cy));
+            crystals.add(EntityFactory.createCrystalStalactite(cx + 28.0f, cy));
+            crystals.add(EntityFactory.createCrystalStalactite(cx - 32.0f, minY + 38.1f));
+            crystals.add(EntityFactory.createCrystalStalactite(cx + 31.3f, minY + 38.1f));
+            crystals.add(EntityFactory.createCrystalStalactite(cx - 18.0f, minY + 27.1f));
+            crystals.add(EntityFactory.createCrystalStalactite(cx + 17.3f, minY + 27.1f));
             return crystals;
         }
 

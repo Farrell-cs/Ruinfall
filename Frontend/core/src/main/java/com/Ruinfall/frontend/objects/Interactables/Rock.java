@@ -1,6 +1,9 @@
 package com.Ruinfall.frontend.objects.Interactables;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
@@ -10,6 +13,7 @@ import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.objects.patterns.BreakBehavior;
 import com.Ruinfall.frontend.objects.patterns.StandardBreakBehavior;
 import com.Ruinfall.frontend.states.SwingState;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
 
@@ -29,6 +33,8 @@ public class Rock extends GameObject {
     protected BreakBehavior breakBehavior;
     protected float knockbackVx = 0f;
     protected float knockbackVy = 0f;
+    protected final int spriteVariant;
+    protected final Color prevBatchColor = new Color();
     protected final List<Item> drops = new ArrayList<>();
 
     public Rock() {
@@ -51,6 +57,7 @@ public class Rock extends GameObject {
         this.health = health;
         this.dropType = dropType;
         this.breakBehavior = new StandardBreakBehavior();
+        this.spriteVariant = Math.floorMod(Math.round(x * 7.0f + y * 13.0f), AssetManager.ROCK_VARIANT_COUNT);
     }
 
     public void reset() {
@@ -65,6 +72,31 @@ public class Rock extends GameObject {
 
     public float getInitialX() { return initialX; }
     public float getInitialY() { return initialY; }
+    public int getSpriteVariant() { return spriteVariant; }
+
+    public void render(SpriteBatch batch, Texture blockTexture) {
+        if (!active || batch == null) return;
+        prevBatchColor.set(batch.getColor());
+        TextureRegion rockReg = AssetManager.getInstance().getRockRegion(spriteVariant);
+        if (rockReg != null) {
+            if (health < initialHealth) {
+                batch.setColor(0.82f, 0.78f, 0.76f, 1.0f);
+            } else {
+                batch.setColor(Color.WHITE);
+            }
+            float drawW = width * 1.08f;
+            float drawH = height * 1.08f;
+            float drawX = x + (width - drawW) * 0.5f;
+            batch.draw(rockReg, drawX, y, drawW, drawH);
+            batch.setColor(prevBatchColor);
+            return;
+        }
+        if (blockTexture != null) {
+            batch.setColor(color != null ? color : Color.DARK_GRAY);
+            batch.draw(blockTexture, x, y, width, height);
+        }
+        batch.setColor(prevBatchColor);
+    }
 
     @Override
     public void update(float delta) {

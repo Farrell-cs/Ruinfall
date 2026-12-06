@@ -1,11 +1,15 @@
 package com.Ruinfall.frontend.objects.Interactables;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.patterns.FallBehavior;
 import com.Ruinfall.frontend.objects.patterns.StandardFallBehavior;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 
 /**
@@ -22,6 +26,9 @@ public abstract class Stalactite extends GameObject {
     protected float initialX;
     protected float initialY;
     protected float minFloorY = 0f;
+    protected final int spriteVariant;
+    protected boolean volcanicTint = false;
+    protected final Color prevBatchColor = new Color();
 
     protected FallBehavior fallBehavior;
 
@@ -29,6 +36,7 @@ public abstract class Stalactite extends GameObject {
         super(x, y, width, height, 0f, color != null ? color : Color.GRAY);
         this.initialX = x;
         this.initialY = y;
+        this.spriteVariant = Math.floorMod(Math.round(x * 11.0f + y * 5.0f), AssetManager.ROCK_VARIANT_COUNT);
         this.fallBehavior = new StandardFallBehavior();
     }
 
@@ -122,6 +130,32 @@ public abstract class Stalactite extends GameObject {
     public float getInitialY() { return initialY; }
     public float getMinFloorY() { return minFloorY; }
     public void setMinFloorY(float minFloorY) { this.minFloorY = minFloorY; }
+    public int getSpriteVariant() { return spriteVariant; }
+    public boolean isVolcanicTint() { return volcanicTint; }
+    public void setVolcanicTint(boolean volcanicTint) { this.volcanicTint = volcanicTint; }
     public void setFallBehavior(FallBehavior fallBehavior) { this.fallBehavior = fallBehavior; }
     public FallBehavior getFallBehavior() { return fallBehavior; }
+
+    public void render(SpriteBatch batch, Texture blockTexture) {
+        if (!active || batch == null) return;
+        prevBatchColor.set(batch.getColor());
+        TextureRegion reg = AssetManager.getInstance().getStoneStalactiteRegion(spriteVariant, volcanicTint);
+        if (reg != null) {
+            if (volcanicTint) {
+                batch.setColor(1.0f, 0.84f, 0.72f, 1.0f);
+            } else {
+                batch.setColor(Color.WHITE);
+            }
+            float drawW = width * 1.16f;
+            float drawX = x + (width - drawW) * 0.5f;
+            batch.draw(reg, drawX, y, drawW, height);
+            batch.setColor(prevBatchColor);
+            return;
+        }
+        if (blockTexture != null) {
+            batch.setColor(color != null ? color : Color.GRAY);
+            batch.draw(blockTexture, x, y, width, height);
+        }
+        batch.setColor(prevBatchColor);
+    }
 }

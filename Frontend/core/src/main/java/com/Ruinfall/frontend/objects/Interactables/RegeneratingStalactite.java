@@ -6,9 +6,13 @@ import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.enemies.DragonSegment;
 import com.Ruinfall.frontend.objects.enemies.FakeDragon;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 
@@ -280,5 +284,38 @@ public class RegeneratingStalactite extends Stalactite {
 
     public float getArmingDelayTimer() {
         return armingDelayTimer;
+    }
+
+    @Override
+    public void render(SpriteBatch batch, Texture blockTexture) {
+        if (!active || batch == null) return;
+        float scale = renderScale;
+        if (scale <= 0.01f) return;
+
+        prevBatchColor.set(batch.getColor());
+        float scaledW = width * scale * 1.16f;
+        float scaledH = height * scale;
+        float drawX = x + (width - scaledW) * 0.5f;
+        float drawY = (y + height) - scaledH;
+        float alpha = (state == State.REGENERATING) ? (0.45f + 0.55f * scale) : 1.0f;
+
+        TextureRegion reg = AssetManager.getInstance().getStoneStalactiteRegion(spriteVariant, volcanicTint);
+        if (reg != null) {
+            if (volcanicTint) {
+                batch.setColor(1.0f, 0.84f, 0.72f, alpha);
+            } else {
+                batch.setColor(1.0f, 1.0f, 1.0f, alpha);
+            }
+            batch.draw(reg, drawX, drawY, scaledW, scaledH);
+            batch.setColor(prevBatchColor);
+            return;
+        }
+        if (blockTexture != null) {
+            Color base = color != null ? color : Color.GRAY;
+            batch.setColor(base.r, base.g, base.b, base.a * alpha);
+            float fbW = width * scale;
+            batch.draw(blockTexture, x + (width - fbW) * 0.5f, drawY, fbW, scaledH);
+        }
+        batch.setColor(prevBatchColor);
     }
 }

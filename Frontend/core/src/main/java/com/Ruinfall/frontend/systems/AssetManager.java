@@ -34,6 +34,10 @@ public class AssetManager {
     public static final int SWORD_SWING_FRAME_WIDTH = 64;
     public static final int SWORD_SWING_START_FRAME = 4;
     public static final int SWORD_SWING_END_FRAME = 11;
+    public static final int BARREL_CELL_SIZE = 64;
+    public static final int ROCK_VARIANT_COUNT = 6;
+    public static final int STALACTITE_STRIDE = 36;
+    public static final int STALACTITE_CELL_SIZE = 32;
 
     /**
      * Pre-sliced 8x8 Celeste foreground autotile regions (excluding sheet labels/portraits).
@@ -114,11 +118,18 @@ public class AssetManager {
     private TileSetSlice woodStoneEdgesTileSet;
     private TileSetSlice volcanicTileSet;
     private TileSetSlice lushTileSet;
+    private TextureRegion[] barrelDamageRegions;
+    private Animation<TextureRegion> barrelBreakAnimation;
+    private TextureRegion[] rockRegions;
+    private TextureRegion[] stoneStalactiteRegions;
+    private TextureRegion[] volcanicStalactiteRegions;
+    private TextureRegion[] crystalStalactiteRegions;
     private boolean spritesLoaded = false;
     private boolean bossSpritesLoaded = false;
     private boolean environmentLoaded = false;
     private boolean itemSpritesLoaded = false;
     private boolean bulletSpritesLoaded = false;
+    private boolean interactablesLoaded = false;
     private boolean initialized = false;
     private float effectiveSfxVolume = 1.0f;
     private float effectiveMusicVolume = 0.8f;
@@ -201,6 +212,7 @@ public class AssetManager {
         loadEnvironmentAssets();
         loadItemSprites();
         loadBulletSprites();
+        loadInteractableSprites();
 
         initialized = true;
     }
@@ -1200,6 +1212,182 @@ public class AssetManager {
         return !bulletAnimations.isEmpty();
     }
 
+    private void loadInteractableSprites() {
+        if (interactablesLoaded || !canLoadTextures()) {
+            return;
+        }
+        interactablesLoaded = true;
+
+        // 1. Destructible Objects Sprite Sheet.png -> barrel damage states & shatter frames (avoid (63,63) corner dot)
+        FileHandle barrelFile = Gdx.files.internal("interactables/Destructible Objects Sprite Sheet.png");
+        if (barrelFile.exists()) {
+            Texture barrelTex = new Texture(barrelFile);
+            barrelTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("interactables_destructibles", barrelTex);
+
+            barrelDamageRegions = new TextureRegion[] {
+                new TextureRegion(barrelTex, 24, 26, 19, 21),
+                new TextureRegion(barrelTex, 64 + 23, 28, 21, 19),
+                new TextureRegion(barrelTex, 128 + 24, 24, 19, 23)
+            };
+
+            TextureRegion[] breakFrames = new TextureRegion[4];
+            for (int i = 0; i < 4; i++) {
+                int cellX = (3 + i) * BARREL_CELL_SIZE;
+                breakFrames[i] = new TextureRegion(barrelTex, cellX + 4, BARREL_CELL_SIZE + 6, 59, 50);
+            }
+            barrelBreakAnimation = new Animation<>(0.065f, breakFrames);
+            barrelBreakAnimation.setPlayMode(Animation.PlayMode.NORMAL);
+        }
+
+        // 2. rocks.png (72x48 -> 3x2 grid of 24x24 cells) -> 6 tight-bounded rock variants
+        FileHandle rocksFile = Gdx.files.internal("interactables/rocks.png");
+        if (rocksFile.exists()) {
+            Texture rocksTex = new Texture(rocksFile);
+            rocksTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("interactables_rocks", rocksTex);
+
+            rockRegions = new TextureRegion[] {
+                new TextureRegion(rocksTex, 3, 4, 18, 17),
+                new TextureRegion(rocksTex, 27, 4, 21, 16),
+                new TextureRegion(rocksTex, 53, 4, 15, 17),
+                new TextureRegion(rocksTex, 2, 28, 22, 16),
+                new TextureRegion(rocksTex, 26, 28, 21, 17),
+                new TextureRegion(rocksTex, 50, 24, 22, 20)
+            };
+        }
+
+        // 3. Stalactite.png -> stitch Row 0 (top 32x32) directly over Row 1 (tip 32x32) to bridge 4px row gap
+        FileHandle stalFile = Gdx.files.internal("interactables/Stalactite.png");
+        if (stalFile.exists()) {
+            int[] stoneCols = {3, 4, 5, 27, 28, 29};
+            int[] stoneHeights = {56, 64, 48, 56, 64, 48};
+            int[] volcanicCols = {18, 19, 20};
+            int[] volcanicHeights = {60, 60, 64};
+            int[] crystalCols = {0, 1, 2, 33, 34, 35};
+            int[] crystalHeights = {56, 64, 60, 56, 64, 60};
+            int totalSlots = stoneCols.length + volcanicCols.length + crystalCols.length;
+
+            Pixmap src = new Pixmap(stalFile);
+            Pixmap stitched = new Pixmap(totalSlots * STALACTITE_CELL_SIZE, STALACTITE_CELL_SIZE * 2, Pixmap.Format.RGBA8888);
+            stitched.setBlending(Pixmap.Blending.None);
+            try {
+                int slot = 0;
+                for (int col : stoneCols) {
+                    copyStalactiteColumn(src, stitched, col, slot++);
+                }
+                for (int col : volcanicCols) {
+                    copyStalactiteColumn(src, stitched, col, slot++);
+                }
+                for (int col : crystalCols) {
+                    copyStalactiteColumn(src, stitched, col, slot++);
+                }
+
+                Texture stitchedTex = new Texture(stitched);
+                stitchedTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+                textures.put("interactables_stalactites", stitchedTex);
+
+                int idx = 0;
+                stoneStalactiteRegions = new TextureRegion[stoneCols.length];
+                for (int i = 0; i < stoneCols.length; i++) {
+                    stoneStalactiteRegions[i] = new TextureRegion(
+                        stitchedTex, idx * STALACTITE_CELL_SIZE, 0, STALACTITE_CELL_SIZE, stoneHeights[i]
+                    );
+                    idx++;
+                }
+
+                volcanicStalactiteRegions = new TextureRegion[volcanicCols.length];
+                for (int i = 0; i < volcanicCols.length; i++) {
+                    volcanicStalactiteRegions[i] = new TextureRegion(
+                        stitchedTex, idx * STALACTITE_CELL_SIZE, 0, STALACTITE_CELL_SIZE, volcanicHeights[i]
+                    );
+                    idx++;
+                }
+
+                crystalStalactiteRegions = new TextureRegion[crystalCols.length];
+                for (int i = 0; i < crystalCols.length; i++) {
+                    crystalStalactiteRegions[i] = new TextureRegion(
+                        stitchedTex, idx * STALACTITE_CELL_SIZE, 0, STALACTITE_CELL_SIZE, crystalHeights[i]
+                    );
+                    idx++;
+                }
+            } finally {
+                src.dispose();
+                stitched.dispose();
+            }
+        }
+    }
+
+    private static void copyStalactiteColumn(Pixmap src, Pixmap dst, int srcCol, int dstSlot) {
+        int sx = srcCol * STALACTITE_STRIDE;
+        int dx = dstSlot * STALACTITE_CELL_SIZE;
+        dst.drawPixmap(src, dx, 0, sx, 0, STALACTITE_CELL_SIZE, STALACTITE_CELL_SIZE);
+        dst.drawPixmap(src, dx, STALACTITE_CELL_SIZE, sx, STALACTITE_STRIDE, STALACTITE_CELL_SIZE, STALACTITE_CELL_SIZE);
+    }
+
+    public TextureRegion getBarrelRegion(int damageStage) {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        if (barrelDamageRegions == null || barrelDamageRegions.length == 0) {
+            return null;
+        }
+        int idx = Math.max(0, Math.min(barrelDamageRegions.length - 1, damageStage));
+        return barrelDamageRegions[idx];
+    }
+
+    public Animation<TextureRegion> getBarrelBreakAnimation() {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        return barrelBreakAnimation;
+    }
+
+    public TextureRegion[] getRockRegions() {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        return rockRegions;
+    }
+
+    public TextureRegion getRockRegion(int variantIndex) {
+        TextureRegion[] regs = getRockRegions();
+        if (regs == null || regs.length == 0) {
+            return null;
+        }
+        return regs[Math.floorMod(variantIndex, regs.length)];
+    }
+
+    public TextureRegion getStoneStalactiteRegion(int variantIndex, boolean volcanic) {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        TextureRegion[] pool = (volcanic && volcanicStalactiteRegions != null && volcanicStalactiteRegions.length > 0)
+            ? volcanicStalactiteRegions
+            : stoneStalactiteRegions;
+        if (pool == null || pool.length == 0) {
+            return null;
+        }
+        return pool[Math.floorMod(variantIndex, pool.length)];
+    }
+
+    public TextureRegion getCrystalStalactiteRegion(int variantIndex) {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        if (crystalStalactiteRegions == null || crystalStalactiteRegions.length == 0) {
+            return null;
+        }
+        return crystalStalactiteRegions[Math.floorMod(variantIndex, crystalStalactiteRegions.length)];
+    }
+
+    public boolean hasInteractableSprites() {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        return barrelDamageRegions != null && rockRegions != null && stoneStalactiteRegions != null;
+    }
+
     public void syncAudioVolumes() {
         GameSettings settings = GameSettings.getInstance();
         this.effectiveSfxVolume = settings.getEffectiveSfxVolume();
@@ -1276,12 +1464,19 @@ public class AssetManager {
         woodStoneEdgesTileSet = null;
         volcanicTileSet = null;
         lushTileSet = null;
+        barrelDamageRegions = null;
+        barrelBreakAnimation = null;
+        rockRegions = null;
+        stoneStalactiteRegions = null;
+        volcanicStalactiteRegions = null;
+        crystalStalactiteRegions = null;
         soundMap.clear();
         spritesLoaded = false;
         bossSpritesLoaded = false;
         environmentLoaded = false;
         itemSpritesLoaded = false;
         bulletSpritesLoaded = false;
+        interactablesLoaded = false;
         initialized = false;
     }
 }

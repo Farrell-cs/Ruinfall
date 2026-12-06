@@ -18,6 +18,7 @@ import com.Ruinfall.frontend.subsystems.StaminaSystem;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.Ruinfall.frontend.visuals.GameHUD;
+import java.util.List;
 
 public class PlayerController extends GameObject implements Player {
     public enum JumpKind {
@@ -75,6 +76,7 @@ public class PlayerController extends GameObject implements Player {
     private boolean pendingAirborneUltra;
     private int pendingUltraSignX;
     private GrapplePoint nearbyGrapplePoint;
+    private List<GrapplePoint> activeGrappleNetwork;
 
     private PlayerEventListener listener;
     private boolean canDash = true;
@@ -235,8 +237,14 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public boolean tryStartGrapple() {
-        if (nearbyGrapplePoint != null && nearbyGrapplePoint.canGrapple() && input.isGrapplePressed()) {
-            grappleState.prepareGrapple(nearbyGrapplePoint);
+        if (!input.isGrapplePressed() || stateMachine.getCurrentState() == grappleState) {
+            return false;
+        }
+        GrapplePoint target = (activeGrappleNetwork != null && !activeGrappleNetwork.isEmpty())
+            ? refreshNearestEligibleGrapple()
+            : nearbyGrapplePoint;
+        if (target != null && target.canGrapple() && !target.isRecentlyUsed()) {
+            grappleState.prepareGrapple(target);
             stateMachine.changeState(grappleState);
             return true;
         }
@@ -593,6 +601,8 @@ public class PlayerController extends GameObject implements Player {
         dashInvulnerable = false;
         grabbedByBoss = false;
         shieldActive = false;
+        resetGrappleNetworkCooldowns();
+        nearbyGrapplePoint = null;
         grappleMomentumActive = false;
         pendingDroppedBombs.clear();
         stateMachine.changeState(normalState);
@@ -683,6 +693,9 @@ public class PlayerController extends GameObject implements Player {
         }
 
         clearPendingUltra();
+        if (!motor.isStandingOnOneWayPlatform()) {
+            resetGrappleNetworkCooldowns();
+        }
         if (listener != null) {
             listener.onLanded(impactSpeed);
         }
@@ -728,6 +741,101 @@ public class PlayerController extends GameObject implements Player {
     public GrappleState getGrappleState() { return grappleState; }
     public GrapplePoint getNearbyGrapplePoint() { return nearbyGrapplePoint; }
     public void setNearbyGrapplePoint(GrapplePoint point) { this.nearbyGrapplePoint = point; }
+    public List<GrapplePoint> getGrappleNetwork() { return activeGrappleNetwork; }
+    public void setGrappleNetwork(List<GrapplePoint> grapples) { this.activeGrappleNetwork = grapples; }
+
+    public static GrapplePoint findNearestEligibleGrapple(List<GrapplePoint> grapples, float px, float py) {
+        if (grapples == null || grapples.isEmpty()) {
+            return null;
+        }
+        GrapplePoint bestCandidate = null;
+        float bestDistSq = Float.MAX_VALUE;
+        for (int i = 0, n = grapples.size(); i < n; i++) {
+            GrapplePoint gp = grapples.get(i);
+            if (gp == null || !gp.isActive()) {
+                continue;
+            }
+            gp.checkPlayerRange(px, py);
+            if (gp.getState() != GrapplePoint.GrappleState.ACTIVE
+                && gp.canGrapple()
+                && !gp.isRecentlyUsed()) {
+                float distSq = gp.distanceSquaredTo(px, py);
+                if (distSq < bestDistSq) {
+                    bestDistSq = distSq;
+                    bestCandidate = gp;
+                }
+            }
+        }
+        return bestCandidate;
+    }
+
+    public GrapplePoint refreshNearestEligibleGrapple() {
+        if (activeGrappleNetwork == null || activeGrappleNetwork.isEmpty()) {
+            if (nearbyGrapplePoint != null
+                && (!nearbyGrapplePoint.isActive() || nearbyGrapplePoint.isRecentlyUsed() || !nearbyGrapplePoint.canGrapple())) {
+                nearbyGrapplePoint.setTargeted(false);
+                nearbyGrapplePoint = null;
+            }
+            return nearbyGrapplePoint;
+        }
+
+        Vector2 pos = motor.getPosition();
+        float px = pos.x;
+        float py = pos.y + motor.getCurrentColliderSize().y * 0.5f;
+        GrapplePoint activeTarget = grappleState.getActiveTarget();
+        GrapplePoint bestCandidate = null;
+        float bestDistSq = Float.MAX_VALUE;
+
+        for (int i = 0, n = activeGrappleNetwork.size(); i < n; i++) {
+            GrapplePoint gp = activeGrappleNetwork.get(i);
+            if (gp == null) {
+                continue;
+            }
+            gp.checkPlayerRange(px, py);
+            gp.setTargeted(false);
+            if (gp.getState() != GrapplePoint.GrappleState.ACTIVE
+                && gp.canGrapple()
+                && !gp.isRecentlyUsed()) {
+                float distSq = gp.distanceSquaredTo(px, py);
+                if (distSq < bestDistSq) {
+                    bestDistSq = distSq;
+                    bestCandidate = gp;
+                }
+            }
+        }
+
+        if (activeTarget != null && activeTarget.getState() == GrapplePoint.GrappleState.ACTIVE) {
+            activeTarget.setTargeted(true);
+            nearbyGrapplePoint = activeTarget;
+        } else if (bestCandidate != null) {
+            bestCandidate.setTargeted(true);
+            nearbyGrapplePoint = bestCandidate;
+        } else {
+            nearbyGrapplePoint = null;
+        }
+        return bestCandidate;
+    }
+
+    public void onGrappleReleased(GrapplePoint released) {
+        if (nearbyGrapplePoint == released) {
+            nearbyGrapplePoint = null;
+        }
+        if (activeGrappleNetwork != null && !activeGrappleNetwork.isEmpty()) {
+            refreshNearestEligibleGrapple();
+        }
+    }
+
+    public void resetGrappleNetworkCooldowns() {
+        if (activeGrappleNetwork == null || activeGrappleNetwork.isEmpty()) {
+            return;
+        }
+        for (int i = 0, n = activeGrappleNetwork.size(); i < n; i++) {
+            GrapplePoint gp = activeGrappleNetwork.get(i);
+            if (gp != null) {
+                gp.resetCooldown();
+            }
+        }
+    }
     public boolean isCanDash() { return canDash; }
     public void setCanDash(boolean canDash) { this.canDash = canDash; }
     public float getMovementSpeedMultiplier() { return movementSpeedMultiplier; }
