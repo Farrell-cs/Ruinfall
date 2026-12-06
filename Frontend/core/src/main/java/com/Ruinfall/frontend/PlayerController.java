@@ -1,6 +1,7 @@
 package com.Ruinfall.frontend;
 
 import com.Ruinfall.frontend.commands.BombCommand;
+import com.Ruinfall.frontend.commands.Command;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
@@ -16,6 +17,7 @@ import com.Ruinfall.frontend.input.PlayerInputHandler;
 import com.Ruinfall.frontend.subsystems.DashManager;
 import com.Ruinfall.frontend.subsystems.StaminaSystem;
 import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.systems.GameSettings;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.Ruinfall.frontend.visuals.GameHUD;
 import java.util.List;
@@ -305,9 +307,16 @@ public class PlayerController extends GameObject implements Player {
             return null;
         }
         input.consumeBombBuffer();
-        BombCommand cmd = new BombCommand(this);
-        cmd.execute();
-        PlayerBomb bomb = cmd.getSpawnedBomb();
+        Command bound = input.getCommand(GameSettings.Action.DROP_BOMB);
+        PlayerBomb bomb = null;
+        if (bound instanceof BombCommand bombCmd) {
+            input.executeCommand(GameSettings.Action.DROP_BOMB);
+            bomb = bombCmd.getSpawnedBomb();
+        } else {
+            BombCommand fallback = new BombCommand(this);
+            fallback.execute();
+            bomb = fallback.getSpawnedBomb();
+        }
         if (bomb != null) {
             bombAmmo = Math.max(0, bombAmmo - 1);
             bombCooldownTimer = bombCooldownDuration;

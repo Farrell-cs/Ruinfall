@@ -3,28 +3,27 @@ package com.Ruinfall.frontend.commands;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Interactables.PlayerBomb;
 import com.Ruinfall.frontend.systems.GameEventBus;
+import com.badlogic.gdx.math.Vector2;
 
 /**
- * Command pattern — encapsulates dropping a {@link PlayerBomb} at the player's position.
+ * Command pattern — encapsulates dropping a {@link PlayerBomb} at the player's current position.
  */
 public class BombCommand implements Command {
     private final PlayerController player;
-    private final float spawnX;
-    private final float spawnY;
-    private final float initialVx;
-    private final float initialVy;
     private PlayerBomb spawnedBomb;
 
     public BombCommand(PlayerController player) {
         this.player = player;
-        this.spawnX = player.getPosition().x - 0.34f;
-        this.spawnY = player.getPosition().y + 0.15f;
-        this.initialVx = player.getVelocity().x * 0.35f;
-        this.initialVy = Math.min(2.0f, player.getVelocity().y * 0.15f);
     }
 
     @Override
     public void execute() {
+        Vector2 pos = player.getPosition();
+        Vector2 vel = player.getVelocity();
+        float spawnX = pos.x - 0.34f;
+        float spawnY = pos.y + 0.15f;
+        float initialVx = vel.x * 0.35f;
+        float initialVy = Math.min(2.0f, vel.y * 0.15f);
         spawnedBomb = new PlayerBomb(spawnX, spawnY, initialVx, initialVy);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.BOMB_DROPPED, spawnedBomb);
     }

@@ -143,7 +143,7 @@ public class EffectManager {
         }
     }
 
-    private static EffectManager instance;
+    private static volatile EffectManager instance;
 
     private static final Color COL_DASH_START = new Color(0.75f, 0.92f, 1f, 0.9f);
     private static final Color COL_DASH_END = new Color(0.85f, 0.95f, 1f, 0.7f);
@@ -272,10 +272,17 @@ public class EffectManager {
     }
 
     public static EffectManager getInstance() {
-        if (instance == null) {
-            instance = new EffectManager();
+        EffectManager current = instance;
+        if (current == null) {
+            synchronized (EffectManager.class) {
+                current = instance;
+                if (current == null) {
+                    current = new EffectManager();
+                    instance = current;
+                }
+            }
         }
-        return instance;
+        return current;
     }
 
     /**

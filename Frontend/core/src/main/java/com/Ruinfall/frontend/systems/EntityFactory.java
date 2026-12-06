@@ -1,5 +1,6 @@
 package com.Ruinfall.frontend.systems;
 
+import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
 import com.Ruinfall.frontend.objects.Interactables.CrystalStalactite;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
@@ -29,6 +30,10 @@ import java.util.List;
  */
 public final class EntityFactory {
     private EntityFactory() {}
+
+    public static PlayerController createPlayer() {
+        return new PlayerController();
+    }
 
     public static FakeDragon createFakeDragon(
         float x,

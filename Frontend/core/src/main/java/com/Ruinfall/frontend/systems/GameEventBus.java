@@ -16,15 +16,22 @@ public class GameEventBus {
     //  Singleton
     // ------------------------------------------------------------------ //
 
-    private static GameEventBus instance;
+    private static volatile GameEventBus instance;
 
     private GameEventBus() {}
 
     public static GameEventBus getInstance() {
-        if (instance == null) {
-            instance = new GameEventBus();
+        GameEventBus current = instance;
+        if (current == null) {
+            synchronized (GameEventBus.class) {
+                current = instance;
+                if (current == null) {
+                    current = new GameEventBus();
+                    instance = current;
+                }
+            }
         }
-        return instance;
+        return current;
     }
 
     // ------------------------------------------------------------------ //
