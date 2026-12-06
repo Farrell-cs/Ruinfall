@@ -38,6 +38,10 @@ public final class LushCaveParallaxTextures {
     public static Texture frogCroak;
     public static Texture frogHop;
 
+    // 16x16 Ancient Pickaxe item sprite & 4-frame 28x28 sweeping pickaxe swing arc
+    public static Texture pickaxeItem;
+    public static Texture[] pickaxeSwingFrames;
+
     // 4x4 Bayer matrix for authentic pixel-art ordered dithering (values 0..15)
     private static final int[][] BAYER4 = {
             {0,  8,  2, 10},
@@ -65,6 +69,9 @@ public final class LushCaveParallaxTextures {
         frogBlink = buildFrogBlink();
         frogCroak = buildFrogCroak();
         frogHop = buildFrogHop();
+
+        pickaxeItem = buildPickaxeItem();
+        pickaxeSwingFrames = buildPickaxeSwingFrames();
     }
 
     public static boolean isLoaded() {
@@ -82,6 +89,8 @@ public final class LushCaveParallaxTextures {
     public static Texture getFrogBlink() { ensureLoaded(); return frogBlink; }
     public static Texture getFrogCroak() { ensureLoaded(); return frogCroak; }
     public static Texture getFrogHop() { ensureLoaded(); return frogHop; }
+    public static Texture getPickaxeItem() { ensureLoaded(); return pickaxeItem; }
+    public static Texture[] getPickaxeSwingFrames() { ensureLoaded(); return pickaxeSwingFrames; }
 
     // -------------------------------------------------------------------------
     // 1. BG0: Warm Golden-Amber / Honey-Ochre Sunlit Cenote Cavern Glow (320x180)
@@ -899,19 +908,247 @@ public final class LushCaveParallaxTextures {
         return tex;
     }
 
+    // -------------------------------------------------------------------------
+    // 8. Slimmer Diamond Pickaxe Item (16x16) & 4-Frame Sweeping Arc (28x28)
+    // -------------------------------------------------------------------------
+    private static Texture buildPickaxeItem() {
+        Pixmap pm = new Pixmap(16, 16, Pixmap.Format.RGBA8888);
+        pm.setBlending(Pixmap.Blending.None);
+        pm.setColor(0, 0, 0, 0);
+        pm.fill();
+
+        int outline = Color.rgba8888(Color.valueOf("141926"));
+        int woodDark = Color.rgba8888(Color.valueOf("573318"));
+        int woodMid = Color.rgba8888(Color.valueOf("8c5628"));
+        int woodLight = Color.rgba8888(Color.valueOf("b87a40"));
+        int goldCollar = Color.rgba8888(Color.valueOf("f2c94c"));
+        int steelSocket = Color.rgba8888(Color.valueOf("7f9bb3"));
+        int diamondDeep = Color.rgba8888(Color.valueOf("137a96"));
+        int diamondBody = Color.rgba8888(Color.valueOf("32e8f5"));
+        int diamondBright = Color.rgba8888(Color.valueOf("7df9ff"));
+        int diamondGleam = Color.rgba8888(Color.valueOf("e8ffff"));
+
+        // Slim, crisp 16x16 Diamond Pickaxe core pixels (cardinal 1px outline applied afterward):
+        //   w/W/h = dark/mid/light walnut handle (1px diagonal shaft)
+        //   G/S   = compact gold collar & steel socket
+        //   E/B/D/F = gleaming/bright/body/deep-facet cyan-diamond head with sharp tapered tips
+        String[] core = {
+                "................",
+                "................",
+                "....EEBB........",
+                "........DB......",
+                "........FFBE....",
+                ".........GSB....",
+                "........h..FB...",
+                ".......W...FD...",
+                "......h......B..",
+                ".....W.......B..",
+                "....h........E..",
+                "...W.........E..",
+                "..w.............",
+                "................",
+                "................",
+                "................"
+        };
+
+        // Pass 1: draw core pixels
+        for (int y = 0; y < 16; y++) {
+            String row = core[y];
+            for (int x = 0; x < 16; x++) {
+                int col = switch (row.charAt(x)) {
+                    case 'w' -> woodDark;
+                    case 'W' -> woodMid;
+                    case 'h' -> woodLight;
+                    case 'G' -> goldCollar;
+                    case 'S' -> steelSocket;
+                    case 'F' -> diamondDeep;
+                    case 'D' -> diamondBody;
+                    case 'B' -> diamondBright;
+                    case 'E' -> diamondGleam;
+                    default -> 0;
+                };
+                if (col != 0) {
+                    pm.drawPixel(x, y, col);
+                }
+            }
+        }
+
+        // Pass 2: crisp 4-connected cardinal 1px outline (keeps shaft & tips razor-slim)
+        applyCardinalOutline(pm, outline);
+
+        Texture tex = toNearestTexture(pm, false, false);
+        pm.dispose();
+        return tex;
+    }
+
+    private static Texture[] buildPickaxeSwingFrames() {
+        Texture[] frames = new Texture[4];
+        final int size = 28;
+        final float cx = 9.0f;
+        final float cy = 14.0f;
+
+        Color arcOuter = Color.valueOf("32e8f5");
+        Color arcMid = Color.valueOf("7df9ff");
+        Color arcCore = Color.valueOf("e8ffff");
+        Color diamondDeep = Color.valueOf("137a96");
+        Color diamondBody = Color.valueOf("32e8f5");
+        Color diamondBright = Color.valueOf("7df9ff");
+        Color diamondGleam = Color.valueOf("e8ffff");
+        Color goldCollar = Color.valueOf("f2c94c");
+        Color woodDark = Color.valueOf("663b1c");
+        Color woodMid = Color.valueOf("9c612e");
+        int outlineRgba = Color.rgba8888(Color.valueOf("141926"));
+
+        // 4 sweep angles from top-front (+62 deg) down through front to low-front (-64 deg)
+        float[] headAnglesDeg = {62f, 16f, -26f, -64f};
+        float[] trailStartDeg = {86f, 78f, 46f, -2f};
+        float[] trailAlpha = {0.58f, 0.94f, 0.86f, 0.44f};
+
+        for (int f = 0; f < 4; f++) {
+            Pixmap pm = new Pixmap(size, size, Pixmap.Format.RGBA8888);
+            pm.setBlending(Pixmap.Blending.SourceOver);
+            pm.setColor(0, 0, 0, 0);
+            pm.fill();
+
+            float headDeg = headAnglesDeg[f];
+            float startDeg = trailStartDeg[f];
+
+            // 1. Luminous cyan-diamond & ice-white crescent slash trail behind the pickaxe head
+            for (int y = 0; y < size; y++) {
+                for (int x = 0; x < size; x++) {
+                    float dx = x - cx;
+                    float dy = cy - y; // +Y up
+                    float dist = (float) Math.sqrt(dx * dx + dy * dy);
+                    if (dist < 8.5f || dist > 16.5f) continue;
+
+                    float angDeg = MathUtils.atan2(dy, dx) * MathUtils.radiansToDegrees;
+                    if (angDeg >= headDeg && angDeg <= startDeg) {
+                        float t = (startDeg > headDeg)
+                                ? 1f - (angDeg - headDeg) / (startDeg - headDeg)
+                                : 1f;
+                        float bandDist = Math.abs(dist - 12.6f);
+                        float maxBand = 0.85f + 2.15f * t;
+                        if (bandDist <= maxBand) {
+                            float a = trailAlpha[f] * (0.26f + 0.74f * t);
+                            Color c = (bandDist < maxBand * 0.38f && t > 0.35f)
+                                    ? arcCore
+                                    : (bandDist < maxBand * 0.72f ? arcMid : arcOuter);
+                            pm.setColor(c.r, c.g, c.b, MathUtils.clamp(a, 0f, 1f));
+                            pm.drawPixel(x, y);
+                        }
+                    }
+                }
+            }
+
+            // Tiny diamond glint pixels sparkling along the crescent wake
+            float[] glintFracs = {0.22f, 0.52f, 0.78f};
+            float[] glintRadii = {14.6f, 11.2f, 13.8f};
+            for (int g = 0; g < glintFracs.length; g++) {
+                float gDeg = MathUtils.lerp(startDeg, headDeg, glintFracs[g]);
+                float gRad = gDeg * MathUtils.degreesToRadians;
+                int gx = Math.round(cx + MathUtils.cos(gRad) * glintRadii[g]);
+                int gy = Math.round(cy - MathUtils.sin(gRad) * glintRadii[g]);
+                if (gx >= 0 && gx < size && gy >= 0 && gy < size) {
+                    pm.setColor(arcCore.r, arcCore.g, arcCore.b, MathUtils.clamp(trailAlpha[f] + 0.15f, 0f, 1f));
+                    pm.drawPixel(gx, gy);
+                }
+            }
+
+            // 2. Slimmer pixel-art Diamond Pickaxe drawn on a separate layer with crisp cardinal outline
+            if (f < 3) {
+                Pixmap toolPm = new Pixmap(size, size, Pixmap.Format.RGBA8888);
+                toolPm.setBlending(Pixmap.Blending.None);
+                toolPm.setColor(0, 0, 0, 0);
+                toolPm.fill();
+
+                float rad = headDeg * MathUtils.degreesToRadians;
+                float cos = MathUtils.cos(rad);
+                float sin = MathUtils.sin(rad);
+                float perpX = -sin;
+                float perpY = cos;
+
+                // Slim 1px wooden handle + compact gold collar
+                for (int r = 2; r <= 11; r++) {
+                    int px = Math.round(cx + cos * r);
+                    int py = Math.round(cy - sin * r);
+                    if (px >= 0 && px < size && py >= 0 && py < size) {
+                        Color handleCol = (r == 11) ? goldCollar : ((r % 2 == 0) ? woodDark : woodMid);
+                        toolPm.setColor(handleCol);
+                        toolPm.drawPixel(px, py);
+                    }
+                }
+
+                // Sleek tapered curved Diamond Pickaxe head perpendicular to handle at r = 12.2
+                for (int s = -5; s <= 5; s++) {
+                    float curveBack = (s * s) * 0.095f;
+                    float r = 12.2f - curveBack;
+                    int px = Math.round(cx + cos * r + perpX * s);
+                    int py = Math.round(cy - sin * r - perpY * s);
+                    if (px >= 0 && px < size && py >= 0 && py < size) {
+                        int absS = Math.abs(s);
+                        Color headCol = (absS >= 4) ? diamondGleam
+                                : (absS >= 2 ? diamondBright
+                                : (absS == 1 ? diamondBody : diamondDeep));
+                        toolPm.setColor(headCol);
+                        toolPm.drawPixel(px, py);
+                    }
+                }
+
+                applyCardinalOutline(toolPm, outlineRgba);
+                pm.drawPixmap(toolPm, 0, 0);
+                toolPm.dispose();
+            }
+
+            frames[f] = toNearestTexture(pm, false, false);
+            pm.dispose();
+        }
+        return frames;
+    }
+
+    private static void applyCardinalOutline(Pixmap pm, int outlineRgba) {
+        int w = pm.getWidth();
+        int h = pm.getHeight();
+        boolean[][] occupied = new boolean[h][w];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                occupied[y][x] = (pm.getPixel(x, y) & 0xFF) > 0;
+            }
+        }
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (occupied[y][x]) continue;
+                boolean adj = (x > 0 && occupied[y][x - 1])
+                        || (x + 1 < w && occupied[y][x + 1])
+                        || (y > 0 && occupied[y - 1][x])
+                        || (y + 1 < h && occupied[y + 1][x]);
+                if (adj) {
+                    pm.drawPixel(x, y, outlineRgba);
+                }
+            }
+        }
+    }
+
     public static void dispose() {
         if (!loaded) return;
         loaded = false;
         Texture[] all = {
                 bg0, bg1, bg2, fx0, vignette,
                 dashCrystalFull, dashCrystalOutline,
-                frogIdle, frogBlink, frogCroak, frogHop
+                frogIdle, frogBlink, frogCroak, frogHop,
+                pickaxeItem
         };
         for (Texture t : all) {
             if (t != null) t.dispose();
         }
+        if (pickaxeSwingFrames != null) {
+            for (Texture t : pickaxeSwingFrames) {
+                if (t != null) t.dispose();
+            }
+            pickaxeSwingFrames = null;
+        }
         bg0 = bg1 = bg2 = fx0 = vignette = null;
         dashCrystalFull = dashCrystalOutline = null;
         frogIdle = frogBlink = frogCroak = frogHop = null;
+        pickaxeItem = null;
     }
 }

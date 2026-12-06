@@ -4,10 +4,14 @@ import com.Ruinfall.frontend.input.PlayerInputHandler;
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
 import com.Ruinfall.frontend.objects.Interactables.DashCrystal;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
+import com.Ruinfall.frontend.objects.Interactables.PickaxePickup;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.enemies.WaveMantis;
+import com.Ruinfall.frontend.states.SwingState;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.StalactiteFactory;
+import com.Ruinfall.frontend.visuals.PrologueCutsceneRenderer;
 import com.Ruinfall.frontend.world.LushCaveStage;
 import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Gdx;
@@ -40,6 +44,40 @@ public class Stage1ReflectionFlowTests {
         testInputBindingSeparationAndVariableJump();
         testStalactiteNonZeroFloorAndWaveMantisArbitraryFloor();
         testAllNineStage1RoomsTopologyFrogsAndFlow();
+        testPickaxeUnlockAndRoom6Discovery();
+        testActionInputBuffersAndSingleConsumption();
+        testSwingFixedTimestepAndPostHitDashCancel();
+        testBombsGatingPreservesAmmo();
+        testDebugCheatDashToggleGated();
+        testHeadlessAudioNoOpSafety();
+        testPrologueCutsceneFlowAndSkip();
+    }
+
+    private static void testPickaxeUnlockAndRoom6Discovery() {
+        LushCaveStage stage = new LushCaveStage();
+        PickaxePickup pickup = stage.getPickaxePickup();
+        assertTrue(pickup != null, "Stage 1 has an in-world PickaxePickup");
+        assertTrue(!pickup.isCollected(), "PickaxePickup starts uncollected");
+        LushCaveStage.Room r6 = stage.getRooms().get(5);
+        assertTrue(r6.contains(pickup.getX(), pickup.getY()), "PickaxePickup is placed inside R6 Whispering Grotto");
+        assertTrue(pickup.getX() < 231.0f, "PickaxePickup is placed before R6 cracked rock barrier");
+
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(stage.getBlocks());
+        player.setHasPickaxe(false);
+        player.getMotor().getPosition().set(stage.getStartSpawnX(), stage.getStartSpawnY());
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(!player.tryStartSwing(), "Player cannot swing before discovering the Pickaxe");
+
+        player.getMotor().getPosition().set(pickup.getX(), pickup.getY() - 0.5f);
+        assertTrue(pickup.tryCollect(player), "Overlapping PickaxePickup collects it");
+        assertTrue(pickup.isCollected(), "PickaxePickup marked collected");
+        assertTrue(player.hasPickaxe(), "Collecting PickaxePickup unlocks player pickaxe");
+        assertTrue(!pickup.tryCollect(player), "PickaxePickup cannot be collected twice");
+
+        player.getInput().triggerSwingForTest(true);
+        assertTrue(player.tryStartSwing(), "Player can swing immediately after discovering the Pickaxe");
+        System.out.println("[PASS] testPickaxeUnlockAndRoom6Discovery");
     }
 
     private static void testDashCrystalCelesteRefillRule() {
@@ -151,6 +189,7 @@ public class Stage1ReflectionFlowTests {
                 assertTrue(input.isSwingPressed(), "Swing key " + swingKey + " sets swingPressed");
                 assertTrue(!input.isGrabActive(), "Swing key " + swingKey + " must NOT trigger grab");
                 assertTrue(!input.isGrapplePressed(), "Swing key " + swingKey + " must NOT trigger grapple");
+                input.consumeSwingBuffer();
             }
             heldKeys.clear();
             justPressedKeys.clear();
@@ -159,6 +198,7 @@ public class Stage1ReflectionFlowTests {
             input.update();
             assertTrue(input.isSwingPressed(), "LMB triggers swingPressed");
             assertTrue(!input.isGrabActive(), "LMB must NOT trigger grab");
+            input.consumeSwingBuffer();
 
             // 3. Dedicated Grapple key E does NOT trigger Grab or Swing
             heldKeys.clear();
@@ -170,6 +210,7 @@ public class Stage1ReflectionFlowTests {
             assertTrue(input.isGrapplePressed(), "E triggers grapplePressed");
             assertTrue(!input.isGrabActive(), "E must NOT trigger grab");
             assertTrue(!input.isSwingPressed(), "E must NOT trigger swing");
+            input.consumeGrappleBuffer();
 
             // 4. Dash key X does NOT trigger Grab or Swing
             heldKeys.clear();
@@ -205,7 +246,7 @@ public class Stage1ReflectionFlowTests {
             assertEqual(1, climbInput.getMoveY(), 0.0f, "SHIFT+W sets moveY=+1 for upward climbing");
             assertTrue(!climbInput.hasBufferedJump(), "SHIFT+W must NOT trigger accidental climb-jump");
 
-            // 7. Pressing C near a GrapplePoint latches grapple AND consumes jump buffer (no frame-1 self-cancel)
+            // 7. Pressing C does NOT trigger grapple (Jump/Grapple conflict removed); pressing E near a GrapplePoint latches grapple
             PlayerController pc = new PlayerController();
             LushCaveStage stage = new LushCaveStage();
             pc.getMotor().setSolids(stage.getBlocks());
@@ -219,11 +260,18 @@ public class Stage1ReflectionFlowTests {
             heldKeys.add(Input.Keys.C);
             justPressedKeys.add(Input.Keys.C);
             pc.updateInput();
+            assertTrue(!pc.getInput().isGrapplePressed(), "Pressing C must NOT trigger grapple");
+
+            heldKeys.clear();
+            justPressedKeys.clear();
+            heldKeys.add(Input.Keys.E);
+            justPressedKeys.add(Input.Keys.E);
+            pc.updateInput();
             pc.stepPhysics(1.0f / 60.0f);
             assertTrue(pc.getStateMachine().getCurrentState() == pc.getGrappleState(),
-                    "Pressing C in grapple range enters GrappleState without frame-1 self-cancel");
+                    "Pressing E in grapple range enters GrappleState");
             assertTrue(!pc.getInput().hasBufferedJump(),
-                    "tryStartGrapple consumes jump buffer so C does not cancel grapple");
+                    "tryStartGrapple consumes jump buffer so grapple does not frame-1 self-cancel");
 
             System.out.println("[PASS] testInputBindingSeparationAndVariableJump");
         } finally {
@@ -464,6 +512,188 @@ public class Stage1ReflectionFlowTests {
                 "Bottom of R9 Abyssal Chasm (317, -27) triggers Stage 2 transition");
 
         System.out.println("[PASS] testAllNineStage1RoomsTopologyFrogsAndFlow");
+    }
+
+    private static void testActionInputBuffersAndSingleConsumption() {
+        PlayerInputHandler input = new PlayerInputHandler();
+
+        // Grapple 0.10s buffer & single-consumption
+        input.triggerGrappleForTest(true);
+        assertTrue(input.isGrapplePressed(), "Grapple press populates buffer");
+        input.tickBuffers(0.05f);
+        assertTrue(input.isGrapplePressed(), "Grapple buffer persists at 0.05s");
+        assertTrue(input.consumeGrappleBuffer(), "First consumeGrappleBuffer returns true");
+        assertTrue(!input.consumeGrappleBuffer(), "Second consumeGrappleBuffer returns false (no double-firing)");
+        assertTrue(!input.isGrapplePressed(), "Grapple buffer cleared after consumption");
+
+        // Swing 0.10s buffer & expiry
+        input.triggerSwingForTest(true);
+        assertTrue(input.isSwingPressed(), "Swing press populates buffer");
+        input.tickBuffers(0.06f);
+        assertTrue(input.isSwingPressed(), "Swing buffer persists at 0.06s");
+        assertTrue(input.consumeSwingBuffer(), "First consumeSwingBuffer returns true");
+        assertTrue(!input.consumeSwingBuffer(), "Second consumeSwingBuffer returns false");
+
+        input.triggerSwingForTest(true);
+        input.tickBuffers(0.11f);
+        assertTrue(!input.isSwingPressed(), "Swing buffer expires after 0.10s");
+
+        // Bomb 0.10s buffer & single-consumption
+        input.triggerBombForTest(true);
+        assertTrue(input.isBombPressed(), "Bomb press populates buffer");
+        input.tickBuffers(0.05f);
+        assertTrue(input.consumeBombBuffer(), "First consumeBombBuffer returns true");
+        assertTrue(!input.consumeBombBuffer(), "Second consumeBombBuffer returns false");
+
+        System.out.println("[PASS] testActionInputBuffersAndSingleConsumption");
+    }
+
+    private static void testSwingFixedTimestepAndPostHitDashCancel() {
+        PlayerController pc = new PlayerController();
+        pc.setHasPickaxe(true);
+        pc.getMotor().getPosition().set(5.0f, 5.0f);
+        pc.getInput().triggerSwingForTest(true);
+        assertTrue(pc.tryStartSwing(), "Player starts SwingState");
+        assertTrue(pc.getStateMachine().getCurrentState() == pc.getSwingState(), "In SwingState");
+
+        SwingState swing = pc.getSwingState();
+        // logicUpdate must NOT advance swingTimer (fixed-timestep physicsUpdate owns it)
+        for (int i = 0; i < 10; i++) {
+            swing.logicUpdate(0.05f);
+        }
+        assertEqual(0.0f, swing.getSwingTimer(), 0.0001f, "logicUpdate does not advance swingTimer");
+
+        // Advance physicsUpdate to 0.06s (< 0.11s): dash cancel should NOT fire yet
+        swing.physicsUpdate(0.06f);
+        assertEqual(0.06f, swing.getSwingTimer(), 0.001f, "physicsUpdate advances swingTimer");
+        pc.getInput().triggerDashForTest(true);
+        swing.physicsUpdate(0.02f); // 0.08s total, still < 0.11s
+        assertTrue(pc.getStateMachine().getCurrentState() == swing,
+                "Dash does not cancel swing before 0.11s post-hit window");
+
+        // Advance past 0.11s with buffered dash -> cancels into DashState
+        pc.getInput().triggerDashForTest(true);
+        swing.physicsUpdate(0.04f); // 0.12s total >= 0.11s
+        assertTrue(pc.getStateMachine().getCurrentState() == pc.getDashState(),
+                "Buffered dash cancels SwingState at >= 0.11s");
+
+        System.out.println("[PASS] testSwingFixedTimestepAndPostHitDashCancel");
+    }
+
+    private static void testBombsGatingPreservesAmmo() {
+        PlayerController pc = new PlayerController();
+        int initialBombs = pc.getBombAmmo();
+        assertTrue(initialBombs > 0, "Player starts with bomb ammo");
+
+        pc.setBombsEnabled(false);
+        assertTrue(!pc.isBombsEnabled(), "Bombs disabled");
+        pc.getInput().triggerBombForTest(true);
+        assertTrue(pc.tryDropBomb() == null, "tryDropBomb returns null when bombs disabled");
+        assertEqual(initialBombs, pc.getBombAmmo(), 0.0f, "Disabled tryDropBomb does not consume bomb ammo");
+        assertTrue(pc.drainDroppedBombs().isEmpty(), "No bomb spawned when bombs disabled");
+
+        pc.setBombsEnabled(true);
+        assertTrue(pc.isBombsEnabled(), "Bombs re-enabled");
+        pc.getInput().triggerBombForTest(true);
+        assertTrue(pc.tryDropBomb() != null, "tryDropBomb succeeds when bombs enabled");
+        assertEqual(initialBombs - 1, pc.getBombAmmo(), 0.0f, "Enabled tryDropBomb consumes 1 bomb ammo");
+        assertEqual(1, pc.drainDroppedBombs().size(), 0.0f, "Enabled tryDropBomb spawns 1 bomb");
+
+        System.out.println("[PASS] testBombsGatingPreservesAmmo");
+    }
+
+    private static void testDebugCheatDashToggleGated() {
+        final Set<Integer> justPressedKeys = new HashSet<>();
+        Input prevInput = Gdx.input;
+        Gdx.input = (Input) Proxy.newProxyInstance(
+                Input.class.getClassLoader(),
+                new Class<?>[]{Input.class},
+                (proxy, method, args) -> {
+                    if ("isKeyJustPressed".equals(method.getName()) && args != null && args.length == 1) {
+                        return justPressedKeys.contains((Integer) args[0]);
+                    }
+                    Class<?> ret = method.getReturnType();
+                    if (ret == boolean.class) return false;
+                    if (ret == int.class) return 0;
+                    if (ret == float.class) return 0f;
+                    return null;
+                }
+        );
+        try {
+            PlayerInputHandler input = new PlayerInputHandler();
+            assertTrue(!input.isDebugCheatsEnabled(), "debugCheatsEnabled defaults to false");
+            justPressedKeys.add(Input.Keys.T);
+            input.update();
+            assertTrue(!input.isToggleDashesPressedThisFrame(), "Pressing T does not toggle max dashes when debugCheatsEnabled == false");
+        } finally {
+            Gdx.input = prevInput;
+        }
+        System.out.println("[PASS] testDebugCheatDashToggleGated");
+    }
+
+    private static void testHeadlessAudioNoOpSafety() {
+        AssetManager assets = AssetManager.getInstance();
+        assets.loadAudio();
+        assets.playSound("sfx_jump");
+        assets.playSound("sfx_boss_roar", 0.75f);
+        assets.playMusic("bgm_lush_cave");
+        assets.updateMusicVolume();
+        assets.stopMusic();
+        System.out.println("[PASS] testHeadlessAudioNoOpSafety");
+    }
+
+    private static void testPrologueCutsceneFlowAndSkip() {
+        PrologueCutsceneRenderer cutscene = new PrologueCutsceneRenderer();
+        assertEqual(0, cutscene.getCurrentSlide(), 0.0f, "Fresh PrologueCutsceneRenderer starts at slide 0");
+        assertTrue(!cutscene.isFinished(), "Fresh PrologueCutsceneRenderer is not finished");
+
+        // Headless render safety (no GL context)
+        cutscene.render(null, 1280, 720);
+
+        final int[] blipCount = {0};
+        Runnable onBlip = () -> blipCount[0]++;
+
+        // Walk cleanly through all 5 slides: let fade-in & typewriter type, then advance & fade-out
+        for (int slide = 0; slide < PrologueCutsceneRenderer.SLIDE_COUNT; slide++) {
+            assertEqual(slide, cutscene.getCurrentSlide(), 0.0f, "Cutscene is on expected slide " + slide);
+            assertTrue(!cutscene.isFinished(), "Cutscene not yet finished on slide " + slide);
+
+            // Step through fade-in + partial typewriter reveal
+            for (int f = 0; f < 60; f++) {
+                boolean done = cutscene.update(1.0f / 60.0f, false, false, onBlip);
+                assertTrue(!done, "Cutscene should not finish mid-slide " + slide);
+            }
+            // First advance snaps full slide text if still typing; second advance starts fade-out
+            cutscene.update(1.0f / 60.0f, true, false, onBlip);
+            cutscene.update(1.0f / 60.0f, true, false, onBlip);
+
+            // Step through fade-out transition into next slide (or completion on last slide)
+            boolean completedOnFinal = false;
+            for (int f = 0; f < 45; f++) {
+                if (cutscene.update(1.0f / 60.0f, false, false, onBlip)) {
+                    completedOnFinal = true;
+                    break;
+                }
+            }
+            if (slide == PrologueCutsceneRenderer.SLIDE_COUNT - 1) {
+                assertTrue(completedOnFinal && cutscene.isFinished(),
+                        "Cutscene finishes cleanly after final slide fade-out");
+            } else {
+                assertTrue(!completedOnFinal && !cutscene.isFinished(),
+                        "Cutscene transitions to next slide rather than finishing early");
+            }
+        }
+        assertTrue(blipCount[0] > 0, "Typewriter narration triggers onTextBlip callback");
+
+        // Reset + immediate skip
+        cutscene.reset();
+        assertEqual(0, cutscene.getCurrentSlide(), 0.0f, "reset() returns to slide 0");
+        assertTrue(!cutscene.isFinished(), "reset() clears finished state");
+        boolean skipped = cutscene.update(1.0f / 60.0f, false, true, onBlip);
+        assertTrue(skipped && cutscene.isFinished(), "skipPressed = true immediately finishes the cutscene");
+
+        cutscene.dispose();
+        System.out.println("[PASS] testPrologueCutsceneFlowAndSkip");
     }
 
     private static boolean hasSolidFloorAt(List<SolidBlock> blocks, float x, float y, float tol) {

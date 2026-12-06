@@ -3396,11 +3396,11 @@ public class WormBossAndProjectileTests {
             "Broadened FRONT right hitbox reaches far forward in front of player");
 
         // Advance swing timer halfway -> verify synced swing progress
-        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration() * 0.5f);
+        player.getSwingState().physicsUpdate(player.getSwingState().getSwingDuration() * 0.5f);
         assertNear(0.5f, player.getSwingState().getSwingProgress(), 0.02f, "Swing progress tracks swingTimer/swingDuration");
 
         // Finish swing cleanly
-        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration());
+        player.getSwingState().physicsUpdate(player.getSwingState().getSwingDuration());
         assertTrue(!player.isSwinging() && player.getActiveSwingHitbox() == null, "Swing exits cleanly after duration");
 
         // Swing #2: UP (combo increments to 1)
@@ -3415,7 +3415,7 @@ public class WormBossAndProjectileTests {
             "Broadened UP swing covers broad overhead arc");
 
         // Finish Swing #2 cleanly
-        player.getSwingState().logicUpdate(player.getSwingState().getSwingDuration());
+        player.getSwingState().physicsUpdate(player.getSwingState().getSwingDuration());
         player.getInput().triggerSwingForTest(false);
 
         // Swing #3: airborne DOWN pogo (combo increments to 2)

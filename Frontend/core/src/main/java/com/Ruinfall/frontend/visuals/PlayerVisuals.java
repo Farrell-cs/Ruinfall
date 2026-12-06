@@ -43,6 +43,11 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
     private static final Color DASH_BURST_ONE = new Color(0.32f, 0.95f, 1.0f, 1.0f);
     private static final Color LAND_DUST_COLOR = new Color(0.75f, 0.90f, 0.80f, 0.75f);
     private static final Color RESPAWN_SPARK_COL = new Color(0.45f, 0.98f, 0.90f, 0.95f);
+    private static final Color STAMINA_BORDER_COL = new Color(0.078f, 0.098f, 0.149f, 0.94f); // #141926
+    private static final Color STAMINA_BG_COL = new Color(0.11f, 0.14f, 0.21f, 0.86f);
+    private static final Color STAMINA_HIGH_COL = new Color(0.22f, 0.92f, 0.78f, 0.98f);
+    private static final Color STAMINA_MID_COL = new Color(0.98f, 0.72f, 0.20f, 0.98f);
+    private static final Color STAMINA_LOW_COL = new Color(0.96f, 0.22f, 0.28f, 0.98f);
 
     private final PlayerController player;
     private final GhostTrailEmitter ghostTrail = new GhostTrailEmitter();
@@ -66,6 +71,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
 
     private float flashTimer = 0f;
     private float animTimer = 0f;
+    private float staminaBarAlpha = 0f;
     private String currentAnimKey = "idle";
 
     public PlayerVisuals(PlayerController player) {
@@ -101,6 +107,13 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         flashTimer += dt;
         airRollTimer = Math.max(0f, airRollTimer - dt);
         hardLandRollTimer = Math.max(0f, hardLandRollTimer - dt);
+
+        boolean showStamina = player.isAlive() && !dyingOverride
+                && (player.getStateMachine().getCurrentState() == player.getClimbState()
+                || player.getStamina().getNormalized() < 0.999f);
+        float targetStaminaAlpha = showStamina ? 1.0f : 0.0f;
+        float fadeRate = showStamina ? 12.0f : 5.5f;
+        staminaBarAlpha = MovementMath.approach(staminaBarAlpha, targetStaminaAlpha, fadeRate * dt);
 
         if (!player.getMotor().isGrounded() && player.getVelocity().y < -12.5f) {
             wasInHighBigFall = true;
@@ -321,6 +334,32 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             alpha = blink ? 0.35f : 0.95f;
         }
 
+        // Render slimmer Diamond Pickaxe strapped cleanly on the player's back once unlocked (behind torso)
+        if (player.hasPickaxe() && !player.isSwinging() && !"dead".equals(currentAnimKey)
+                && LushCaveParallaxTextures.isLoaded() && LushCaveParallaxTextures.pickaxeItem != null) {
+            int facing = player.getFacingDirection() < 0 ? -1 : 1;
+            float pickSize = 0.88f;
+            float backX = bounds.x + bounds.width * 0.5f - facing * 0.34f;
+            float backY = bounds.y + bounds.height * (player.getMotor().isDucking() ? 0.56f : 0.66f);
+            batch.setColor(0.96f, 0.99f, 1.0f, 0.96f * alpha);
+            batch.draw(
+                    LushCaveParallaxTextures.pickaxeItem,
+                    backX - pickSize * 0.5f,
+                    backY - pickSize * 0.5f,
+                    pickSize * 0.5f,
+                    pickSize * 0.5f,
+                    pickSize,
+                    pickSize,
+                    -facing,
+                    1f,
+                    facing > 0 ? -10f : 10f,
+                    0, 0,
+                    LushCaveParallaxTextures.pickaxeItem.getWidth(),
+                    LushCaveParallaxTextures.pickaxeItem.getHeight(),
+                    false, false
+            );
+        }
+
         TextureRegion frame = resolveCurrentSpriteFrame();
         if (frame != null) {
             Rectangle drawRect = computeSpriteDrawRect(bounds, scratchSpriteRect);
@@ -332,9 +371,21 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
                 batch.draw(frame, drawRect.x, drawRect.y, drawRect.width, drawRect.height);
             }
         } else {
-            Color targetColor = resolveBlockColor();
-            batch.setColor(targetColor.r, targetColor.g, targetColor.b, targetColor.a * alpha);
-            batch.draw(blockTexture, bounds.x, bounds.y, bounds.width, bounds.height);
+            Texture fallbackTex = AssetManager.getInstance().getProceduralPlayerFallbackTexture();
+            if (fallbackTex != null) {
+                Rectangle drawRect = computeSpriteDrawRect(bounds, scratchSpriteRect);
+                Color tint = "dead".equals(currentAnimKey) ? Color.WHITE : resolveSpriteTint();
+                batch.setColor(tint.r, tint.g, tint.b, tint.a * alpha);
+                if (player.getFacingDirection() < 0) {
+                    batch.draw(fallbackTex, drawRect.x + drawRect.width, drawRect.y, -drawRect.width, drawRect.height);
+                } else {
+                    batch.draw(fallbackTex, drawRect.x, drawRect.y, drawRect.width, drawRect.height);
+                }
+            } else {
+                Color targetColor = resolveBlockColor();
+                batch.setColor(targetColor.r, targetColor.g, targetColor.b, targetColor.a * alpha);
+                batch.draw(blockTexture, bounds.x, bounds.y, bounds.width, bounds.height);
+            }
         }
 
         // Translucent glowing protective shield aura around player when ItemType.SHIELD is active
@@ -342,13 +393,52 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             renderShieldBubble(batch, blockTexture, bounds);
         }
 
-        // Directional weapon slash sprite (synced to swingTimer/swingDuration, matched to broadened hitbox)
+        // Directional Diamond Pickaxe swing overlay (synced to swingTimer/swingDuration)
         if (player.isSwinging()) {
-            renderSwordSwingOverlay(batch, blockTexture, bounds);
+            renderPickaxeSwingOverlay(batch, blockTexture, bounds);
+        }
+
+        // World-space Climb Stamina Bar above player when climbing or stamina < 100%
+        float indicatorY = bounds.y + bounds.height + 0.18f;
+        if (staminaBarAlpha > 0.01f && player.isAlive() && !dyingOverride && blockTexture != null) {
+            float staminaNorm = MathUtils.clamp(player.getStamina().getNormalized(), 0.0f, 1.0f);
+            float barW = 1.0f;
+            float barH = 0.11f;
+            float border = 0.03f;
+            float barX = bounds.x + (bounds.width - barW) * 0.5f;
+
+            // Crisp dark #141926 outer border + subtle inner track
+            batch.setColor(STAMINA_BORDER_COL.r, STAMINA_BORDER_COL.g, STAMINA_BORDER_COL.b,
+                    STAMINA_BORDER_COL.a * staminaBarAlpha);
+            batch.draw(blockTexture, barX - border, indicatorY - border, barW + border * 2f, barH + border * 2f);
+
+            batch.setColor(STAMINA_BG_COL.r, STAMINA_BG_COL.g, STAMINA_BG_COL.b,
+                    STAMINA_BG_COL.a * staminaBarAlpha);
+            batch.draw(blockTexture, barX, indicatorY, barW, barH);
+
+            if (staminaNorm > 0.005f) {
+                if (staminaNorm >= 0.50f) {
+                    float t = (1.0f - staminaNorm) / 0.50f;
+                    scratchTint.set(STAMINA_HIGH_COL).lerp(STAMINA_MID_COL, t);
+                } else if (staminaNorm >= 0.25f) {
+                    float t = (0.50f - staminaNorm) / 0.25f;
+                    scratchTint.set(STAMINA_MID_COL).lerp(STAMINA_LOW_COL, t);
+                } else {
+                    float lowPulse = 0.5f + 0.5f * MathUtils.sin(flashTimer * 16.0f);
+                    scratchTint.set(
+                            MathUtils.lerp(0.92f, 1.0f, lowPulse),
+                            MathUtils.lerp(0.16f, 0.42f, lowPulse),
+                            MathUtils.lerp(0.22f, 0.42f, lowPulse),
+                            0.98f
+                    );
+                }
+                batch.setColor(scratchTint.r, scratchTint.g, scratchTint.b, scratchTint.a * staminaBarAlpha);
+                batch.draw(blockTexture, barX, indicatorY, barW * staminaNorm, barH);
+            }
+            indicatorY += barH + border * 2f + 0.08f;
         }
 
         // Dash cooldown indicator bar above player while recharging
-        float indicatorY = bounds.y + bounds.height + 0.18f;
         if (player.getDashes().getCooldownRemaining() > 0.0f) {
             float progress = player.getDashes().getCooldownProgress();
             float barW = 0.9f;
@@ -386,56 +476,57 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         batch.setColor(prevBatchColor);
     }
 
-    private void renderSwordSwingOverlay(SpriteBatch batch, Texture blockTexture, Rectangle bounds) {
+    private void renderPickaxeSwingOverlay(SpriteBatch batch, Texture blockTexture, Rectangle bounds) {
         Rectangle swingBox = player.getActiveSwingHitbox(scratchSwingHitbox);
         if (swingBox == null) return;
 
         SwingState swing = player.getSwingState();
-        AssetManager assets = AssetManager.getInstance();
-        String swingKey = (swing.getSwingComboIndex() % 2 == 0) ? "sword_swing_1" : "sword_swing_2";
-        Animation<TextureRegion> swordAnim = assets.getPlayerAnimation(swingKey);
-        if (swordAnim == null) {
-            swordAnim = assets.getPlayerAnimation("sword_swing_1");
-        }
+        Texture[] pickFrames = LushCaveParallaxTextures.isLoaded()
+                ? LushCaveParallaxTextures.pickaxeSwingFrames
+                : null;
 
-        if (swordAnim != null) {
-            float progress = swing.getSwingProgress();
-            TextureRegion slashFrame = swordAnim.getKeyFrame(progress * swordAnim.getAnimationDuration(), false);
-            float aspect = slashFrame.getRegionWidth() / (float) Math.max(1, slashFrame.getRegionHeight());
-            float drawH = Math.max(swingBox.height * 1.18f, 2.55f);
-            float drawW = Math.max(swingBox.width * 1.08f, drawH * aspect);
+        if (pickFrames != null && pickFrames.length > 0) {
+            float progress = MathUtils.clamp(swing.getSwingProgress(), 0f, 0.999f);
+            int frameIdx = MathUtils.clamp((int) (progress * pickFrames.length), 0, pickFrames.length - 1);
+            Texture frame = pickFrames[frameIdx];
+            if (frame != null) {
+                float drawSize = Math.max(swingBox.width, swingBox.height) * 1.48f;
+                float handX = bounds.x + bounds.width * 0.5f;
+                float handY = bounds.y + bounds.height * 0.52f;
+                float boxCx = swingBox.x + swingBox.width * 0.5f;
+                float boxCy = swingBox.y + swingBox.height * 0.5f;
+                float cx = MathUtils.lerp(handX, boxCx, 0.65f);
+                float cy = MathUtils.lerp(handY, boxCy, 0.65f);
 
-            float handX = bounds.x + bounds.width * 0.5f;
-            float handY = bounds.y + bounds.height * 0.52f;
-            float boxCx = swingBox.x + swingBox.width * 0.5f;
-            float boxCy = swingBox.y + swingBox.height * 0.5f;
-            float cx = MathUtils.lerp(handX, boxCx, 0.72f);
-            float cy = MathUtils.lerp(handY, boxCy, 0.72f);
+                int facing = player.getFacingDirection() < 0 ? -1 : 1;
+                boolean flipY = (swing.getSwingComboIndex() % 2 == 1);
+                float rotDeg = switch (swing.getCurrentDirection()) {
+                    case UP -> facing < 0 ? -90f : 90f;
+                    case DOWN -> facing < 0 ? 90f : -90f;
+                    case DIAGONAL_UP -> facing < 0 ? -45f : 45f;
+                    case DIAGONAL_DOWN -> facing < 0 ? 45f : -45f;
+                    case FRONT -> 0f;
+                };
 
-            int facing = player.getFacingDirection() < 0 ? -1 : 1;
-            float scaleX = facing;
-            float rotDeg = switch (swing.getCurrentDirection()) {
-                case UP -> facing < 0 ? -90f : 90f;
-                case DOWN -> facing < 0 ? 90f : -90f;
-                case DIAGONAL_UP -> facing < 0 ? -45f : 45f;
-                case DIAGONAL_DOWN -> facing < 0 ? 45f : -45f;
-                case FRONT -> 0f;
-            };
-
-            batch.setColor(1.0f, 1.0f, 1.0f, 0.96f);
-            batch.draw(
-                slashFrame,
-                cx - drawW * 0.5f,
-                cy - drawH * 0.5f,
-                drawW * 0.5f,
-                drawH * 0.5f,
-                drawW,
-                drawH,
-                scaleX,
-                1f,
-                rotDeg
-            );
-            return;
+                batch.setColor(1.0f, 1.0f, 1.0f, 0.98f);
+                batch.draw(
+                        frame,
+                        cx - drawSize * 0.5f,
+                        cy - drawSize * 0.5f,
+                        drawSize * 0.5f,
+                        drawSize * 0.5f,
+                        drawSize,
+                        drawSize,
+                        facing,
+                        flipY ? -1f : 1f,
+                        rotDeg,
+                        0, 0,
+                        frame.getWidth(),
+                        frame.getHeight(),
+                        false, false
+                );
+                return;
+            }
         }
 
         if (blockTexture == null) return;
@@ -446,7 +537,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         float cx = swingBox.x + swingBox.width * 0.5f;
         float cy = swingBox.y + swingBox.height * 0.5f;
 
-        batch.setColor(1.0f, 0.92f, 0.36f, 0.85f);
+        batch.setColor(0.20f, 0.91f, 0.96f, 0.85f);
         batch.draw(
             blockTexture,
             cx - arcLen * 0.5f, cy - arcThick * 0.5f,
@@ -455,7 +546,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             1f, 1f, slashAngle,
             0, 0, blockTexture.getWidth(), blockTexture.getHeight(), false, false
         );
-        batch.setColor(1.0f, 0.99f, 0.85f, 0.95f);
+        batch.setColor(0.91f, 1.0f, 1.0f, 0.95f);
         batch.draw(
             blockTexture,
             cx - arcLen * 0.36f, cy - 0.10f,
@@ -649,6 +740,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         dyingOverride = false;
         animFrozen = false;
         animTimer = 0f;
+        staminaBarAlpha = 0f;
         currentAnimKey = "idle";
 
         if (particles == null) return;

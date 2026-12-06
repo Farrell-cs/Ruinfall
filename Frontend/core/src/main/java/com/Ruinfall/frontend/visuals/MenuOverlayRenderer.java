@@ -7,16 +7,14 @@ import com.Ruinfall.frontend.network.LeaderboardResult;
 import com.Ruinfall.frontend.network.PersonalBest;
 import com.Ruinfall.frontend.network.PlayerSession;
 import com.Ruinfall.frontend.network.SubmitTimeResult;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameSettings;
 import com.Ruinfall.frontend.systems.LevelTimer;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
@@ -25,12 +23,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Procedural LibGDX UI renderer & input handler for:
- * - Atmospheric RUINFALL Title Screen
- * - Main Menu (Play / Level Select, Account Login/Register, Options, Quit)
+ * Pixel-art LibGDX UI renderer & input handler styled after Stage 1's Lush Caves:
+ * - Atmospheric RUINFALL Title Screen with live Lush Caves parallax backdrop & mossy crest
+ * - Main Menu (Play / Level Select with stage icons, Account Login/Register, Options, Quit)
  * - In-Game Pause Mini-Menu (Resume, Restart Level, Options, Quit to Main Menu)
  * - Level Complete Overlay (Speedrun time, Personal Best, Top 10 Leaderboard)
- * - Shared Options Panel & Two-Column Keyboard Controls Sub-Window
+ * - Shared Options Panel (crystal volume sliders) & Two-Column Keyboard Controls Sub-Window
  */
 public class MenuOverlayRenderer {
     public enum MenuAction {
@@ -66,8 +64,6 @@ public class MenuOverlayRenderer {
         GUEST
     }
 
-    private static final Color COL_BTN_SEL_OUTLINE = new Color(0.95f, 0.88f, 0.45f, 0.95f);
-    private static final Color COL_BTN_DIM_OUTLINE = new Color(0.24f, 0.42f, 0.44f, 0.65f);
     private static final Color COL_BTN_DIM_TEXT = new Color(0.76f, 0.88f, 0.86f, 0.94f);
     private static final Color COL_OPT_DIM_TEXT = new Color(0.82f, 0.92f, 0.90f, 0.95f);
     private static final Color COL_OPT_RES_VAL = new Color(0.95f, 0.90f, 0.52f, 1f);
@@ -88,10 +84,16 @@ public class MenuOverlayRenderer {
     private static final Color COL_GOLD_TEXT = new Color(1.0f, 0.90f, 0.42f, 1f);
     private static final Color COL_SILVER_TEXT = new Color(0.84f, 0.90f, 0.95f, 1f);
     private static final Color COL_BRONZE_TEXT = new Color(0.92f, 0.66f, 0.42f, 1f);
+    private static final Color COL_TEXT_SHADOW = new Color(0.02f, 0.04f, 0.06f, 0.88f);
+    private static final Color COL_TEXT_OUTLINE = new Color(0.02f, 0.04f, 0.06f, 0.94f);
+    private static final Color COL_TITLE_MAIN = new Color(0.90f, 0.99f, 0.93f, 1.0f);
+    private static final Color COL_TITLE_SUB = new Color(0.54f, 0.94f, 0.84f, 0.96f);
+    private static final Color COL_HEADER_GOLD = new Color(1.0f, 0.94f, 0.62f, 1.0f);
+    private static final Color COL_SUBHEADER_TEAL = new Color(0.48f, 0.92f, 0.82f, 0.94f);
+    private static final Color COL_PCT_GOLD = new Color(0.95f, 0.92f, 0.58f, 1f);
 
-    private ShapeRenderer shapeRenderer;
-    private BitmapFont font;
-    private final GlyphLayout layout = new GlyphLayout();
+    private PixelArtFont font;
+    private final Color tempTextColor = new Color();
     private final Matrix4 screenProjection = new Matrix4();
 
     private BackendApiClient apiClient;
@@ -155,13 +157,199 @@ public class MenuOverlayRenderer {
         }
     }
 
-    private void ensureGraphics() {
-        if (shapeRenderer == null) {
-            shapeRenderer = new ShapeRenderer();
+    private boolean ensureGraphics() {
+        if (Gdx.graphics == null) {
+            return false;
         }
+        MenuPixelTextures.ensureLoaded();
+        LushCaveParallaxTextures.ensureLoaded();
         if (font == null) {
-            font = new BitmapFont();
+            font = new PixelArtFont();
         }
+        return true;
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Pixel-Art Rendering Primitives (Zero ShapeRenderer)
+    // ------------------------------------------------------------------ //
+
+    private static float pixelScaleFor(float uiScale) {
+        return MathUtils.clamp(Math.round(uiScale * 2f), 2f, 4f);
+    }
+
+    private void drawPixelRect(SpriteBatch batch, float x, float y, float w, float h,
+                               float r, float g, float b, float a) {
+        if (MenuPixelTextures.whitePixel == null || w <= 0f || h <= 0f) return;
+        batch.setColor(r, g, b, a);
+        batch.draw(MenuPixelTextures.whitePixel, x, y, w, h);
+        batch.setColor(Color.WHITE);
+    }
+
+    private void drawDimOverlay(SpriteBatch batch, int screenW, int screenH, float alpha) {
+        drawPixelRect(batch, 0f, 0f, screenW, screenH, 0.02f, 0.06f, 0.09f, alpha);
+    }
+
+    private void drawLushCavesBackdrop(SpriteBatch batch, int screenW, int screenH, float time, float tintAlpha) {
+        float aspectRatio = (screenW / (float) Math.max(1, screenH)) / (320f / 180f);
+        float uSpan = Math.max(1f, aspectRatio);
+
+        // Layer 0: Warm golden-amber sunlit cenote haze
+        Texture bg0 = LushCaveParallaxTextures.bg0;
+        if (bg0 != null) {
+            float u0 = (time * 0.008f) % 1f;
+            batch.setColor(Color.WHITE);
+            batch.draw(bg0, 0f, 0f, screenW, screenH, u0, 1f, u0 + uSpan, 0f);
+        }
+
+        // Layer 1: Burgundy/plum crystal cavern arches
+        Texture bg1 = LushCaveParallaxTextures.bg1;
+        if (bg1 != null) {
+            float u1 = (time * 0.017f) % 1f;
+            batch.setColor(Color.WHITE);
+            batch.draw(bg1, 0f, 0f, screenW, screenH, u1, 1f, u1 + uSpan, 0f);
+        }
+
+        // Layer 2: Emerald leafy canopy & hanging vines
+        Texture bg2 = LushCaveParallaxTextures.bg2;
+        if (bg2 != null) {
+            float u2 = (time * 0.030f) % 1f;
+            batch.setColor(Color.WHITE);
+            batch.draw(bg2, 0f, 0f, screenW, screenH, u2, 1f, u2 + uSpan, 0f);
+        }
+
+        // Layer 3: Drifting golden-jade bioluminescent spores
+        Texture fx0 = LushCaveParallaxTextures.fx0;
+        if (fx0 != null) {
+            float u3 = (time * 0.046f) % 1f;
+            float sporeAlpha = 0.65f + 0.25f * MathUtils.sin(time * 1.5f);
+            batch.setColor(1f, 1f, 1f, sporeAlpha);
+            batch.draw(fx0, 0f, 0f, screenW, screenH, u3, 1f, u3 + uSpan, 0f);
+            batch.setColor(Color.WHITE);
+        }
+
+        // Subtle dark-emerald vignette tint so UI panels & pixel text pop cleanly
+        if (tintAlpha > 0f) {
+            drawPixelRect(batch, 0f, 0f, screenW, screenH, 0.03f, 0.09f, 0.11f, tintAlpha);
+        }
+        Texture vig = LushCaveParallaxTextures.vignette;
+        if (vig != null) {
+            batch.setColor(0.08f, 0.16f, 0.18f, 0.62f);
+            batch.draw(vig, 0f, 0f, screenW, screenH);
+            batch.setColor(Color.WHITE);
+        }
+    }
+
+    private void drawPanelFrame(SpriteBatch batch, float x, float y, float w, float h, float uiScale) {
+        float pxScale = pixelScaleFor(uiScale);
+        // Crisp pixel drop shadow
+        drawPixelRect(batch, x + 3f * pxScale, y - 3f * pxScale, w, h, 0.02f, 0.04f, 0.06f, 0.68f);
+        batch.setColor(Color.WHITE);
+        MenuPixelTextures.drawNinePatch(batch, MenuPixelTextures.panelTex, x, y, w, h, 8, pxScale);
+    }
+
+    private void drawSubPanel(SpriteBatch batch, float x, float y, float w, float h, float uiScale) {
+        float pxScale = pixelScaleFor(uiScale);
+        batch.setColor(Color.WHITE);
+        MenuPixelTextures.drawNinePatch(batch, MenuPixelTextures.subPanelTex, x, y, w, h, 8, pxScale);
+    }
+
+    private void drawButtonSprite(SpriteBatch batch, Rectangle r, Texture tex, float uiScale) {
+        float pxScale = pixelScaleFor(uiScale);
+        batch.setColor(Color.WHITE);
+        MenuPixelTextures.drawNinePatch(batch, tex, r.x, r.y, r.width, r.height, 8, pxScale);
+    }
+
+    private void drawSmallButtonSprite(SpriteBatch batch, Rectangle r, Texture tex, float uiScale) {
+        float pxScale = Math.max(1f, Math.round(uiScale * 1.5f));
+        batch.setColor(Color.WHITE);
+        MenuPixelTextures.drawNinePatch(batch, tex, r.x, r.y, r.width, r.height, 6, pxScale);
+    }
+
+    private void drawCursorPointers(SpriteBatch batch, Rectangle r, float uiScale, float time) {
+        Texture cursor = MenuPixelTextures.cursorDiamond;
+        if (cursor == null) return;
+        float pxScale = pixelScaleFor(uiScale);
+        float cw = cursor.getWidth() * pxScale;
+        float ch = cursor.getHeight() * pxScale;
+        float nudge = MathUtils.sin(time * 7.0f) * 2.5f * uiScale;
+        float cy = r.y + (r.height - ch) * 0.5f;
+        batch.setColor(Color.WHITE);
+        batch.draw(cursor, r.x + 10f * uiScale + nudge, cy, cw, ch);
+        batch.draw(cursor, r.x + r.width - 10f * uiScale - cw - nudge, cy, cw, ch);
+    }
+
+    private void drawSingleCursorPointer(SpriteBatch batch, Rectangle r, float uiScale, float time) {
+        Texture cursor = MenuPixelTextures.cursorDiamond;
+        if (cursor == null) return;
+        float pxScale = Math.max(1.5f, pixelScaleFor(uiScale) * 0.85f);
+        float cw = cursor.getWidth() * pxScale;
+        float ch = cursor.getHeight() * pxScale;
+        float nudge = MathUtils.sin(time * 7.0f) * 2.0f * uiScale;
+        float cy = r.y + (r.height - ch) * 0.5f;
+        batch.setColor(Color.WHITE);
+        batch.draw(cursor, r.x - cw * 0.75f + nudge, cy, cw, ch);
+    }
+
+    private void drawOrnamentalDivider(SpriteBatch batch, float centerX, float y, float width, float uiScale) {
+        Texture div = MenuPixelTextures.dividerTex;
+        if (div == null) return;
+        float pxScale = pixelScaleFor(uiScale);
+        float h = div.getHeight() * pxScale;
+        batch.setColor(Color.WHITE);
+        MenuPixelTextures.drawNinePatch(batch, div, centerX - width * 0.5f, y, width, h, 8, pxScale);
+    }
+
+    private void drawPerchedFrogAndRelics(SpriteBatch batch, float panelX, float panelY, float panelW, float panelH,
+                                          float uiScale, float time) {
+        float pxScale = pixelScaleFor(uiScale);
+        // Perched animated Tutorial Frog on top-left mossy corner of the panel
+        boolean blinking = (time % 3.4f) > 3.22f;
+        Texture frogTex = blinking ? LushCaveParallaxTextures.frogBlink : LushCaveParallaxTextures.frogIdle;
+        if (frogTex != null) {
+            float fw = frogTex.getWidth() * pxScale;
+            float fh = frogTex.getHeight() * pxScale;
+            float fx = panelX + 20f * uiScale;
+            float fy = panelY + panelH - 2f * pxScale;
+            batch.setColor(Color.WHITE);
+            batch.draw(frogTex, fx, fy, fw, fh);
+        }
+
+        // Gleaming Diamond Pickaxe & bobbing Dash Crystal on top-right mossy corner
+        Texture pickaxe = LushCaveParallaxTextures.pickaxeItem;
+        if (pickaxe != null) {
+            float pw = pickaxe.getWidth() * pxScale;
+            float ph = pickaxe.getHeight() * pxScale;
+            float bob = MathUtils.sin(time * 2.6f) * 2.5f * uiScale;
+            float px = panelX + panelW - 20f * uiScale - pw;
+            float py = panelY + panelH - 1f * pxScale + bob;
+            batch.setColor(Color.WHITE);
+            batch.draw(pickaxe, px, py, pw, ph);
+        }
+    }
+
+    private void drawTextLeft(SpriteBatch batch, String text, float x, float bottomY, float scale, Color color) {
+        font.drawWithShadow(batch, text, x, bottomY, scale, color, COL_TEXT_SHADOW);
+    }
+
+    private void drawTextCentered(SpriteBatch batch, String text, float centerX, float bottomY, float scale, Color color) {
+        float w = font.measureWidth(text, scale);
+        font.drawWithShadow(batch, text, centerX - w * 0.5f, bottomY, scale, color, COL_TEXT_SHADOW);
+    }
+
+    private void drawTextRight(SpriteBatch batch, String text, float rightX, float bottomY, float scale, Color color) {
+        float w = font.measureWidth(text, scale);
+        font.drawWithShadow(batch, text, rightX - w, bottomY, scale, color, COL_TEXT_SHADOW);
+    }
+
+    private void drawTextCenteredInRect(SpriteBatch batch, String text, Rectangle r, float scale, Color color) {
+        float w = font.measureWidth(text, scale);
+        float h = font.getLineHeight(scale);
+        font.drawWithShadow(batch, text, r.x + (r.width - w) * 0.5f, r.y + (r.height - h) * 0.5f, scale, color, COL_TEXT_SHADOW);
+    }
+
+    private void drawTitleOutlined(SpriteBatch batch, String text, float centerX, float bottomY, float scale, Color color) {
+        float w = font.measureWidth(text, scale);
+        font.drawOutlined(batch, text, centerX - w * 0.5f, bottomY, scale, color, COL_TEXT_OUTLINE);
     }
 
     public void configureOnlineServices(BackendApiClient apiClient, PlayerSession playerSession) {
@@ -337,72 +525,83 @@ public class MenuOverlayRenderer {
     }
 
     public void renderTitleScreen(SpriteBatch batch, float time) {
-        ensureGraphics();
+        if (batch == null || !ensureGraphics()) return;
         int screenW = Gdx.graphics.getWidth();
         int screenH = Gdx.graphics.getHeight();
         if (screenW <= 0 || screenH <= 0) return;
 
         float uiScale = MathUtils.clamp(screenH / 720.0f, 0.85f, 1.8f);
+        float pxScale = pixelScaleFor(uiScale);
         screenProjection.setToOrtho2D(0, 0, screenW, screenH);
-        float bob = MathUtils.sin(time * 2.1f) * 6f * uiScale;
+        float bob = MathUtils.sin(time * 2.1f) * 5f * uiScale;
         float pulse = 0.5f + 0.5f * MathUtils.sin(time * 3.8f);
-
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        shapeRenderer.setProjectionMatrix(screenProjection);
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        // Subtle vignette backdrop band behind title
-        shapeRenderer.setColor(0.02f, 0.05f, 0.08f, 0.62f);
-        shapeRenderer.rect(0f, screenH * 0.30f, screenW, screenH * 0.42f);
-
-        // Glowing cave-crystal emblem shards above title
         float cx = screenW * 0.5f;
-        float cy = screenH * 0.68f + bob;
-        float shardS = 26f * uiScale;
-        shapeRenderer.setColor(0.28f, 0.85f, 0.92f, 0.22f + 0.14f * pulse);
-        shapeRenderer.circle(cx, cy, shardS * 2.1f, 28);
-        shapeRenderer.setColor(0.36f, 0.94f, 0.78f, 0.92f);
-        shapeRenderer.triangle(cx, cy + shardS * 1.4f, cx - shardS * 0.55f, cy, cx + shardS * 0.55f, cy);
-        shapeRenderer.setColor(0.22f, 0.72f, 0.88f, 0.88f);
-        shapeRenderer.triangle(cx, cy - shardS * 1.1f, cx - shardS * 0.55f, cy, cx + shardS * 0.55f, cy);
-        shapeRenderer.setColor(0.55f, 0.96f, 0.84f, 0.80f);
-        shapeRenderer.triangle(cx - shardS * 0.9f, cy + shardS * 0.6f, cx - shardS * 1.25f, cy - shardS * 0.3f, cx - shardS * 0.55f, cy - shardS * 0.3f);
-        shapeRenderer.triangle(cx + shardS * 0.9f, cy + shardS * 0.6f, cx + shardS * 0.55f, cy - shardS * 0.3f, cx + shardS * 1.25f, cy - shardS * 0.3f);
-
-        // Crisp accent rule under title
-        float ruleW = Math.min(460f * uiScale, screenW * 0.68f);
-        shapeRenderer.setColor(0.38f, 0.88f, 0.72f, 0.72f);
-        shapeRenderer.rect(cx - ruleW * 0.5f, screenH * 0.485f, ruleW, 2.5f * uiScale);
-        shapeRenderer.end();
-        Gdx.gl.glDisable(GL20.GL_BLEND);
 
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(3.6f * uiScale);
-        layout.setText(font, "RUINFALL");
-        float tx = (screenW - layout.width) * 0.5f;
-        float ty = screenH * 0.58f + bob * 0.45f;
-        font.setColor(0.02f, 0.04f, 0.06f, 0.92f);
-        font.draw(batch, layout, tx + 3f * uiScale, ty - 3f * uiScale);
-        font.setColor(0.84f, 0.98f, 0.92f, 1.0f);
-        font.draw(batch, layout, tx, ty);
+        // Lush Caves pixel-art parallax backdrop
+        drawLushCavesBackdrop(batch, screenW, screenH, time, 0.34f);
 
-        font.getData().setScale(1.05f * uiScale);
-        String sub = "CRYSTAL CAVERN ACTION PLATFORMER";
-        layout.setText(font, sub);
-        font.setColor(0.45f, 0.90f, 0.82f, 0.92f);
-        font.draw(batch, layout, (screenW - layout.width) * 0.5f, screenH * 0.455f);
+        // Framed mossy-stone centerpiece plaque behind title
+        float plaqueW = Math.min(640f * uiScale, screenW * 0.86f);
+        float plaqueH = 290f * uiScale;
+        float plaqueX = cx - plaqueW * 0.5f;
+        float plaqueY = screenH * 0.50f - plaqueH * 0.5f;
+        drawPanelFrame(batch, plaqueX, plaqueY, plaqueW, plaqueH, uiScale);
 
-        font.getData().setScale(1.25f * uiScale);
-        String prompt = "PRESS ANY KEY OR CLICK TO START";
-        layout.setText(font, prompt);
-        font.setColor(1.0f, 0.92f, 0.54f, 0.50f + 0.50f * pulse);
-        font.draw(batch, layout, (screenW - layout.width) * 0.5f, screenH * 0.34f);
+        // Perched animated Tutorial Frog & gleaming Pickaxe on top ledges of the title frame
+        drawPerchedFrogAndRelics(batch, plaqueX, plaqueY, plaqueW, plaqueH, uiScale, time);
 
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
+        // Mossy limestone & twin-crystal crossed-pickaxe Title Crest above RUINFALL
+        Texture crest = MenuPixelTextures.titleCrest;
+        if (crest != null) {
+            float crestScale = Math.max(2f, Math.round(uiScale * 3.0f));
+            float cw = crest.getWidth() * crestScale;
+            float ch = crest.getHeight() * crestScale;
+            batch.setColor(Color.WHITE);
+            batch.draw(crest, cx - cw * 0.5f, plaqueY + plaqueH - ch * 0.55f + bob * 0.5f, cw, ch);
+        }
+
+        // Flanking glowing dash crystals inside the title frame
+        Texture crystal = LushCaveParallaxTextures.dashCrystalFull;
+        if (crystal != null) {
+            float crScale = pxScale;
+            float crW = crystal.getWidth() * crScale;
+            float crH = crystal.getHeight() * crScale;
+            float crBob = MathUtils.sin(time * 3.0f + 1.1f) * 3f * uiScale;
+            float crY = plaqueY + plaqueH * 0.57f - crH * 0.5f + crBob;
+            batch.setColor(Color.WHITE);
+            batch.draw(crystal, plaqueX + 34f * uiScale, crY, crW, crH);
+            batch.draw(crystal, plaqueX + plaqueW - 34f * uiScale - crW, crY, crW, crH);
+        }
+
+        // RUINFALL main pixel title
+        float titleScale = 6.0f * uiScale;
+        float ty = plaqueY + plaqueH * 0.62f + bob * 0.35f - font.getLineHeight(titleScale) * 0.5f;
+        drawTitleOutlined(batch, "RUINFALL", cx, ty, titleScale, COL_TITLE_MAIN);
+
+        // Ornamental pixel-art divider beneath title
+        float ruleW = Math.min(440f * uiScale, plaqueW - 64f * uiScale);
+        drawOrnamentalDivider(batch, cx, plaqueY + plaqueH * 0.42f, ruleW, uiScale);
+
+        // Subtitle
+        float subScale = 1.65f * uiScale;
+        drawTextCentered(batch, "CRYSTAL CAVERN ACTION PLATFORMER", cx,
+                plaqueY + plaqueH * 0.31f - font.getLineHeight(subScale) * 0.5f, subScale, COL_TITLE_SUB);
+
+        // Recessed prompt pill at bottom of plaque
+        float promptW = Math.min(470f * uiScale, plaqueW - 56f * uiScale);
+        float promptH = 38f * uiScale;
+        float promptX = cx - promptW * 0.5f;
+        float promptY = plaqueY + 24f * uiScale;
+        drawSubPanel(batch, promptX, promptY, promptW, promptH, uiScale);
+
+        float promptScale = 1.75f * uiScale;
+        tempTextColor.set(1.0f, 0.92f, 0.54f, 0.55f + 0.45f * pulse);
+        drawTextCentered(batch, "PRESS ANY KEY OR CLICK TO START", cx,
+                promptY + (promptH - font.getLineHeight(promptScale)) * 0.5f, promptScale, tempTextColor);
+
         batch.end();
     }
 
@@ -411,7 +610,7 @@ public class MenuOverlayRenderer {
     // ------------------------------------------------------------------ //
 
     public MenuAction updateAndRenderMainMenu(SpriteBatch batch) {
-        ensureGraphics();
+        if (batch == null || !ensureGraphics()) return MenuAction.NONE;
         if (mainView == MainView.ACCOUNT) {
             return renderAndPollAccountModal(batch);
         }
@@ -433,7 +632,12 @@ public class MenuOverlayRenderer {
                 "BOSS FIGHT: STAGE 2 - FAKE DRAGON",
                 "BACK"
             };
-            int clicked = renderButtonCard(batch, "SELECT STAGE", "CHOOSE YOUR DESCENT", labels, false);
+            Texture[] icons = {
+                MenuPixelTextures.stage1Icon,
+                MenuPixelTextures.stage2Icon,
+                null
+            };
+            int clicked = renderButtonCard(batch, "SELECT STAGE", "CHOOSE YOUR DESCENT", labels, icons, 0, false);
             if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
                 mainView = MainView.ROOT;
                 selectedIndex = 0;
@@ -481,21 +685,21 @@ public class MenuOverlayRenderer {
         float uiScale = MathUtils.clamp(screenH / 720.0f, 0.85f, 1.75f);
         screenProjection.setToOrtho2D(0, 0, screenW, screenH);
 
-        float panelW = Math.min(510f * uiScale, screenW * 0.86f);
-        float btnH = 44f * uiScale;
+        float panelW = Math.min(540f * uiScale, screenW * 0.88f);
+        float btnH = 46f * uiScale;
         float btnGap = 12f * uiScale;
-        float headerH = 126f * uiScale;
-        float padX = 28f * uiScale;
-        float padBottom = 26f * uiScale;
+        float headerH = 136f * uiScale;
+        float padX = 32f * uiScale;
+        float padBottom = 28f * uiScale;
         float panelH = headerH + rootLabels.length * btnH + Math.max(0, rootLabels.length - 1) * btnGap + padBottom;
         float panelX = (screenW - panelW) * 0.5f;
         float panelY = (screenH - panelH) * 0.5f;
 
         float statusBarX = panelX + padX;
         float statusBarW = panelW - padX * 2f;
-        float statusBarH = 34f * uiScale;
-        float statusBarY = panelY + panelH - 114f * uiScale;
-        float pillW = (loggedIn ? 92f : 148f) * uiScale;
+        float statusBarH = 36f * uiScale;
+        float statusBarY = panelY + panelH - 122f * uiScale;
+        float pillW = (loggedIn ? 94f : 154f) * uiScale;
         accountBarBtnRect.set(statusBarX + statusBarW - pillW - 6f * uiScale, statusBarY + 4f * uiScale,
                 pillW, statusBarH - 8f * uiScale);
 
@@ -516,68 +720,43 @@ public class MenuOverlayRenderer {
 
         int activated = statusBarClicked ? -1 : handleVerticalNavigation(rootLabels.length);
 
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        shapeRenderer.setProjectionMatrix(screenProjection);
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        shapeRenderer.setColor(0.01f, 0.02f, 0.04f, 0.72f);
-        shapeRenderer.rect(panelX + 5f * uiScale, panelY - 5f * uiScale, panelW, panelH);
-        shapeRenderer.setColor(0.04f, 0.09f, 0.12f, 0.94f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        shapeRenderer.setColor(0.36f, 0.88f, 0.72f, 0.88f);
-        shapeRenderer.rect(panelX, panelY + panelH - 3f * uiScale, panelW, 3f * uiScale);
-
-        // Account status strip
-        shapeRenderer.setColor(0.06f, 0.13f, 0.17f, 0.96f);
-        shapeRenderer.rect(statusBarX, statusBarY, statusBarW, statusBarH);
-        shapeRenderer.setColor(loggedIn ? 0.22f : 0.14f, loggedIn ? 0.20f : 0.30f, loggedIn ? 0.22f : 0.34f, 0.96f);
-        shapeRenderer.rect(accountBarBtnRect.x, accountBarBtnRect.y, accountBarBtnRect.width, accountBarBtnRect.height);
-
-        for (int i = 0; i < rootLabels.length; i++) {
-            Rectangle r = rowHitRects[i];
-            boolean sel = (i == selectedIndex);
-            shapeRenderer.setColor(
-                sel ? 0.14f : 0.07f,
-                sel ? 0.30f : 0.14f,
-                sel ? 0.34f : 0.18f,
-                0.96f
-            );
-            shapeRenderer.rect(r.x, r.y, r.width, r.height);
-            if (sel) {
-                shapeRenderer.setColor(0.45f, 0.96f, 0.82f, 0.95f);
-                shapeRenderer.rect(r.x, r.y, 4f * uiScale, r.height);
-            }
-        }
-        shapeRenderer.end();
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        shapeRenderer.setColor(0.32f, 0.72f, 0.66f, 0.60f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        shapeRenderer.setColor(0.24f, 0.48f, 0.50f, 0.75f);
-        shapeRenderer.rect(statusBarX, statusBarY, statusBarW, statusBarH);
-        shapeRenderer.setColor(loggedIn ? 0.88f : 0.45f, loggedIn ? 0.48f : 0.92f, loggedIn ? 0.48f : 0.80f, 0.85f);
-        shapeRenderer.rect(accountBarBtnRect.x, accountBarBtnRect.y, accountBarBtnRect.width, accountBarBtnRect.height);
-        for (int i = 0; i < rootLabels.length; i++) {
-            Rectangle r = rowHitRects[i];
-            shapeRenderer.setColor(i == selectedIndex ? COL_BTN_SEL_OUTLINE : COL_BTN_DIM_OUTLINE);
-            shapeRenderer.rect(r.x, r.y, r.width, r.height);
-        }
-        shapeRenderer.end();
-        Gdx.gl.glDisable(GL20.GL_BLEND);
-
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(1.85f * uiScale);
-        layout.setText(font, "RUINFALL");
-        font.setColor(1.0f, 0.94f, 0.62f, 1.0f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 20f * uiScale);
+        // Lush Caves atmospheric pixel-art parallax backdrop
+        drawLushCavesBackdrop(batch, screenW, screenH, animTime, 0.42f);
 
-        font.getData().setScale(0.88f * uiScale);
-        layout.setText(font, "MAIN MENU");
-        font.setColor(0.45f, 0.88f, 0.80f, 0.90f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 50f * uiScale);
+        // Main mossy-stone 9-patch card
+        drawPanelFrame(batch, panelX, panelY, panelW, panelH, uiScale);
+
+        // Perched frog & gleaming pickaxe on the top mossy ledge
+        drawPerchedFrogAndRelics(batch, panelX, panelY, panelW, panelH, uiScale, animTime);
+
+        // Small decorative crest centered at top rim
+        Texture crest = MenuPixelTextures.titleCrest;
+        if (crest != null) {
+            float crestScale = Math.max(2f, Math.round(uiScale * 2.0f));
+            float cw = crest.getWidth() * crestScale;
+            float ch = crest.getHeight() * crestScale;
+            batch.setColor(Color.WHITE);
+            batch.draw(crest, panelX + (panelW - cw) * 0.5f, panelY + panelH - ch * 0.42f, cw, ch);
+        }
+
+        float titleScale = 3.0f * uiScale;
+        drawTitleOutlined(batch, "RUINFALL", panelX + panelW * 0.5f,
+                panelY + panelH - 28f * uiScale - font.getLineHeight(titleScale), titleScale, COL_HEADER_GOLD);
+
+        float subScale = 1.4f * uiScale;
+        drawTextCentered(batch, "MAIN MENU", panelX + panelW * 0.5f,
+                panelY + panelH - 58f * uiScale - font.getLineHeight(subScale), subScale, COL_SUBHEADER_TEAL);
+
+        drawOrnamentalDivider(batch, panelX + panelW * 0.5f, panelY + panelH - 78f * uiScale,
+                Math.min(340f * uiScale, statusBarW), uiScale);
+
+        // Recessed stone Account Status strip
+        drawSubPanel(batch, statusBarX, statusBarY, statusBarW, statusBarH, uiScale);
+        drawSmallButtonSprite(batch, accountBarBtnRect,
+                loggedIn ? MenuPixelTextures.btnNormalTex : MenuPixelTextures.btnAccentTex, uiScale);
 
         String statusTxt;
         Color statusCol;
@@ -591,28 +770,30 @@ public class MenuOverlayRenderer {
             statusTxt = "Guest Mode (Log in to save times)";
             statusCol = COL_OPT_DIM_TEXT;
         }
-        font.getData().setScale(0.76f * uiScale);
-        font.setColor(statusCol);
-        font.draw(batch, statusTxt, statusBarX + 10f * uiScale, statusBarY + statusBarH * 0.66f);
+        float statusScale = 1.2f * uiScale;
+        drawTextLeft(batch, statusTxt, statusBarX + 10f * uiScale,
+                statusBarY + (statusBarH - font.getLineHeight(statusScale)) * 0.5f, statusScale, statusCol);
 
         String pillText = loggedIn ? "LOGOUT" : "LOGIN / REGISTER";
-        font.getData().setScale(0.74f * uiScale);
-        layout.setText(font, pillText);
-        font.setColor(Color.WHITE);
-        font.draw(batch, layout,
-                accountBarBtnRect.x + (accountBarBtnRect.width - layout.width) * 0.5f,
-                accountBarBtnRect.y + (accountBarBtnRect.height + layout.height) * 0.5f);
+        float pillScale = 1.15f * uiScale;
+        drawTextCenteredInRect(batch, pillText, accountBarBtnRect, pillScale, Color.WHITE);
 
-        font.getData().setScale(1.02f * uiScale);
+        // Pixel-art 9-patch menu buttons
+        float btnScale = 1.75f * uiScale;
         for (int i = 0; i < rootLabels.length; i++) {
             Rectangle r = rowHitRects[i];
-            layout.setText(font, rootLabels[i]);
-            font.setColor(i == selectedIndex ? Color.WHITE : COL_BTN_DIM_TEXT);
-            font.draw(batch, layout, r.x + (r.width - layout.width) * 0.5f, r.y + (r.height + layout.height) * 0.5f);
+            boolean sel = (i == selectedIndex);
+            Texture btnTex = sel
+                    ? MenuPixelTextures.btnHoverTex
+                    : (i == 0 ? MenuPixelTextures.btnAccentTex : MenuPixelTextures.btnNormalTex);
+            drawButtonSprite(batch, r, btnTex, uiScale);
+            if (sel) {
+                drawCursorPointers(batch, r, uiScale, animTime);
+            }
+            drawTextCenteredInRect(batch, rootLabels[i], r, btnScale,
+                    sel ? Color.WHITE : (i == 0 ? COL_HEADER_GOLD : COL_BTN_DIM_TEXT));
         }
 
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
 
         if (statusBarClicked) {
@@ -653,13 +834,13 @@ public class MenuOverlayRenderer {
         float panelW = Math.min(540f * uiScale, screenW * 0.88f);
         float padX = 30f * uiScale;
         float innerW = panelW - padX * 2f;
-        float panelH = 440f * uiScale;
+        float panelH = 446f * uiScale;
         float panelX = (screenW - panelW) * 0.5f;
         float panelY = (screenH - panelH) * 0.5f;
 
         float tabW = (innerW - 12f * uiScale) * 0.5f;
         float tabH = 38f * uiScale;
-        float tabY = panelY + panelH - 124f * uiScale;
+        float tabY = panelY + panelH - 126f * uiScale;
         tabLoginRect.set(panelX + padX, tabY, tabW, tabH);
         tabRegisterRect.set(panelX + padX + tabW + 12f * uiScale, tabY, tabW, tabH);
 
@@ -670,7 +851,7 @@ public class MenuOverlayRenderer {
         passwordFieldRect.set(panelX + padX, passY, innerW, fieldH);
 
         float btnH = 42f * uiScale;
-        float submitY = panelY + 74f * uiScale;
+        float submitY = panelY + 76f * uiScale;
         float guestY = panelY + 24f * uiScale;
         submitBtnRect.set(panelX + padX, submitY, innerW, btnH);
         guestBtnRect.set(panelX + padX, guestY, innerW, btnH);
@@ -750,66 +931,6 @@ public class MenuOverlayRenderer {
             submitAccountForm();
         }
 
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        shapeRenderer.setProjectionMatrix(screenProjection);
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        shapeRenderer.setColor(0.01f, 0.02f, 0.04f, 0.68f);
-        shapeRenderer.rect(0f, 0f, screenW, screenH);
-
-        shapeRenderer.setColor(0.01f, 0.02f, 0.04f, 0.78f);
-        shapeRenderer.rect(panelX + 5f * uiScale, panelY - 5f * uiScale, panelW, panelH);
-        shapeRenderer.setColor(0.04f, 0.09f, 0.13f, 0.96f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        shapeRenderer.setColor(0.36f, 0.88f, 0.72f, 0.92f);
-        shapeRenderer.rect(panelX, panelY + panelH - 3f * uiScale, panelW, 3f * uiScale);
-
-        // Login / Register tabs
-        shapeRenderer.setColor(!registerTab ? 0.14f : 0.07f, !registerTab ? 0.32f : 0.13f, !registerTab ? 0.36f : 0.17f, 0.96f);
-        shapeRenderer.rect(tabLoginRect.x, tabLoginRect.y, tabLoginRect.width, tabLoginRect.height);
-        shapeRenderer.setColor(registerTab ? 0.14f : 0.07f, registerTab ? 0.32f : 0.13f, registerTab ? 0.36f : 0.17f, 0.96f);
-        shapeRenderer.rect(tabRegisterRect.x, tabRegisterRect.y, tabRegisterRect.width, tabRegisterRect.height);
-
-        // Text input boxes
-        shapeRenderer.setColor(accountFocus == AccountFocus.USERNAME ? 0.09f : 0.06f,
-                accountFocus == AccountFocus.USERNAME ? 0.18f : 0.12f,
-                accountFocus == AccountFocus.USERNAME ? 0.22f : 0.16f, 0.98f);
-        shapeRenderer.rect(usernameFieldRect.x, usernameFieldRect.y, usernameFieldRect.width, usernameFieldRect.height);
-
-        shapeRenderer.setColor(accountFocus == AccountFocus.PASSWORD ? 0.09f : 0.06f,
-                accountFocus == AccountFocus.PASSWORD ? 0.18f : 0.12f,
-                accountFocus == AccountFocus.PASSWORD ? 0.22f : 0.16f, 0.98f);
-        shapeRenderer.rect(passwordFieldRect.x, passwordFieldRect.y, passwordFieldRect.width, passwordFieldRect.height);
-
-        // Submit & Guest buttons
-        boolean subSel = (accountFocus == AccountFocus.SUBMIT);
-        shapeRenderer.setColor(subSel ? 0.16f : 0.10f, subSel ? 0.38f : 0.24f, subSel ? 0.40f : 0.28f, 0.96f);
-        shapeRenderer.rect(submitBtnRect.x, submitBtnRect.y, submitBtnRect.width, submitBtnRect.height);
-
-        boolean guestSel = (accountFocus == AccountFocus.GUEST);
-        shapeRenderer.setColor(guestSel ? 0.13f : 0.07f, guestSel ? 0.26f : 0.13f, guestSel ? 0.30f : 0.16f, 0.96f);
-        shapeRenderer.rect(guestBtnRect.x, guestBtnRect.y, guestBtnRect.width, guestBtnRect.height);
-        shapeRenderer.end();
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        shapeRenderer.setColor(0.36f, 0.78f, 0.72f, 0.70f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        shapeRenderer.setColor(!registerTab ? COL_BTN_SEL_OUTLINE : COL_BTN_DIM_OUTLINE);
-        shapeRenderer.rect(tabLoginRect.x, tabLoginRect.y, tabLoginRect.width, tabLoginRect.height);
-        shapeRenderer.setColor(registerTab ? COL_BTN_SEL_OUTLINE : COL_BTN_DIM_OUTLINE);
-        shapeRenderer.rect(tabRegisterRect.x, tabRegisterRect.y, tabRegisterRect.width, tabRegisterRect.height);
-        shapeRenderer.setColor(accountFocus == AccountFocus.USERNAME ? COL_BTN_SEL_OUTLINE : COL_BTN_DIM_OUTLINE);
-        shapeRenderer.rect(usernameFieldRect.x, usernameFieldRect.y, usernameFieldRect.width, usernameFieldRect.height);
-        shapeRenderer.setColor(accountFocus == AccountFocus.PASSWORD ? COL_BTN_SEL_OUTLINE : COL_BTN_DIM_OUTLINE);
-        shapeRenderer.rect(passwordFieldRect.x, passwordFieldRect.y, passwordFieldRect.width, passwordFieldRect.height);
-        shapeRenderer.setColor(accountFocus == AccountFocus.SUBMIT ? COL_BTN_SEL_OUTLINE : COL_BTN_DIM_OUTLINE);
-        shapeRenderer.rect(submitBtnRect.x, submitBtnRect.y, submitBtnRect.width, submitBtnRect.height);
-        shapeRenderer.setColor(accountFocus == AccountFocus.GUEST ? COL_BTN_SEL_OUTLINE : COL_BTN_DIM_OUTLINE);
-        shapeRenderer.rect(guestBtnRect.x, guestBtnRect.y, guestBtnRect.width, guestBtnRect.height);
-        shapeRenderer.end();
-        Gdx.gl.glDisable(GL20.GL_BLEND);
-
         boolean caretOn = ((int) (animTime * 2.2f) % 2) == 0;
         maskedPasswordBuf.setLength(0);
         for (int i = 0; i < passwordInput.length(); i++) {
@@ -819,67 +940,91 @@ public class MenuOverlayRenderer {
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(1.60f * uiScale);
-        layout.setText(font, "PLAYER ACCOUNT");
-        font.setColor(1.0f, 0.94f, 0.62f, 1.0f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 20f * uiScale);
+        // Lush Caves backdrop + darker dimmer for modal focus
+        drawLushCavesBackdrop(batch, screenW, screenH, animTime, 0.58f);
 
-        font.getData().setScale(0.80f * uiScale);
-        layout.setText(font, "TAB: NEXT FIELD  |  ENTER: SUBMIT  |  ESC: CANCEL");
-        font.setColor(COL_CTRL_SUB_IDLE);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 52f * uiScale);
+        // Main stone & moss panel
+        drawPanelFrame(batch, panelX, panelY, panelW, panelH, uiScale);
 
-        font.getData().setScale(0.95f * uiScale);
-        layout.setText(font, "LOGIN");
-        font.setColor(!registerTab ? Color.WHITE : COL_BTN_DIM_TEXT);
-        font.draw(batch, layout, tabLoginRect.x + (tabLoginRect.width - layout.width) * 0.5f,
-                tabLoginRect.y + (tabLoginRect.height + layout.height) * 0.5f);
+        float titleScale = 2.6f * uiScale;
+        drawTitleOutlined(batch, "PLAYER ACCOUNT", panelX + panelW * 0.5f,
+                panelY + panelH - 22f * uiScale - font.getLineHeight(titleScale), titleScale, COL_HEADER_GOLD);
 
-        layout.setText(font, "REGISTER");
-        font.setColor(registerTab ? Color.WHITE : COL_BTN_DIM_TEXT);
-        font.draw(batch, layout, tabRegisterRect.x + (tabRegisterRect.width - layout.width) * 0.5f,
-                tabRegisterRect.y + (tabRegisterRect.height + layout.height) * 0.5f);
+        float hintScale = 1.2f * uiScale;
+        drawTextCentered(batch, "TAB: NEXT FIELD  |  ENTER: SUBMIT  |  ESC: CANCEL", panelX + panelW * 0.5f,
+                panelY + panelH - 54f * uiScale - font.getLineHeight(hintScale), hintScale, COL_CTRL_SUB_IDLE);
+
+        drawOrnamentalDivider(batch, panelX + panelW * 0.5f, panelY + panelH - 76f * uiScale,
+                Math.min(380f * uiScale, innerW), uiScale);
+
+        // Login / Register pixel-art tabs
+        drawButtonSprite(batch, tabLoginRect,
+                !registerTab ? MenuPixelTextures.btnHoverTex : MenuPixelTextures.btnNormalTex, uiScale);
+        drawButtonSprite(batch, tabRegisterRect,
+                registerTab ? MenuPixelTextures.btnHoverTex : MenuPixelTextures.btnNormalTex, uiScale);
+
+        float tabScale = 1.6f * uiScale;
+        drawTextCenteredInRect(batch, "LOGIN", tabLoginRect, tabScale, !registerTab ? Color.WHITE : COL_BTN_DIM_TEXT);
+        drawTextCenteredInRect(batch, "REGISTER", tabRegisterRect, tabScale, registerTab ? Color.WHITE : COL_BTN_DIM_TEXT);
+
+        // Recessed stone input slots
+        drawButtonSprite(batch, usernameFieldRect,
+                accountFocus == AccountFocus.USERNAME ? MenuPixelTextures.inputFocusedTex : MenuPixelTextures.inputTex, uiScale);
+        drawButtonSprite(batch, passwordFieldRect,
+                accountFocus == AccountFocus.PASSWORD ? MenuPixelTextures.inputFocusedTex : MenuPixelTextures.inputTex, uiScale);
 
         // Labels & field text
-        font.getData().setScale(0.84f * uiScale);
-        font.setColor(COL_OPT_DIM_TEXT);
-        font.draw(batch, "USERNAME", usernameFieldRect.x, usernameFieldRect.y + usernameFieldRect.height + 18f * uiScale);
-        font.draw(batch, "PASSWORD", passwordFieldRect.x, passwordFieldRect.y + passwordFieldRect.height + 18f * uiScale);
+        float lblScale = 1.35f * uiScale;
+        drawTextLeft(batch, "USERNAME", usernameFieldRect.x,
+                usernameFieldRect.y + usernameFieldRect.height + 6f * uiScale, lblScale, COL_OPT_DIM_TEXT);
+        drawTextLeft(batch, "PASSWORD", passwordFieldRect.x,
+                passwordFieldRect.y + passwordFieldRect.height + 6f * uiScale, lblScale, COL_OPT_DIM_TEXT);
 
-        font.getData().setScale(0.98f * uiScale);
+        float fieldScale = 1.6f * uiScale;
         String userDisplay = usernameInput.toString()
                 + (accountFocus == AccountFocus.USERNAME && caretOn ? "|" : "");
-        font.setColor(usernameInput.length() == 0 && accountFocus != AccountFocus.USERNAME ? COL_BTN_DIM_TEXT : Color.WHITE);
-        font.draw(batch, userDisplay.isEmpty() ? "Enter username..." : userDisplay,
-                usernameFieldRect.x + 12f * uiScale, usernameFieldRect.y + usernameFieldRect.height * 0.65f);
+        drawTextLeft(batch, userDisplay.isEmpty() ? "Enter username..." : userDisplay,
+                usernameFieldRect.x + 12f * uiScale,
+                usernameFieldRect.y + (usernameFieldRect.height - font.getLineHeight(fieldScale)) * 0.5f,
+                fieldScale, usernameInput.length() == 0 && accountFocus != AccountFocus.USERNAME ? COL_BTN_DIM_TEXT : Color.WHITE);
 
         String passDisplay = maskedPasswordBuf.toString()
                 + (accountFocus == AccountFocus.PASSWORD && caretOn ? "|" : "");
-        font.setColor(passwordInput.length() == 0 && accountFocus != AccountFocus.PASSWORD ? COL_BTN_DIM_TEXT : Color.WHITE);
-        font.draw(batch, passDisplay.isEmpty() ? "Enter password..." : passDisplay,
-                passwordFieldRect.x + 12f * uiScale, passwordFieldRect.y + passwordFieldRect.height * 0.65f);
+        drawTextLeft(batch, passDisplay.isEmpty() ? "Enter password..." : passDisplay,
+                passwordFieldRect.x + 12f * uiScale,
+                passwordFieldRect.y + (passwordFieldRect.height - font.getLineHeight(fieldScale)) * 0.5f,
+                fieldScale, passwordInput.length() == 0 && accountFocus != AccountFocus.PASSWORD ? COL_BTN_DIM_TEXT : Color.WHITE);
 
         if (!authFeedbackMessage.isEmpty()) {
-            font.getData().setScale(0.82f * uiScale);
-            layout.setText(font, authFeedbackMessage);
-            font.setColor(authFeedbackIsError ? COL_ERR_TEXT : COL_JADE_TEXT);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, submitBtnRect.y + submitBtnRect.height + 22f * uiScale);
+            float fbScale = 1.3f * uiScale;
+            drawTextCentered(batch, authFeedbackMessage, panelX + panelW * 0.5f,
+                    submitBtnRect.y + submitBtnRect.height + 8f * uiScale,
+                    fbScale, authFeedbackIsError ? COL_ERR_TEXT : COL_JADE_TEXT);
+        }
+
+        // Submit & Guest pixel-art buttons
+        boolean subSel = (accountFocus == AccountFocus.SUBMIT);
+        Texture submitTex = authBusy
+                ? MenuPixelTextures.btnDisabledTex
+                : (subSel ? MenuPixelTextures.btnHoverTex : MenuPixelTextures.btnAccentTex);
+        drawButtonSprite(batch, submitBtnRect, submitTex, uiScale);
+        if (subSel && !authBusy) {
+            drawCursorPointers(batch, submitBtnRect, uiScale, animTime);
+        }
+
+        boolean guestSel = (accountFocus == AccountFocus.GUEST);
+        drawButtonSprite(batch, guestBtnRect,
+                guestSel ? MenuPixelTextures.btnHoverTex : MenuPixelTextures.btnNormalTex, uiScale);
+        if (guestSel) {
+            drawCursorPointers(batch, guestBtnRect, uiScale, animTime);
         }
 
         String submitText = authBusy ? "PLEASE WAIT..." : (registerTab ? "CREATE ACCOUNT" : "LOGIN");
-        font.getData().setScale(1.00f * uiScale);
-        layout.setText(font, submitText);
-        font.setColor(Color.WHITE);
-        font.draw(batch, layout, submitBtnRect.x + (submitBtnRect.width - layout.width) * 0.5f,
-                submitBtnRect.y + (submitBtnRect.height + layout.height) * 0.5f);
+        float btnScale = 1.65f * uiScale;
+        drawTextCenteredInRect(batch, submitText, submitBtnRect, btnScale, authBusy ? COL_BTN_DIM_TEXT : Color.WHITE);
+        drawTextCenteredInRect(batch, "CONTINUE AS GUEST", guestBtnRect, btnScale,
+                guestSel ? Color.WHITE : COL_BTN_DIM_TEXT);
 
-        layout.setText(font, "CONTINUE AS GUEST");
-        font.setColor(accountFocus == AccountFocus.GUEST ? Color.WHITE : COL_BTN_DIM_TEXT);
-        font.draw(batch, layout, guestBtnRect.x + (guestBtnRect.width - layout.width) * 0.5f,
-                guestBtnRect.y + (guestBtnRect.height + layout.height) * 0.5f);
-
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
         return MenuAction.NONE;
     }
@@ -948,7 +1093,7 @@ public class MenuOverlayRenderer {
     // ------------------------------------------------------------------ //
 
     public MenuAction updateAndRenderLevelComplete(SpriteBatch batch) {
-        ensureGraphics();
+        if (batch == null || !ensureGraphics()) return MenuAction.NONE;
         int screenW = Gdx.graphics.getWidth();
         int screenH = Gdx.graphics.getHeight();
         if (screenW <= 0 || screenH <= 0) return MenuAction.NONE;
@@ -966,14 +1111,14 @@ public class MenuOverlayRenderer {
         float summaryH = 62f * uiScale;
         float footerExtraH = (lcPlayerBest != null && lcPlayerBest.rank > 10) ? 28f * uiScale : 0f;
         float btnH = 42f * uiScale;
-        float panelH = 74f * uiScale + summaryH + 12f * uiScale + tableH + footerExtraH + 18f * uiScale + btnH + 22f * uiScale;
+        float panelH = 78f * uiScale + summaryH + 12f * uiScale + tableH + footerExtraH + 18f * uiScale + btnH + 24f * uiScale;
         float panelX = (screenW - panelW) * 0.5f;
         float panelY = (screenH - panelH) * 0.5f;
 
-        float summaryY = panelY + panelH - 74f * uiScale - summaryH;
+        float summaryY = panelY + panelH - 78f * uiScale - summaryH;
         float tableTopY = summaryY - 12f * uiScale;
         float tableY = tableTopY - tableH;
-        float btnY = panelY + 22f * uiScale;
+        float btnY = panelY + 24f * uiScale;
         float btnGap = 14f * uiScale;
         float btnW = (innerW - (btnCount - 1) * btnGap) / btnCount;
         for (int i = 0; i < btnCount; i++) {
@@ -1016,107 +1161,76 @@ public class MenuOverlayRenderer {
         String activePlayerId = loggedIn ? playerSession.getPlayerId() : null;
         float pulse = 0.5f + 0.5f * MathUtils.sin(animTime * 5.0f);
 
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        shapeRenderer.setProjectionMatrix(screenProjection);
+        batch.setProjectionMatrix(screenProjection);
+        batch.begin();
 
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        shapeRenderer.setColor(0.01f, 0.03f, 0.05f, 0.74f);
-        shapeRenderer.rect(0f, 0f, screenW, screenH);
+        // Dimmer over gameplay + mossy stone 9-patch card
+        drawDimOverlay(batch, screenW, screenH, 0.74f);
+        drawPanelFrame(batch, panelX, panelY, panelW, panelH, uiScale);
 
-        shapeRenderer.setColor(0.01f, 0.02f, 0.04f, 0.80f);
-        shapeRenderer.rect(panelX + 6f * uiScale, panelY - 6f * uiScale, panelW, panelH);
-        shapeRenderer.setColor(0.04f, 0.09f, 0.12f, 0.96f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        shapeRenderer.setColor(1.0f, 0.88f, 0.36f, 0.94f);
-        shapeRenderer.rect(panelX, panelY + panelH - 3f * uiScale, panelW, 3f * uiScale);
+        float titleScale = 2.8f * uiScale;
+        drawTitleOutlined(batch, "LEVEL COMPLETE", panelX + panelW * 0.5f,
+                panelY + panelH - 20f * uiScale - font.getLineHeight(titleScale), titleScale, COL_GOLD_TEXT);
 
-        // Summary banner box
-        shapeRenderer.setColor(0.06f, 0.14f, 0.18f, 0.96f);
-        shapeRenderer.rect(panelX + padX, summaryY, innerW, summaryH);
+        float subTitleScale = 1.5f * uiScale;
+        drawTextCentered(batch, lcLevelTitle, panelX + panelW * 0.5f,
+                panelY + panelH - 50f * uiScale - font.getLineHeight(subTitleScale), subTitleScale, COL_JADE_TEXT);
 
-        // Leaderboard container
-        shapeRenderer.setColor(0.03f, 0.07f, 0.10f, 0.96f);
-        shapeRenderer.rect(panelX + padX, tableY, innerW, tableH);
-        // Header strip
+        drawOrnamentalDivider(batch, panelX + panelW * 0.5f, summaryY + summaryH + 4f * uiScale,
+                Math.min(420f * uiScale, innerW), uiScale);
+
+        // Summary banner box (recessed stone sub-panel)
+        drawSubPanel(batch, panelX + padX, summaryY, innerW, summaryH, uiScale);
+
+        // Leaderboard container (recessed stone sub-panel)
+        drawSubPanel(batch, panelX + padX, tableY, innerW, tableH, uiScale);
+
+        // Header strip inside leaderboard
         float headerStripH = 26f * uiScale;
-        shapeRenderer.setColor(0.08f, 0.19f, 0.23f, 0.96f);
-        shapeRenderer.rect(panelX + padX, tableTopY - headerStripH, innerW, headerStripH);
+        float insetPad = 4f * uiScale;
+        drawPixelRect(batch, panelX + padX + insetPad, tableTopY - headerStripH - 2f * uiScale,
+                innerW - insetPad * 2f, headerStripH, 0.10f, 0.24f, 0.29f, 0.92f);
 
         float rowH = 24f * uiScale;
         float rowGap = 2f * uiScale;
-        float rowsTop = tableTopY - headerStripH - 4f * uiScale;
+        float rowsTop = tableTopY - headerStripH - 6f * uiScale;
         if (!lcLoading && !lcOffline && !lcEntries.isEmpty()) {
             for (int i = 0; i < lcEntries.size() && i < 10; i++) {
                 LeaderboardEntry entry = lcEntries.get(i);
                 float ry = rowsTop - (i + 1) * rowH - i * rowGap;
                 boolean isMe = activePlayerId != null && activePlayerId.equals(entry.playerId);
                 if (isMe) {
-                    shapeRenderer.setColor(0.16f, 0.34f, 0.28f, 0.95f);
+                    drawPixelRect(batch, panelX + padX + 6f * uiScale, ry, innerW - 12f * uiScale, rowH,
+                            0.14f, 0.36f, 0.30f, 0.92f);
                 } else if (i % 2 == 0) {
-                    shapeRenderer.setColor(0.05f, 0.11f, 0.14f, 0.85f);
+                    drawPixelRect(batch, panelX + padX + 6f * uiScale, ry, innerW - 12f * uiScale, rowH,
+                            0.07f, 0.14f, 0.18f, 0.80f);
                 } else {
-                    shapeRenderer.setColor(0.04f, 0.09f, 0.12f, 0.85f);
+                    drawPixelRect(batch, panelX + padX + 6f * uiScale, ry, innerW - 12f * uiScale, rowH,
+                            0.05f, 0.10f, 0.14f, 0.80f);
                 }
-                shapeRenderer.rect(panelX + padX + 4f * uiScale, ry, innerW - 8f * uiScale, rowH);
             }
         }
 
-        // Action buttons
-        for (int i = 0; i < btnCount; i++) {
-            Rectangle r = lcBtnRects[i];
-            boolean sel = (i == lcSelectedBtn);
-            shapeRenderer.setColor(sel ? 0.15f : 0.07f, sel ? 0.33f : 0.14f, sel ? 0.36f : 0.18f, 0.96f);
-            shapeRenderer.rect(r.x, r.y, r.width, r.height);
-        }
-        shapeRenderer.end();
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        shapeRenderer.setColor(0.92f, 0.84f, 0.45f, 0.72f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        shapeRenderer.setColor(0.28f, 0.62f, 0.62f, 0.60f);
-        shapeRenderer.rect(panelX + padX, summaryY, innerW, summaryH);
-        shapeRenderer.rect(panelX + padX, tableY, innerW, tableH);
-        for (int i = 0; i < btnCount; i++) {
-            Rectangle r = lcBtnRects[i];
-            shapeRenderer.setColor(i == lcSelectedBtn ? COL_BTN_SEL_OUTLINE : COL_BTN_DIM_OUTLINE);
-            shapeRenderer.rect(r.x, r.y, r.width, r.height);
-        }
-        shapeRenderer.end();
-        Gdx.gl.glDisable(GL20.GL_BLEND);
-
-        batch.setProjectionMatrix(screenProjection);
-        batch.begin();
-
-        font.getData().setScale(1.75f * uiScale);
-        layout.setText(font, "LEVEL COMPLETE");
-        font.setColor(COL_GOLD_TEXT);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 18f * uiScale);
-
-        font.getData().setScale(0.92f * uiScale);
-        layout.setText(font, lcLevelTitle);
-        font.setColor(COL_JADE_TEXT);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 48f * uiScale);
-
-        // Time summary
+        // Time summary text
+        float timeScale = 1.95f * uiScale;
         String timeLine = "YOUR TIME: " + LevelTimer.formatTimeMs(lcCompletionTimeMs);
-        font.getData().setScale(1.20f * uiScale);
-        font.setColor(Color.WHITE);
-        font.draw(batch, timeLine, panelX + padX + 14f * uiScale, summaryY + summaryH - 12f * uiScale);
+        drawTextLeft(batch, timeLine, panelX + padX + 14f * uiScale,
+                summaryY + summaryH - 12f * uiScale - font.getLineHeight(timeScale), timeScale, Color.WHITE);
 
         if (loggedIn && lcIsNewPersonalBest) {
-            font.getData().setScale(1.00f * uiScale);
+            float badgeScale = 1.6f * uiScale;
             String badge = "NEW PERSONAL BEST!" + (lcPlayerRank > 0 ? ("  (RANK #" + lcPlayerRank + ")") : "");
-            layout.setText(font, badge);
-            font.setColor(1.0f, 0.85f + 0.15f * pulse, 0.35f + 0.25f * pulse, 1f);
-            font.draw(batch, layout, panelX + panelW - padX - layout.width - 14f * uiScale, summaryY + summaryH - 14f * uiScale);
+            tempTextColor.set(1.0f, 0.85f + 0.15f * pulse, 0.35f + 0.25f * pulse, 1f);
+            drawTextRight(batch, badge, panelX + panelW - padX - 14f * uiScale,
+                    summaryY + summaryH - 14f * uiScale - font.getLineHeight(badgeScale), badgeScale, tempTextColor);
         }
 
-        font.getData().setScale(0.82f * uiScale);
+        float subSumScale = 1.25f * uiScale;
         String subSummary;
         Color subSummaryCol;
         if (!loggedIn) {
-            subSummary = "Guest Mode - Log in from Main Menu to save times & compete on the leaderboard!";
+            subSummary = "Guest Mode - Log in from Main Menu to save times & compete!";
             subSummaryCol = COL_AMBER_TEXT;
         } else if (lcOffline) {
             subSummary = lcStatusMessage.isEmpty() ? "Offline mode - scores won't be saved" : lcStatusMessage;
@@ -1135,47 +1249,40 @@ public class MenuOverlayRenderer {
             subSummary = "Signed in as: " + playerSession.getUsername();
             subSummaryCol = COL_JADE_TEXT;
         }
-        font.setColor(subSummaryCol);
-        font.draw(batch, subSummary, panelX + padX + 14f * uiScale, summaryY + 20f * uiScale);
+        drawTextLeft(batch, subSummary, panelX + padX + 14f * uiScale, summaryY + 10f * uiScale, subSumScale, subSummaryCol);
 
         // Table headers
         float colRankX = panelX + padX + 16f * uiScale;
         float colPlayerX = panelX + padX + 95f * uiScale;
         float colTimeRightX = panelX + panelW - padX - 18f * uiScale;
-        float headerTextY = tableTopY - 7f * uiScale;
-        font.getData().setScale(0.84f * uiScale);
-        font.setColor(COL_GOLD_TEXT);
-        font.draw(batch, "RANK", colRankX, headerTextY);
-        font.draw(batch, "PLAYER", colPlayerX, headerTextY);
-        layout.setText(font, "TIME");
-        font.draw(batch, layout, colTimeRightX - layout.width, headerTextY);
+        float headerScale = 1.35f * uiScale;
+        float headerTextY = tableTopY - headerStripH - 2f * uiScale + (headerStripH - font.getLineHeight(headerScale)) * 0.5f;
+        drawTextLeft(batch, "RANK", colRankX, headerTextY, headerScale, COL_GOLD_TEXT);
+        drawTextLeft(batch, "PLAYER", colPlayerX, headerTextY, headerScale, COL_GOLD_TEXT);
+        drawTextRight(batch, "TIME", colTimeRightX, headerTextY, headerScale, COL_GOLD_TEXT);
 
         if (lcLoading) {
-            font.getData().setScale(1.05f * uiScale);
-            layout.setText(font, "Loading...");
-            font.setColor(COL_CTRL_SUB_IDLE);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, tableY + tableH * 0.50f);
+            float msgScale = 1.7f * uiScale;
+            drawTextCentered(batch, "Loading...", panelX + panelW * 0.5f,
+                    tableY + (tableH - font.getLineHeight(msgScale)) * 0.5f, msgScale, COL_CTRL_SUB_IDLE);
         } else if (lcOffline) {
-            font.getData().setScale(1.05f * uiScale);
-            layout.setText(font, "Backend Offline");
-            font.setColor(COL_AMBER_TEXT);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, tableY + tableH * 0.54f);
-            font.getData().setScale(0.84f * uiScale);
-            String hint = "Start Backend server to view & submit leaderboard times";
-            layout.setText(font, hint);
-            font.setColor(COL_OPT_DIM_TEXT);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, tableY + tableH * 0.40f);
+            float msgScale = 1.7f * uiScale;
+            drawTextCentered(batch, "Backend Offline", panelX + panelW * 0.5f,
+                    tableY + tableH * 0.54f - font.getLineHeight(msgScale), msgScale, COL_AMBER_TEXT);
+            float hintScale = 1.3f * uiScale;
+            drawTextCentered(batch, "Start Backend server to view & submit leaderboard times", panelX + panelW * 0.5f,
+                    tableY + tableH * 0.40f - font.getLineHeight(hintScale), hintScale, COL_OPT_DIM_TEXT);
         } else if (lcEntries.isEmpty()) {
-            font.getData().setScale(0.98f * uiScale);
-            layout.setText(font, "No times recorded yet for this stage.");
-            font.setColor(COL_OPT_DIM_TEXT);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, tableY + tableH * 0.50f);
+            float msgScale = 1.55f * uiScale;
+            drawTextCentered(batch, "No times recorded yet for this stage.", panelX + panelW * 0.5f,
+                    tableY + (tableH - font.getLineHeight(msgScale)) * 0.5f, msgScale, COL_OPT_DIM_TEXT);
         } else {
-            font.getData().setScale(0.88f * uiScale);
+            float rowScale = 1.45f * uiScale;
+            float rowTextOff = (rowH - font.getLineHeight(rowScale)) * 0.5f;
             for (int i = 0; i < lcEntries.size() && i < 10; i++) {
                 LeaderboardEntry entry = lcEntries.get(i);
                 float ry = rowsTop - (i + 1) * rowH - i * rowGap;
-                float textY = ry + rowH * 0.72f;
+                float textY = ry + rowTextOff;
                 boolean isMe = activePlayerId != null && activePlayerId.equals(entry.playerId);
 
                 Color rowCol;
@@ -1191,39 +1298,41 @@ public class MenuOverlayRenderer {
                     rowCol = COL_OPT_DIM_TEXT;
                 }
 
-                font.setColor(rowCol);
-                font.draw(batch, "#" + entry.rank, colRankX, textY);
+                drawTextLeft(batch, "#" + entry.rank, colRankX, textY, rowScale, rowCol);
                 String nameDisplay = isMe ? (entry.username + " (YOU)") : entry.username;
-                font.draw(batch, nameDisplay, colPlayerX, textY);
+                drawTextLeft(batch, nameDisplay, colPlayerX, textY, rowScale, rowCol);
 
                 String formatted = LevelTimer.formatTimeMs(entry.completionTimeMs);
-                layout.setText(font, formatted);
-                font.draw(batch, layout, colTimeRightX - layout.width, textY);
+                drawTextRight(batch, formatted, colTimeRightX, textY, rowScale, rowCol);
             }
         }
 
         if (lcPlayerBest != null && lcPlayerBest.rank > 10) {
-            font.getData().setScale(0.84f * uiScale);
-            font.setColor(COL_JADE_TEXT);
+            float footScale = 1.35f * uiScale;
             String outTop = "YOUR RANK: #" + lcPlayerBest.rank + "  -  " + lcPlayerBest.username
                     + "  (" + LevelTimer.formatTimeMs(lcPlayerBest.completionTimeMs) + ")";
-            layout.setText(font, outTop);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, tableY - 8f * uiScale);
+            drawTextCentered(batch, outTop, panelX + panelW * 0.5f,
+                    tableY - 8f * uiScale - font.getLineHeight(footScale), footScale, COL_JADE_TEXT);
         }
 
         String[] btnLabels = lcHasNextLevel
                 ? new String[] { "NEXT LEVEL", "PLAY AGAIN", "MAIN MENU" }
                 : new String[] { "PLAY AGAIN", "MAIN MENU" };
-        font.getData().setScale(0.96f * uiScale);
+        float btnScale = 1.6f * uiScale;
         for (int i = 0; i < btnCount; i++) {
             Rectangle r = lcBtnRects[i];
-            layout.setText(font, btnLabels[i]);
-            font.setColor(i == lcSelectedBtn ? Color.WHITE : COL_BTN_DIM_TEXT);
-            font.draw(batch, layout, r.x + (r.width - layout.width) * 0.5f, r.y + (r.height + layout.height) * 0.5f);
+            boolean sel = (i == lcSelectedBtn);
+            Texture btnTex = sel
+                    ? MenuPixelTextures.btnHoverTex
+                    : (i == 0 ? MenuPixelTextures.btnAccentTex : MenuPixelTextures.btnNormalTex);
+            drawButtonSprite(batch, r, btnTex, uiScale);
+            if (sel) {
+                drawCursorPointers(batch, r, uiScale, animTime);
+            }
+            drawTextCenteredInRect(batch, btnLabels[i], r, btnScale,
+                    sel ? Color.WHITE : (i == 0 ? COL_HEADER_GOLD : COL_BTN_DIM_TEXT));
         }
 
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
 
         if (activatedBtn < 0) {
@@ -1244,7 +1353,7 @@ public class MenuOverlayRenderer {
     // ------------------------------------------------------------------ //
 
     public MenuAction updateAndRenderPauseMenu(SpriteBatch batch) {
-        ensureGraphics();
+        if (batch == null || !ensureGraphics()) return MenuAction.NONE;
         if (pauseView == PauseView.OPTIONS) {
             MenuAction optResult = renderAndPollOptions(batch, true);
             if (optResult == MenuAction.RESUME) {
@@ -1260,7 +1369,7 @@ public class MenuOverlayRenderer {
             "OPTIONS",
             "QUIT TO MAIN MENU"
         };
-        int clicked = renderButtonCard(batch, "PAUSED", "GAME FROZEN", pauseLabels, true);
+        int clicked = renderButtonCard(batch, "PAUSED", "GAME FROZEN", pauseLabels, null, 0, true);
         if (clicked == 0) return MenuAction.RESUME;
         if (clicked == 1) return MenuAction.RESTART_LEVEL;
         if (clicked == 2) {
@@ -1273,23 +1382,25 @@ public class MenuOverlayRenderer {
     }
 
     // ------------------------------------------------------------------ //
-    //  Shared Button Card Renderer
+    //  Shared Button Card Renderer (Level Select & Pause)
     // ------------------------------------------------------------------ //
 
-    private int renderButtonCard(SpriteBatch batch, String title, String subtitle, String[] labels, boolean dimBackdrop) {
+    private int renderButtonCard(SpriteBatch batch, String title, String subtitle,
+                                 String[] labels, Texture[] rowIcons, int accentIndex, boolean dimBackdrop) {
         int screenW = Gdx.graphics.getWidth();
         int screenH = Gdx.graphics.getHeight();
         if (screenW <= 0 || screenH <= 0) return -1;
 
         float uiScale = MathUtils.clamp(screenH / 720.0f, 0.85f, 1.75f);
+        float pxScale = pixelScaleFor(uiScale);
         screenProjection.setToOrtho2D(0, 0, screenW, screenH);
 
-        float panelW = Math.min(480f * uiScale, screenW * 0.82f);
-        float btnH = 44f * uiScale;
+        float panelW = Math.min(rowIcons != null ? 580f * uiScale : 500f * uiScale, screenW * 0.88f);
+        float btnH = (rowIcons != null ? 52f : 46f) * uiScale;
         float btnGap = 12f * uiScale;
-        float headerH = 86f * uiScale;
-        float padX = 28f * uiScale;
-        float padBottom = 26f * uiScale;
+        float headerH = 98f * uiScale;
+        float padX = 32f * uiScale;
+        float padBottom = 28f * uiScale;
         float panelH = headerH + labels.length * btnH + Math.max(0, labels.length - 1) * btnGap + padBottom;
         float panelX = (screenW - panelW) * 0.5f;
         float panelY = (screenH - panelH) * 0.5f;
@@ -1302,75 +1413,61 @@ public class MenuOverlayRenderer {
 
         int activated = handleVerticalNavigation(labels.length);
 
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        shapeRenderer.setProjectionMatrix(screenProjection);
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        if (dimBackdrop) {
-            shapeRenderer.setColor(0.01f, 0.03f, 0.05f, 0.68f);
-            shapeRenderer.rect(0f, 0f, screenW, screenH);
-        }
-        // Drop shadow + dark slate card
-        shapeRenderer.setColor(0.01f, 0.02f, 0.04f, 0.72f);
-        shapeRenderer.rect(panelX + 5f * uiScale, panelY - 5f * uiScale, panelW, panelH);
-        shapeRenderer.setColor(0.04f, 0.09f, 0.12f, 0.94f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        // Top jade-cyan bar
-        shapeRenderer.setColor(0.36f, 0.88f, 0.72f, 0.88f);
-        shapeRenderer.rect(panelX, panelY + panelH - 3f * uiScale, panelW, 3f * uiScale);
-
-        for (int i = 0; i < labels.length; i++) {
-            Rectangle r = rowHitRects[i];
-            boolean sel = (i == selectedIndex);
-            shapeRenderer.setColor(
-                sel ? 0.14f : 0.07f,
-                sel ? 0.30f : 0.14f,
-                sel ? 0.34f : 0.18f,
-                0.96f
-            );
-            shapeRenderer.rect(r.x, r.y, r.width, r.height);
-            if (sel) {
-                shapeRenderer.setColor(0.45f, 0.96f, 0.82f, 0.95f);
-                shapeRenderer.rect(r.x, r.y, 4f * uiScale, r.height);
-            }
-        }
-        shapeRenderer.end();
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        shapeRenderer.setColor(0.32f, 0.72f, 0.66f, 0.60f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        for (int i = 0; i < labels.length; i++) {
-            Rectangle r = rowHitRects[i];
-            shapeRenderer.setColor(i == selectedIndex ? COL_BTN_SEL_OUTLINE : COL_BTN_DIM_OUTLINE);
-            shapeRenderer.rect(r.x, r.y, r.width, r.height);
-        }
-        shapeRenderer.end();
-        Gdx.gl.glDisable(GL20.GL_BLEND);
-
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(1.85f * uiScale);
-        layout.setText(font, title);
-        font.setColor(1.0f, 0.94f, 0.62f, 1.0f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 22f * uiScale);
-
-        font.getData().setScale(0.92f * uiScale);
-        layout.setText(font, subtitle);
-        font.setColor(0.45f, 0.88f, 0.80f, 0.90f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 54f * uiScale);
-
-        font.getData().setScale(1.06f * uiScale);
-        for (int i = 0; i < labels.length; i++) {
-            Rectangle r = rowHitRects[i];
-            layout.setText(font, labels[i]);
-            font.setColor(i == selectedIndex ? Color.WHITE : COL_BTN_DIM_TEXT);
-            font.draw(batch, layout, r.x + (r.width - layout.width) * 0.5f, r.y + (r.height + layout.height) * 0.5f);
+        if (dimBackdrop) {
+            drawDimOverlay(batch, screenW, screenH, 0.68f);
+        } else {
+            drawLushCavesBackdrop(batch, screenW, screenH, animTime, 0.42f);
         }
 
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
+        // Mossy-stone 9-patch card
+        drawPanelFrame(batch, panelX, panelY, panelW, panelH, uiScale);
+        drawPerchedFrogAndRelics(batch, panelX, panelY, panelW, panelH, uiScale, animTime);
+
+        float titleScale = 3.0f * uiScale;
+        drawTitleOutlined(batch, title, panelX + panelW * 0.5f,
+                panelY + panelH - 22f * uiScale - font.getLineHeight(titleScale), titleScale, COL_HEADER_GOLD);
+
+        float subScale = 1.45f * uiScale;
+        drawTextCentered(batch, subtitle, panelX + panelW * 0.5f,
+                panelY + panelH - 54f * uiScale - font.getLineHeight(subScale), subScale, COL_SUBHEADER_TEAL);
+
+        drawOrnamentalDivider(batch, panelX + panelW * 0.5f, panelY + panelH - 78f * uiScale,
+                Math.min(340f * uiScale, panelW - padX * 2f), uiScale);
+
+        float btnScale = 1.7f * uiScale;
+        for (int i = 0; i < labels.length; i++) {
+            Rectangle r = rowHitRects[i];
+            boolean sel = (i == selectedIndex);
+            Texture btnTex = sel
+                    ? MenuPixelTextures.btnHoverTex
+                    : (i == accentIndex ? MenuPixelTextures.btnAccentTex : MenuPixelTextures.btnNormalTex);
+            drawButtonSprite(batch, r, btnTex, uiScale);
+
+            Texture icon = (rowIcons != null && i < rowIcons.length) ? rowIcons[i] : null;
+            if (icon != null) {
+                float iconSize = icon.getWidth() * pxScale;
+                float iconX = r.x + (sel ? 34f * uiScale : 16f * uiScale);
+                float iconY = r.y + (r.height - iconSize) * 0.5f;
+                batch.setColor(Color.WHITE);
+                batch.draw(icon, iconX, iconY, iconSize, iconSize);
+                if (sel) {
+                    drawSingleCursorPointer(batch, r, uiScale, animTime);
+                }
+                float textY = r.y + (r.height - font.getLineHeight(btnScale)) * 0.5f;
+                drawTextLeft(batch, labels[i], iconX + iconSize + 12f * uiScale, textY, btnScale,
+                        sel ? Color.WHITE : (i == accentIndex ? COL_HEADER_GOLD : COL_BTN_DIM_TEXT));
+            } else {
+                if (sel) {
+                    drawCursorPointers(batch, r, uiScale, animTime);
+                }
+                drawTextCenteredInRect(batch, labels[i], r, btnScale,
+                        sel ? Color.WHITE : (i == accentIndex ? COL_HEADER_GOLD : COL_BTN_DIM_TEXT));
+            }
+        }
+
         batch.end();
 
         return activated;
@@ -1390,6 +1487,7 @@ public class MenuOverlayRenderer {
         if (screenW <= 0 || screenH <= 0) return MenuAction.NONE;
 
         float uiScale = MathUtils.clamp(screenH / 720.0f, 0.85f, 1.75f);
+        float pxScale = pixelScaleFor(uiScale);
         screenProjection.setToOrtho2D(0, 0, screenW, screenH);
 
         GameSettings settings = GameSettings.getInstance();
@@ -1403,12 +1501,12 @@ public class MenuOverlayRenderer {
         final int resetRow = 7;
         final int backRow = 8;
 
-        float panelW = Math.min(600f * uiScale, screenW * 0.88f);
+        float panelW = Math.min(620f * uiScale, screenW * 0.90f);
         float rowH = 38f * uiScale;
         float rowGap = 8f * uiScale;
-        float headerH = 68f * uiScale;
-        float padX = 28f * uiScale;
-        float padBot = 22f * uiScale;
+        float headerH = 74f * uiScale;
+        float padX = 32f * uiScale;
+        float padBot = 24f * uiScale;
         float panelH = headerH + totalRows * rowH + (totalRows - 1) * rowGap + padBot;
         float panelX = (screenW - panelW) * 0.5f;
         float panelY = (screenH - panelH) * 0.5f;
@@ -1421,7 +1519,7 @@ public class MenuOverlayRenderer {
                 float btnW = 28f * uiScale;
                 float barW = 165f * uiScale;
                 plusHitRects[i].set(rightEdge - btnW, ry + 5f * uiScale, btnW, rowH - 10f * uiScale);
-                sliderHitRects[i].set(rightEdge - btnW - 10f * uiScale - barW, ry + 7f * uiScale, barW, rowH - 14f * uiScale);
+                sliderHitRects[i].set(rightEdge - btnW - 10f * uiScale - barW, ry + 11f * uiScale, barW, 16f * uiScale);
                 minusHitRects[i].set(sliderHitRects[i].x - 10f * uiScale - btnW, ry + 5f * uiScale, btnW, rowH - 10f * uiScale);
             }
         }
@@ -1503,84 +1601,89 @@ public class MenuOverlayRenderer {
             return MenuAction.RESUME;
         }
 
-        // Render Options Panel
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        shapeRenderer.setProjectionMatrix(screenProjection);
+        // Render Options Panel (100% Pixel-Art Sprites)
+        batch.setProjectionMatrix(screenProjection);
+        batch.begin();
 
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
         if (dimBackdrop) {
-            shapeRenderer.setColor(0.01f, 0.03f, 0.05f, 0.72f);
-            shapeRenderer.rect(0f, 0f, screenW, screenH);
+            drawDimOverlay(batch, screenW, screenH, 0.72f);
+        } else {
+            drawLushCavesBackdrop(batch, screenW, screenH, animTime, 0.44f);
         }
-        shapeRenderer.setColor(0.01f, 0.02f, 0.04f, 0.74f);
-        shapeRenderer.rect(panelX + 5f * uiScale, panelY - 5f * uiScale, panelW, panelH);
-        shapeRenderer.setColor(0.04f, 0.09f, 0.12f, 0.95f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        shapeRenderer.setColor(0.36f, 0.88f, 0.72f, 0.88f);
-        shapeRenderer.rect(panelX, panelY + panelH - 3f * uiScale, panelW, 3f * uiScale);
+
+        drawPanelFrame(batch, panelX, panelY, panelW, panelH, uiScale);
+
+        float titleScale = 2.6f * uiScale;
+        drawTitleOutlined(batch, "OPTIONS", panelX + panelW * 0.5f,
+                panelY + panelH - 18f * uiScale - font.getLineHeight(titleScale), titleScale, COL_HEADER_GOLD);
+
+        drawOrnamentalDivider(batch, panelX + panelW * 0.5f, panelY + panelH - 58f * uiScale,
+                Math.min(360f * uiScale, panelW - padX * 2f), uiScale);
 
         for (int i = 0; i < totalRows; i++) {
             Rectangle r = rowHitRects[i];
             boolean sel = (i == selectedIndex);
-            if (i == controlsRow) {
-                shapeRenderer.setColor(sel ? 0.16f : 0.09f, sel ? 0.34f : 0.18f, sel ? 0.38f : 0.24f, 0.96f);
-            } else if (sel) {
-                shapeRenderer.setColor(0.12f, 0.27f, 0.31f, 0.95f);
+            Texture rowTex;
+            if (sel) {
+                rowTex = MenuPixelTextures.btnHoverTex;
+            } else if (i == controlsRow) {
+                rowTex = MenuPixelTextures.btnAccentTex;
             } else {
-                shapeRenderer.setColor(0.06f, 0.12f, 0.16f, 0.90f);
+                rowTex = MenuPixelTextures.btnNormalTex;
             }
-            shapeRenderer.rect(r.x, r.y, r.width, r.height);
+            drawButtonSprite(batch, r, rowTex, uiScale);
+            if (sel) {
+                drawSingleCursorPointer(batch, r, uiScale, animTime);
+            }
 
             if (i < 3) {
-                float vol = getVolume(settings, i);
-                shapeRenderer.setColor(0.16f, 0.28f, 0.32f, 0.95f);
-                shapeRenderer.rect(minusHitRects[i].x, minusHitRects[i].y, minusHitRects[i].width, minusHitRects[i].height);
-                shapeRenderer.rect(plusHitRects[i].x, plusHitRects[i].y, plusHitRects[i].width, plusHitRects[i].height);
-                shapeRenderer.setColor(0.10f, 0.16f, 0.20f, 0.95f);
-                shapeRenderer.rect(sliderHitRects[i].x, sliderHitRects[i].y, sliderHitRects[i].width, sliderHitRects[i].height);
-                shapeRenderer.setColor(0.34f, 0.92f, 0.78f, 0.96f);
-                shapeRenderer.rect(sliderHitRects[i].x, sliderHitRects[i].y, sliderHitRects[i].width * vol, sliderHitRects[i].height);
+                float vol = MathUtils.clamp(getVolume(settings, i), 0f, 1f);
+                drawSmallButtonSprite(batch, minusHitRects[i], MenuPixelTextures.btnNormalTex, uiScale);
+                drawSmallButtonSprite(batch, plusHitRects[i], MenuPixelTextures.btnNormalTex, uiScale);
+
+                // Pixel-art carved stone slider trough
+                Rectangle sRect = sliderHitRects[i];
+                MenuPixelTextures.drawNinePatch(batch, MenuPixelTextures.sliderTrackTex,
+                        sRect.x, sRect.y, sRect.width, sRect.height, 3, pxScale);
+
+                // Faceted emerald-cyan crystal slider fill
+                float fillPad = 2f * uiScale;
+                float fillMaxW = Math.max(0f, sRect.width - fillPad * 2f);
+                float fillW = fillMaxW * vol;
+                if (fillW > 1f && MenuPixelTextures.sliderFillTex != null) {
+                    batch.setColor(Color.WHITE);
+                    batch.draw(MenuPixelTextures.sliderFillTex,
+                            sRect.x + fillPad, sRect.y + fillPad * 0.5f,
+                            fillW, Math.max(2f, sRect.height - fillPad));
+                }
+
+                // Faceted diamond-cyan crystal slider knob
+                Texture knob = MenuPixelTextures.sliderKnobTex;
+                if (knob != null) {
+                    float kw = knob.getWidth() * pxScale * 0.85f;
+                    float kh = knob.getHeight() * pxScale * 0.85f;
+                    float kx = sRect.x + fillPad + fillW - kw * 0.5f;
+                    float ky = sRect.y + (sRect.height - kh) * 0.5f;
+                    batch.setColor(Color.WHITE);
+                    batch.draw(knob, kx, ky, kw, kh);
+                }
             }
         }
-        shapeRenderer.end();
 
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        shapeRenderer.setColor(0.32f, 0.72f, 0.66f, 0.60f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        if (selectedIndex >= 0 && selectedIndex < totalRows) {
-            Rectangle selR = rowHitRects[selectedIndex];
-            shapeRenderer.setColor(0.95f, 0.88f, 0.45f, 0.90f);
-            shapeRenderer.rect(selR.x, selR.y, selR.width, selR.height);
-        }
-        shapeRenderer.end();
-        Gdx.gl.glDisable(GL20.GL_BLEND);
-
-        batch.setProjectionMatrix(screenProjection);
-        batch.begin();
-
-        font.getData().setScale(1.60f * uiScale);
-        layout.setText(font, "OPTIONS");
-        font.setColor(1.0f, 0.94f, 0.62f, 1.0f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 20f * uiScale);
-
-        font.getData().setScale(0.92f * uiScale);
+        float rowScale = 1.5f * uiScale;
         String[] volNames = {"Master Volume", "Music Volume", "SFX Volume"};
         for (int i = 0; i < 3; i++) {
             Rectangle r = rowHitRects[i];
-            float textY = r.y + r.height * 0.66f;
-            font.setColor(i == selectedIndex ? Color.WHITE : COL_OPT_DIM_TEXT);
-            font.draw(batch, volNames[i], r.x + 12f * uiScale, textY);
+            float textY = r.y + (r.height - font.getLineHeight(rowScale)) * 0.5f;
+            drawTextLeft(batch, volNames[i], r.x + 14f * uiScale, textY, rowScale,
+                    i == selectedIndex ? Color.WHITE : COL_OPT_DIM_TEXT);
 
             int pct = Math.round(getVolume(settings, i) * 100f);
             String pctText = pct + "%";
-            layout.setText(font, pctText);
-            font.setColor(0.95f, 0.92f, 0.58f, 1f);
-            font.draw(batch, layout, minusHitRects[i].x - layout.width - 10f * uiScale, textY);
+            drawTextRight(batch, pctText, minusHitRects[i].x - 10f * uiScale, textY, rowScale, COL_PCT_GOLD);
 
-            font.setColor(Color.WHITE);
-            font.draw(batch, "-", minusHitRects[i].x + 10f * uiScale, textY);
-            font.draw(batch, "+", plusHitRects[i].x + 8f * uiScale, textY);
+            drawTextCenteredInRect(batch, "-", minusHitRects[i], rowScale, Color.WHITE);
+            drawTextCenteredInRect(batch, "+", plusHitRects[i], rowScale, Color.WHITE);
         }
 
         // Row 3: Resolution
@@ -1605,18 +1708,11 @@ public class MenuOverlayRenderer {
             COL_OPT_CTRL_VAL);
 
         // Row 7 & 8: Reset Defaults & Back
-        Rectangle resetR = rowHitRects[resetRow];
-        layout.setText(font, "RESET DEFAULTS");
-        font.setColor(selectedIndex == resetRow ? COL_RESET_SEL : COL_RESET_DIM);
-        font.draw(batch, layout, resetR.x + (resetR.width - layout.width) * 0.5f, resetR.y + resetR.height * 0.66f);
+        drawTextCenteredInRect(batch, "RESET DEFAULTS", rowHitRects[resetRow], rowScale,
+                selectedIndex == resetRow ? COL_RESET_SEL : COL_RESET_DIM);
+        drawTextCenteredInRect(batch, "BACK", rowHitRects[backRow], rowScale,
+                selectedIndex == backRow ? Color.WHITE : COL_BACK_DIM);
 
-        Rectangle backR = rowHitRects[backRow];
-        layout.setText(font, "BACK");
-        font.setColor(selectedIndex == backRow ? Color.WHITE : COL_BACK_DIM);
-        font.draw(batch, layout, backR.x + (backR.width - layout.width) * 0.5f, backR.y + backR.height * 0.66f);
-
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
 
         return pendingAction;
@@ -1624,12 +1720,10 @@ public class MenuOverlayRenderer {
 
     private void drawSelectorRow(SpriteBatch batch, Rectangle r, boolean selected, float uiScale,
                                  String label, String value, Color valueColor) {
-        float textY = r.y + r.height * 0.66f;
-        font.setColor(selected ? Color.WHITE : COL_OPT_DIM_TEXT);
-        font.draw(batch, label, r.x + 12f * uiScale, textY);
-        layout.setText(font, value);
-        font.setColor(valueColor);
-        font.draw(batch, layout, r.x + r.width - layout.width - 14f * uiScale, textY);
+        float rowScale = 1.5f * uiScale;
+        float textY = r.y + (r.height - font.getLineHeight(rowScale)) * 0.5f;
+        drawTextLeft(batch, label, r.x + 14f * uiScale, textY, rowScale, selected ? Color.WHITE : COL_OPT_DIM_TEXT);
+        drawTextRight(batch, value, r.x + r.width - 14f * uiScale, textY, rowScale, valueColor);
     }
 
     // ------------------------------------------------------------------ //
@@ -1654,9 +1748,9 @@ public class MenuOverlayRenderer {
         float panelW = Math.min(780f * uiScale, screenW * 0.92f);
         float cellH = 44f * uiScale;
         float rowGap = 10f * uiScale;
-        float colGap = 18f * uiScale;
-        float headerH = 82f * uiScale;
-        float padX = 28f * uiScale;
+        float colGap = 26f * uiScale;
+        float headerH = 86f * uiScale;
+        float padX = 32f * uiScale;
         float padBot = 24f * uiScale;
         float footerBtnH = 44f * uiScale;
         float gridH = leftRows * cellH + Math.max(0, leftRows - 1) * rowGap;
@@ -1709,101 +1803,64 @@ public class MenuOverlayRenderer {
             }
         }
 
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        shapeRenderer.setProjectionMatrix(screenProjection);
+        batch.setProjectionMatrix(screenProjection);
+        batch.begin();
 
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
         if (dimBackdrop) {
-            shapeRenderer.setColor(0.01f, 0.03f, 0.05f, 0.78f);
+            drawDimOverlay(batch, screenW, screenH, 0.78f);
         } else {
-            shapeRenderer.setColor(0.01f, 0.02f, 0.04f, 0.56f);
+            drawLushCavesBackdrop(batch, screenW, screenH, animTime, 0.56f);
         }
-        shapeRenderer.rect(0f, 0f, screenW, screenH);
 
-        shapeRenderer.setColor(0.01f, 0.02f, 0.04f, 0.80f);
-        shapeRenderer.rect(panelX + 6f * uiScale, panelY - 6f * uiScale, panelW, panelH);
-        shapeRenderer.setColor(0.04f, 0.09f, 0.13f, 0.97f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        shapeRenderer.setColor(0.38f, 0.90f, 0.78f, 0.92f);
-        shapeRenderer.rect(panelX, panelY + panelH - 3f * uiScale, panelW, 3f * uiScale);
+        drawPanelFrame(batch, panelX, panelY, panelW, panelH, uiScale);
+
+        float titleScale = 2.5f * uiScale;
+        drawTitleOutlined(batch, "KEYBOARD CONTROLS", panelX + panelW * 0.5f,
+                panelY + panelH - 18f * uiScale - font.getLineHeight(titleScale), titleScale, COL_HEADER_GOLD);
+
+        float subScale = 1.3f * uiScale;
+        String sub = awaitingKeybind != null
+            ? "PRESS ANY KEY FOR [" + awaitingKeybind.getDisplayLabel().toUpperCase() + "]  (ESC / RIGHT-CLICK TO CANCEL)"
+            : "CLICK OR PRESS ENTER TO REBIND AN ACTION";
+        drawTextCentered(batch, sub, panelX + panelW * 0.5f,
+                panelY + panelH - 46f * uiScale - font.getLineHeight(subScale), subScale,
+                awaitingKeybind != null ? COL_CTRL_SUB_WAIT : COL_CTRL_SUB_IDLE);
+
+        drawOrnamentalDivider(batch, panelX + panelW * 0.5f, panelY + panelH - 72f * uiScale,
+                Math.min(480f * uiScale, innerW), uiScale);
 
         for (int i = 0; i < totalItems; i++) {
             Rectangle r = rowHitRects[i];
             boolean sel = (i == selectedIndex);
             boolean listening = (i < actions.length && awaitingKeybind == actions[i]);
-            if (listening) {
-                shapeRenderer.setColor(0.42f, 0.25f, 0.12f, 0.98f);
-            } else if (sel) {
-                shapeRenderer.setColor(0.14f, 0.30f, 0.35f, 0.96f);
-            } else {
-                shapeRenderer.setColor(0.06f, 0.12f, 0.16f, 0.92f);
+            Texture cellTex = listening
+                    ? MenuPixelTextures.btnListeningTex
+                    : (sel ? MenuPixelTextures.btnHoverTex : MenuPixelTextures.btnNormalTex);
+            drawButtonSprite(batch, r, cellTex, uiScale);
+            if (sel && !listening) {
+                drawSingleCursorPointer(batch, r, uiScale, animTime);
             }
-            shapeRenderer.rect(r.x, r.y, r.width, r.height);
         }
-        shapeRenderer.end();
 
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        shapeRenderer.setColor(0.36f, 0.78f, 0.72f, 0.70f);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        for (int i = 0; i < totalItems; i++) {
-            Rectangle r = rowHitRects[i];
-            boolean listening = (i < actions.length && awaitingKeybind == actions[i]);
-            if (listening) {
-                shapeRenderer.setColor(1.0f, 0.82f, 0.25f, 0.98f);
-            } else if (i == selectedIndex) {
-                shapeRenderer.setColor(0.95f, 0.88f, 0.45f, 0.95f);
-            } else {
-                shapeRenderer.setColor(0.22f, 0.40f, 0.44f, 0.60f);
-            }
-            shapeRenderer.rect(r.x, r.y, r.width, r.height);
-        }
-        shapeRenderer.end();
-        Gdx.gl.glDisable(GL20.GL_BLEND);
-
-        batch.setProjectionMatrix(screenProjection);
-        batch.begin();
-
-        font.getData().setScale(1.55f * uiScale);
-        layout.setText(font, "KEYBOARD CONTROLS");
-        font.setColor(1.0f, 0.94f, 0.62f, 1.0f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 18f * uiScale);
-
-        font.getData().setScale(0.84f * uiScale);
-        String sub = awaitingKeybind != null
-            ? "PRESS ANY KEY FOR [" + awaitingKeybind.getDisplayLabel().toUpperCase() + "]  (ESC / RIGHT-CLICK TO CANCEL)"
-            : "CLICK OR PRESS ENTER TO REBIND AN ACTION";
-        layout.setText(font, sub);
-        font.setColor(awaitingKeybind != null ? COL_CTRL_SUB_WAIT : COL_CTRL_SUB_IDLE);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 46f * uiScale);
-
-        font.getData().setScale(0.90f * uiScale);
+        float rowScale = 1.45f * uiScale;
         for (int i = 0; i < actions.length; i++) {
             GameSettings.Action action = actions[i];
             Rectangle r = rowHitRects[i];
             boolean listening = (awaitingKeybind == action);
-            float textY = r.y + r.height * 0.65f;
-            font.setColor(i == selectedIndex ? Color.WHITE : COL_CTRL_DIM_TEXT);
-            font.draw(batch, action.getDisplayLabel(), r.x + 12f * uiScale, textY);
+            float textY = r.y + (r.height - font.getLineHeight(rowScale)) * 0.5f;
+            drawTextLeft(batch, action.getDisplayLabel(), r.x + 12f * uiScale, textY, rowScale,
+                    i == selectedIndex ? Color.WHITE : COL_CTRL_DIM_TEXT);
 
             String keyText = listening ? "PRESS KEY..." : "[" + settings.getKeybindName(action) + "]";
-            layout.setText(font, keyText);
-            font.setColor(listening ? COL_CTRL_KEY_WAIT : COL_CTRL_KEY_IDLE);
-            font.draw(batch, layout, r.x + r.width - layout.width - 12f * uiScale, textY);
+            drawTextRight(batch, keyText, r.x + r.width - 12f * uiScale, textY, rowScale,
+                    listening ? COL_CTRL_KEY_WAIT : COL_CTRL_KEY_IDLE);
         }
 
-        Rectangle resetR = rowHitRects[resetIdx];
-        layout.setText(font, "RESET TO DEFAULTS");
-        font.setColor(selectedIndex == resetIdx ? COL_RESET_SEL : COL_RESET_DIM);
-        font.draw(batch, layout, resetR.x + (resetR.width - layout.width) * 0.5f, resetR.y + resetR.height * 0.65f);
+        drawTextCenteredInRect(batch, "RESET TO DEFAULTS", rowHitRects[resetIdx], rowScale,
+                selectedIndex == resetIdx ? COL_RESET_SEL : COL_RESET_DIM);
+        drawTextCenteredInRect(batch, "BACK", rowHitRects[backIdx], rowScale,
+                selectedIndex == backIdx ? Color.WHITE : COL_BACK_DIM);
 
-        Rectangle backR = rowHitRects[backIdx];
-        layout.setText(font, "BACK");
-        font.setColor(selectedIndex == backIdx ? Color.WHITE : COL_BACK_DIM);
-        font.draw(batch, layout, backR.x + (backR.width - layout.width) * 0.5f, backR.y + backR.height * 0.65f);
-
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
 
         return MenuAction.NONE;
@@ -1923,6 +1980,7 @@ public class MenuOverlayRenderer {
             case 1 -> s.setMusicVolume(value);
             default -> s.setSfxVolume(value);
         }
+        AssetManager.getInstance().updateMusicVolume();
     }
 
     private static void adjustVolume(GameSettings s, int index, float delta) {
@@ -1930,13 +1988,10 @@ public class MenuOverlayRenderer {
     }
 
     public void dispose() {
-        if (shapeRenderer != null) {
-            shapeRenderer.dispose();
-            shapeRenderer = null;
-        }
         if (font != null) {
             font.dispose();
             font = null;
         }
+        MenuPixelTextures.dispose();
     }
 }

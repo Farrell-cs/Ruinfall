@@ -3,6 +3,7 @@ package com.Ruinfall.frontend.world;
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
 import com.Ruinfall.frontend.objects.Interactables.DashCrystal;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
+import com.Ruinfall.frontend.objects.Interactables.PickaxePickup;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.items.ItemType;
@@ -243,6 +244,7 @@ public class LushCaveStage {
     private SolidBlock chasmSealGate;
     private SolidBlock r6BarrierBlock;
     private Rock r6BarrierRock;
+    private PickaxePickup pickaxePickup;
     private boolean arenaLocked = false;
     private boolean lavaShaftOpen = false;
     private boolean solidsDirty = false;
@@ -668,10 +670,13 @@ public class LushCaveStage {
                 "E", "GRAPPLE", null, null,
                 true, 113.0f, 9.5f, true, 124.5f, Float.NaN
         ));
-        // Frog #5 (R6): Melee Slash (right before cracked breakable boulder in exit arch)
+        // Ancient Pickaxe discovery embedded on the east shore of R6 Whispering Grotto
+        pickaxePickup = new PickaxePickup(225.8f, 5.35f);
+
+        // Frog #5 (R6): Pickaxe Mine (right before cracked breakable boulder in exit arch)
         hints.add(new HintZone(
                 230.0f, 7.6f, 7.5f,
-                "F", "SLASH", null, null,
+                "F", "MINE", null, null,
                 true, 228.5f, 4.5f, true, 234.5f, Float.NaN
         ));
         // Frog #6 (R7): Strike / Drop Stalactite
@@ -689,10 +694,17 @@ public class LushCaveStage {
         for (DashCrystal dc : dashCrystals) {
             dc.update(dt);
         }
+        if (pickaxePickup != null) {
+            pickaxePickup.update(dt);
+        }
         // Remove the invisible backing solid block the instant R6's breakable boulder shatters
         if (r6BarrierRock != null && !r6BarrierRock.isActive() && blocks.remove(r6BarrierBlock)) {
             solidsDirty = true;
         }
+    }
+
+    public PickaxePickup getPickaxePickup() {
+        return pickaxePickup;
     }
 
     /**

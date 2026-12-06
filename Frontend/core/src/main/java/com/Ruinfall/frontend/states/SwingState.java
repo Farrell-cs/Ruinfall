@@ -73,6 +73,11 @@ public class SwingState extends PlayerState {
 
     @Override
     public void logicUpdate(float dt) {
+        // Swing duration and cancel windows run at fixed 60 Hz in physicsUpdate(dt)
+    }
+
+    @Override
+    public void physicsUpdate(float dt) {
         swingTimer += dt;
 
         // Keep hitbox synced to the player as they move during the swing
@@ -80,11 +85,24 @@ public class SwingState extends PlayerState {
 
         if (swingTimer >= swingDuration) {
             transitionOut();
+            return;
         }
-    }
 
-    @Override
-    public void physicsUpdate(float dt) {
+        // After the active hit window, allow responsive dash, grapple, and grounded/coyote jump cancels
+        if (swingTimer >= 0.11f) {
+            if (player.tryStartDashFromBuffer()) {
+                return;
+            }
+            if (player.tryStartGrapple()) {
+                return;
+            }
+            if (player.getInput().hasBufferedJump() && (player.isGrounded() || player.getCoyoteTimer() > 0.0f)) {
+                player.performGroundJump();
+                transitionOut();
+                return;
+            }
+        }
+
         // Allow the player to keep moving/falling normally while swinging
         PlayerMovementStats stats = player.getStats();
         boolean grounded = player.isGrounded();

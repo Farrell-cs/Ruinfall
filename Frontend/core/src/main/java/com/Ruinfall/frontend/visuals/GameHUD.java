@@ -6,8 +6,6 @@ import com.Ruinfall.frontend.systems.LevelTimer;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
@@ -123,10 +121,15 @@ public class GameHUD implements GameEventBus.GameEventListener {
     private static final Color ULT_STATUS_CHARGING = new Color(0.75f, 0.88f, 0.94f, 0.90f);
     private static final Color BOSS_OUTLINE_COLOR = new Color(0.95f, 0.85f, 0.55f, 0.65f);
     private static final Color BOSS_LABEL_COLOR = new Color(1.0f, 0.92f, 0.70f, 0.95f);
+    private static final Color HUD_TEXT_SHADOW = new Color(0.02f, 0.04f, 0.06f, 0.88f);
+    private static final Color HUD_HP_LABEL_COLOR = new Color(0.88f, 0.96f, 0.92f, 0.95f);
+    private static final Color HUD_SHIELD_LABEL_COLOR = new Color(0.90f, 0.99f, 1.0f, 0.98f);
+    private static final Color HUD_BOMB_LABEL_COLOR = new Color(1.0f, 0.88f, 0.48f, 0.95f);
+    private static final Color HUD_TIMER_COMPLETE_COLOR = new Color(1.0f, 0.92f, 0.45f, 1.0f);
+    private static final Color HUD_TIMER_PAUSED_COLOR = new Color(0.72f, 0.80f, 0.82f, 0.92f);
 
-    private BitmapFont font;
+    private PixelArtFont font;
     private ShapeRenderer shapeRenderer;
-    private GlyphLayout layout;
     private final Matrix4 screenProjection = new Matrix4();
 
     private final PlayerHudState playerState = new PlayerHudState();
@@ -194,10 +197,7 @@ public class GameHUD implements GameEventBus.GameEventListener {
             shapeRenderer = new ShapeRenderer();
         }
         if (font == null) {
-            font = new BitmapFont();
-        }
-        if (layout == null) {
-            layout = new GlyphLayout();
+            font = new PixelArtFont();
         }
         return true;
     }
@@ -290,15 +290,14 @@ public class GameHUD implements GameEventBus.GameEventListener {
                 ? (bombLabelW + maxBombs * bombPipSize + Math.max(0, maxBombs - 1) * bombPipGap + 10f * uiScale + bombBarW)
                 : 0f;
 
+        float ultScale = 1.4f * uiScale;
         float ultLabelW = 0f;
         float ultBarW = 78f * uiScale;
         float ultStatusW = 44f * uiScale;
         float ultRowH = 12f * uiScale;
         float row3W = 0f;
         if (showUltimate) {
-            font.getData().setScale(0.80f * uiScale);
-            layout.setText(font, cachedUltLabel);
-            ultLabelW = Math.max(54f * uiScale, layout.width + 8f * uiScale);
+            ultLabelW = Math.max(54f * uiScale, font.measureWidth(cachedUltLabel, ultScale) + 8f * uiScale);
             row3W = ultLabelW + ultBarW + 8f * uiScale + ultStatusW;
         }
 
@@ -328,12 +327,12 @@ public class GameHUD implements GameEventBus.GameEventListener {
         }
         float timerPadX = 12f * uiScale;
         float timerPadY = 8f * uiScale;
+        float timerValScale = 2.0f * uiScale;
+        float timerStageScale = 1.25f * uiScale;
         float timerW = 148f * uiScale;
         float timerH = 44f * uiScale;
         if (showTimer) {
-            font.getData().setScale(1.22f * uiScale);
-            layout.setText(font, cachedTimerText);
-            timerW = Math.max(timerW, layout.width + timerPadX * 2f);
+            timerW = Math.max(timerW, font.measureWidth(cachedTimerText, timerValScale) + timerPadX * 2f);
         }
         float timerX = screenW - margin - timerW;
         float timerY = screenH - margin - timerH;
@@ -520,64 +519,74 @@ public class GameHUD implements GameEventBus.GameEventListener {
         shapeRenderer.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
 
-        // Text labels
+        // Text labels (crisp Nearest-filtered PixelArtFont)
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
-        font.getData().setScale(0.95f * uiScale);
-        font.setColor(0.88f, 0.96f, 0.92f, 0.95f);
-        font.draw(batch, "HP", hudX + padX, row1Y + pipSize - 1f * uiScale);
+        float hpScale = 1.6f * uiScale;
+        font.drawWithShadow(batch, "HP", hudX + padX,
+                row1Y + (pipSize - font.getLineHeight(hpScale)) * 0.5f,
+                hpScale, HUD_HP_LABEL_COLOR, HUD_TEXT_SHADOW);
 
         if (shieldActive) {
-            font.getData().setScale(0.76f * uiScale);
-            font.setColor(0.90f, 0.99f, 1.0f, 0.98f);
-            font.draw(batch, "SHD", shieldX + 5f * uiScale, row1Y + pipSize - 2f * uiScale);
+            float shdScale = 1.3f * uiScale;
+            float shdW = font.measureWidth("SHD", shdScale);
+            font.drawWithShadow(batch, "SHD",
+                    shieldX + (shieldBadgeW - shdW) * 0.5f,
+                    row1Y + (pipSize - font.getLineHeight(shdScale)) * 0.5f,
+                    shdScale, HUD_SHIELD_LABEL_COLOR, HUD_TEXT_SHADOW);
         }
 
         if (showBombs) {
-            font.getData().setScale(0.82f * uiScale);
-            font.setColor(1.0f, 0.88f, 0.48f, 0.95f);
-            font.draw(batch, "BOMB", hudX + padX, bombRowY + bombPipSize);
+            float bombScale = 1.4f * uiScale;
+            font.drawWithShadow(batch, "BOMB", hudX + padX,
+                    bombRowY + (bombPipSize - font.getLineHeight(bombScale)) * 0.5f,
+                    bombScale, HUD_BOMB_LABEL_COLOR, HUD_TEXT_SHADOW);
         }
 
         if (showUltimate) {
-            font.getData().setScale(0.80f * uiScale);
-            font.setColor(ultReady ? ULT_TEXT_READY : ULT_TEXT_CHARGING);
-            font.draw(batch, cachedUltLabel, hudX + padX, ultRowY + ultRowH);
+            float ultTextY = ultRowY + (ultRowH - font.getLineHeight(ultScale)) * 0.5f;
+            font.drawWithShadow(batch, cachedUltLabel, hudX + padX, ultTextY,
+                    ultScale, ultReady ? ULT_TEXT_READY : ULT_TEXT_CHARGING, HUD_TEXT_SHADOW);
 
-            font.setColor(ultReady ? ULT_STATUS_READY : ULT_STATUS_CHARGING);
-            font.draw(batch, ultReady ? "READY" : cachedUltCountdownStr, ultBarX + ultBarW + 8f * uiScale, ultRowY + ultRowH);
+            font.drawWithShadow(batch, ultReady ? "READY" : cachedUltCountdownStr,
+                    ultBarX + ultBarW + 8f * uiScale, ultTextY,
+                    ultScale, ultReady ? ULT_STATUS_READY : ULT_STATUS_CHARGING, HUD_TEXT_SHADOW);
         }
 
         if (bossAwake && cachedBossHeader != null && !cachedBossHeader.isEmpty()) {
-            font.getData().setScale(0.95f * uiScale);
-            layout.setText(font, cachedBossHeader);
-            font.setColor(bossFinisherLocked ? Color.WHITE : BOSS_LABEL_COLOR);
-            font.draw(batch, layout, (screenW - layout.width) * 0.5f, bossBarY + bossBarH + 22f * uiScale);
+            float bossScale = 1.7f * uiScale;
+            float bossTextW = font.measureWidth(cachedBossHeader, bossScale);
+            font.drawOutlined(batch, cachedBossHeader,
+                    (screenW - bossTextW) * 0.5f,
+                    bossBarY + bossBarH + 8f * uiScale,
+                    bossScale, bossFinisherLocked ? Color.WHITE : BOSS_LABEL_COLOR, HUD_TEXT_SHADOW);
         }
 
         if (showTimer) {
             String stageTxt = (timerState.levelLabel != null && !timerState.levelLabel.isEmpty())
                     ? timerState.levelLabel
                     : "TIME";
-            font.getData().setScale(0.72f * uiScale);
-            layout.setText(font, stageTxt);
-            font.setColor(timerState.completed ? ULT_STATUS_READY : ULT_TEXT_READY);
-            font.draw(batch, layout, timerX + timerW - layout.width - timerPadX, timerY + timerH - timerPadY);
+            float stageW = font.measureWidth(stageTxt, timerStageScale);
+            font.drawWithShadow(batch, stageTxt,
+                    timerX + timerW - stageW - timerPadX,
+                    timerY + timerH - timerPadY - font.getLineHeight(timerStageScale),
+                    timerStageScale, timerState.completed ? ULT_STATUS_READY : ULT_TEXT_READY, HUD_TEXT_SHADOW);
 
-            font.getData().setScale(1.22f * uiScale);
-            layout.setText(font, cachedTimerText);
+            Color timerColor;
             if (timerState.completed) {
-                font.setColor(1.0f, 0.92f, 0.45f, 1.0f);
+                timerColor = HUD_TIMER_COMPLETE_COLOR;
             } else if (!timerState.running) {
-                font.setColor(0.72f, 0.80f, 0.82f, 0.92f);
+                timerColor = HUD_TIMER_PAUSED_COLOR;
             } else {
-                font.setColor(Color.WHITE);
+                timerColor = Color.WHITE;
             }
-            font.draw(batch, layout, timerX + timerW - layout.width - timerPadX, timerY + timerPadY + layout.height);
+            float valW = font.measureWidth(cachedTimerText, timerValScale);
+            font.drawWithShadow(batch, cachedTimerText,
+                    timerX + timerW - valW - timerPadX,
+                    timerY + timerPadY,
+                    timerValScale, timerColor, HUD_TEXT_SHADOW);
         }
 
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
     }
 
