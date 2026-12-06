@@ -73,6 +73,8 @@ import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.utils.JsonReader;
+import com.badlogic.gdx.utils.JsonValue;
 
 import java.io.File;
 import java.io.IOException;
@@ -4551,6 +4553,33 @@ public class WormBossAndProjectileTests {
             throw new RuntimeException(e);
         }
         assertEqual(0, repeatViolations, "Zero TextureWrap.Repeat usages remain in core/src/main/java");
+
+        // 6. BackendApiClient uses reflection-free JsonWriter serialization (TeaVM obfuscation-safe)
+        String authJson = BackendApiClient.serializeAuthPayload("alice", "p\"ss\\123");
+        JsonValue parsedAuth = new JsonReader().parse(authJson);
+        assertEqual("alice", parsedAuth.getString("username", ""),
+            "serializeAuthPayload preserves username without reflection");
+        assertEqual("p\"ss\\123", parsedAuth.getString("password", ""),
+            "serializeAuthPayload preserves special characters in password");
+
+        String submitJson = BackendApiClient.serializeSubmitTimePayload("player-1", "stage_1", 42500L);
+        JsonValue parsedSubmit = new JsonReader().parse(submitJson);
+        assertEqual("player-1", parsedSubmit.getString("playerId", ""),
+            "serializeSubmitTimePayload preserves playerId");
+        assertEqual("stage_1", parsedSubmit.getString("levelId", ""),
+            "serializeSubmitTimePayload preserves levelId");
+        assertEqual(42500L, parsedSubmit.getLong("completionTimeMs", -1L),
+            "serializeSubmitTimePayload preserves completionTimeMs");
+
+        try {
+            String apiClientSrc = Files.readString(
+                javaSrcRoot.resolve("com/Ruinfall/frontend/network/BackendApiClient.java"),
+                StandardCharsets.UTF_8);
+            assertTrue(!apiClientSrc.contains(".toJson("),
+                "BackendApiClient contains zero reflection-based .toJson( calls");
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private static void assertNoTallInteriorWalls(BoxRoom room, String label) {

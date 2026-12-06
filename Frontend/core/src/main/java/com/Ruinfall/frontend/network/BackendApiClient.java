@@ -8,11 +8,12 @@ import com.badlogic.gdx.Net.HttpResponse;
 import com.badlogic.gdx.Net.HttpResponseListener;
 import com.badlogic.gdx.net.HttpRequestBuilder;
 import com.badlogic.gdx.net.HttpStatus;
-import com.badlogic.gdx.utils.Json;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.utils.JsonWriter;
 
+import java.io.IOException;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -27,41 +28,9 @@ public class BackendApiClient {
     public static final String OFFLINE_MESSAGE = "Offline mode - scores won't be saved";
     private static final int TIMEOUT_MS = 4000;
 
-    private final Json json;
-
-    public BackendApiClient() {
-        json = new Json();
-        json.setOutputType(JsonWriter.OutputType.json);
-        json.setUsePrototypes(false);
-        json.setIgnoreUnknownFields(true);
-    }
-
-    private static class AuthPayload {
-        private String username;
-        private String password;
-
-        private AuthPayload() {
-        }
-
-        private AuthPayload(String username, String password) {
-            this.username = username;
-            this.password = password;
-        }
-    }
-
-    private static class SubmitTimePayload {
-        private String playerId;
-        private String levelId;
-        private long completionTimeMs;
-
-        private SubmitTimePayload() {
-        }
-
-        private SubmitTimePayload(String playerId, String levelId, long completionTimeMs) {
-            this.playerId = playerId;
-            this.levelId = levelId;
-            this.completionTimeMs = completionTimeMs;
-        }
+    @FunctionalInterface
+    private interface JsonObjectWriter {
+        void write(JsonWriter writer) throws IOException;
     }
 
     private interface ResponseHandler {
@@ -85,7 +54,7 @@ public class BackendApiClient {
             Consumer<AuthResult> onSuccess,
             BiConsumer<String, Boolean> onError
     ) {
-        HttpRequest request = postJson("/api/auth/register", json.toJson(new AuthPayload(username, password)));
+        HttpRequest request = postJson("/api/auth/register", serializeAuthPayload(username, password));
         send(request, (status, body) -> {
             if (status == HttpStatus.SC_CREATED || status == HttpStatus.SC_OK) {
                 AuthResult res = parseAuthResult(body);
@@ -103,7 +72,7 @@ public class BackendApiClient {
             Consumer<AuthResult> onSuccess,
             BiConsumer<String, Boolean> onError
     ) {
-        HttpRequest request = postJson("/api/auth/login", json.toJson(new AuthPayload(username, password)));
+        HttpRequest request = postJson("/api/auth/login", serializeAuthPayload(username, password));
         send(request, (status, body) -> {
             if (status == HttpStatus.SC_OK) {
                 AuthResult res = parseAuthResult(body);
@@ -127,7 +96,7 @@ public class BackendApiClient {
     ) {
         long clampedMs = Math.max(1L, completionTimeMs);
         HttpRequest request = postJson("/api/leaderboard/submit",
-                json.toJson(new SubmitTimePayload(playerId, levelId, clampedMs)));
+                serializeSubmitTimePayload(playerId, levelId, clampedMs));
         send(request, (status, body) -> {
             if (status == HttpStatus.SC_CREATED || status == HttpStatus.SC_OK) {
                 SubmitTimeResult res = parseSubmitTimeResult(body);
@@ -165,8 +134,40 @@ public class BackendApiClient {
     }
 
     // ------------------------------------------------------------------ //
-    //  JSON Parsing Helpers (public/static for deterministic testing)
+    //  JSON Serialization & Parsing Helpers (reflection-free for TeaVM)
     // ------------------------------------------------------------------ //
+
+    private static String serializeJson(JsonObjectWriter writerCallback) {
+        StringWriter sw = new StringWriter();
+        try (JsonWriter writer = new JsonWriter(sw)) {
+            writer.setOutputType(JsonWriter.OutputType.json);
+            writer.object();
+            writerCallback.write(writer);
+            writer.pop();
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to serialize JSON payload", e);
+        }
+        return sw.toString();
+    }
+
+    /**
+     * Serializes login/register credentials to JSON without Java reflection.
+     */
+    public static String serializeAuthPayload(String username, String password) {
+        return serializeJson(writer -> writer
+                .name("username").value(username)
+                .name("password").value(password));
+    }
+
+    /**
+     * Serializes a leaderboard time-submission payload to JSON without Java reflection.
+     */
+    public static String serializeSubmitTimePayload(String playerId, String levelId, long completionTimeMs) {
+        return serializeJson(writer -> writer
+                .name("playerId").value(playerId)
+                .name("levelId").value(levelId)
+                .name("completionTimeMs").value(completionTimeMs));
+    }
 
     public static AuthResult parseAuthResult(String body) {
         JsonValue root = new JsonReader().parse(body);
