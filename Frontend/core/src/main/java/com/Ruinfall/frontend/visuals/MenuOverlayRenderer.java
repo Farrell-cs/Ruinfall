@@ -7,14 +7,13 @@ import com.Ruinfall.frontend.network.LeaderboardResult;
 import com.Ruinfall.frontend.network.PersonalBest;
 import com.Ruinfall.frontend.network.PlayerSession;
 import com.Ruinfall.frontend.network.SubmitTimeResult;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameSettings;
 import com.Ruinfall.frontend.systems.LevelTimer;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
@@ -88,10 +87,17 @@ public class MenuOverlayRenderer {
     private static final Color COL_GOLD_TEXT = new Color(1.0f, 0.90f, 0.42f, 1f);
     private static final Color COL_SILVER_TEXT = new Color(0.84f, 0.90f, 0.95f, 1f);
     private static final Color COL_BRONZE_TEXT = new Color(0.92f, 0.66f, 0.42f, 1f);
+    private static final Color COL_TEXT_SHADOW = new Color(0.02f, 0.04f, 0.06f, 0.88f);
+    private static final Color COL_TEXT_OUTLINE = new Color(0.02f, 0.04f, 0.06f, 0.94f);
+    private static final Color COL_TITLE_MAIN = new Color(0.84f, 0.98f, 0.92f, 1.0f);
+    private static final Color COL_TITLE_SUB = new Color(0.45f, 0.90f, 0.82f, 0.92f);
+    private static final Color COL_HEADER_GOLD = new Color(1.0f, 0.94f, 0.62f, 1.0f);
+    private static final Color COL_SUBHEADER_TEAL = new Color(0.45f, 0.88f, 0.80f, 0.90f);
+    private static final Color COL_PCT_GOLD = new Color(0.95f, 0.92f, 0.58f, 1f);
 
     private ShapeRenderer shapeRenderer;
-    private BitmapFont font;
-    private final GlyphLayout layout = new GlyphLayout();
+    private PixelArtFont font;
+    private final Color tempTextColor = new Color();
     private final Matrix4 screenProjection = new Matrix4();
 
     private BackendApiClient apiClient;
@@ -155,13 +161,42 @@ public class MenuOverlayRenderer {
         }
     }
 
-    private void ensureGraphics() {
+    private boolean ensureGraphics() {
+        if (Gdx.graphics == null) {
+            return false;
+        }
         if (shapeRenderer == null) {
             shapeRenderer = new ShapeRenderer();
         }
         if (font == null) {
-            font = new BitmapFont();
+            font = new PixelArtFont();
         }
+        return true;
+    }
+
+    private void drawTextLeft(SpriteBatch batch, String text, float x, float bottomY, float scale, Color color) {
+        font.drawWithShadow(batch, text, x, bottomY, scale, color, COL_TEXT_SHADOW);
+    }
+
+    private void drawTextCentered(SpriteBatch batch, String text, float centerX, float bottomY, float scale, Color color) {
+        float w = font.measureWidth(text, scale);
+        font.drawWithShadow(batch, text, centerX - w * 0.5f, bottomY, scale, color, COL_TEXT_SHADOW);
+    }
+
+    private void drawTextRight(SpriteBatch batch, String text, float rightX, float bottomY, float scale, Color color) {
+        float w = font.measureWidth(text, scale);
+        font.drawWithShadow(batch, text, rightX - w, bottomY, scale, color, COL_TEXT_SHADOW);
+    }
+
+    private void drawTextCenteredInRect(SpriteBatch batch, String text, Rectangle r, float scale, Color color) {
+        float w = font.measureWidth(text, scale);
+        float h = font.getLineHeight(scale);
+        font.drawWithShadow(batch, text, r.x + (r.width - w) * 0.5f, r.y + (r.height - h) * 0.5f, scale, color, COL_TEXT_SHADOW);
+    }
+
+    private void drawTitleOutlined(SpriteBatch batch, String text, float centerX, float bottomY, float scale, Color color) {
+        float w = font.measureWidth(text, scale);
+        font.drawOutlined(batch, text, centerX - w * 0.5f, bottomY, scale, color, COL_TEXT_OUTLINE);
     }
 
     public void configureOnlineServices(BackendApiClient apiClient, PlayerSession playerSession) {
@@ -337,7 +372,7 @@ public class MenuOverlayRenderer {
     }
 
     public void renderTitleScreen(SpriteBatch batch, float time) {
-        ensureGraphics();
+        if (batch == null || !ensureGraphics()) return;
         int screenW = Gdx.graphics.getWidth();
         int screenH = Gdx.graphics.getHeight();
         if (screenW <= 0 || screenH <= 0) return;
@@ -380,29 +415,19 @@ public class MenuOverlayRenderer {
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(3.6f * uiScale);
-        layout.setText(font, "RUINFALL");
-        float tx = (screenW - layout.width) * 0.5f;
-        float ty = screenH * 0.58f + bob * 0.45f;
-        font.setColor(0.02f, 0.04f, 0.06f, 0.92f);
-        font.draw(batch, layout, tx + 3f * uiScale, ty - 3f * uiScale);
-        font.setColor(0.84f, 0.98f, 0.92f, 1.0f);
-        font.draw(batch, layout, tx, ty);
+        float titleScale = 6.0f * uiScale;
+        float ty = screenH * 0.58f + bob * 0.45f - font.getLineHeight(titleScale);
+        drawTitleOutlined(batch, "RUINFALL", screenW * 0.5f, ty, titleScale, COL_TITLE_MAIN);
 
-        font.getData().setScale(1.05f * uiScale);
-        String sub = "CRYSTAL CAVERN ACTION PLATFORMER";
-        layout.setText(font, sub);
-        font.setColor(0.45f, 0.90f, 0.82f, 0.92f);
-        font.draw(batch, layout, (screenW - layout.width) * 0.5f, screenH * 0.455f);
+        float subScale = 1.75f * uiScale;
+        drawTextCentered(batch, "CRYSTAL CAVERN ACTION PLATFORMER", screenW * 0.5f,
+                screenH * 0.455f - font.getLineHeight(subScale), subScale, COL_TITLE_SUB);
 
-        font.getData().setScale(1.25f * uiScale);
-        String prompt = "PRESS ANY KEY OR CLICK TO START";
-        layout.setText(font, prompt);
-        font.setColor(1.0f, 0.92f, 0.54f, 0.50f + 0.50f * pulse);
-        font.draw(batch, layout, (screenW - layout.width) * 0.5f, screenH * 0.34f);
+        float promptScale = 2.0f * uiScale;
+        tempTextColor.set(1.0f, 0.92f, 0.54f, 0.50f + 0.50f * pulse);
+        drawTextCentered(batch, "PRESS ANY KEY OR CLICK TO START", screenW * 0.5f,
+                screenH * 0.34f - font.getLineHeight(promptScale), promptScale, tempTextColor);
 
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
     }
 
@@ -411,7 +436,7 @@ public class MenuOverlayRenderer {
     // ------------------------------------------------------------------ //
 
     public MenuAction updateAndRenderMainMenu(SpriteBatch batch) {
-        ensureGraphics();
+        if (batch == null || !ensureGraphics()) return MenuAction.NONE;
         if (mainView == MainView.ACCOUNT) {
             return renderAndPollAccountModal(batch);
         }
@@ -569,15 +594,13 @@ public class MenuOverlayRenderer {
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(1.85f * uiScale);
-        layout.setText(font, "RUINFALL");
-        font.setColor(1.0f, 0.94f, 0.62f, 1.0f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 20f * uiScale);
+        float titleScale = 3.0f * uiScale;
+        drawTitleOutlined(batch, "RUINFALL", panelX + panelW * 0.5f,
+                panelY + panelH - 20f * uiScale - font.getLineHeight(titleScale), titleScale, COL_HEADER_GOLD);
 
-        font.getData().setScale(0.88f * uiScale);
-        layout.setText(font, "MAIN MENU");
-        font.setColor(0.45f, 0.88f, 0.80f, 0.90f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 50f * uiScale);
+        float subScale = 1.45f * uiScale;
+        drawTextCentered(batch, "MAIN MENU", panelX + panelW * 0.5f,
+                panelY + panelH - 50f * uiScale - font.getLineHeight(subScale), subScale, COL_SUBHEADER_TEAL);
 
         String statusTxt;
         Color statusCol;
@@ -591,28 +614,20 @@ public class MenuOverlayRenderer {
             statusTxt = "Guest Mode (Log in to save times)";
             statusCol = COL_OPT_DIM_TEXT;
         }
-        font.getData().setScale(0.76f * uiScale);
-        font.setColor(statusCol);
-        font.draw(batch, statusTxt, statusBarX + 10f * uiScale, statusBarY + statusBarH * 0.66f);
+        float statusScale = 1.25f * uiScale;
+        drawTextLeft(batch, statusTxt, statusBarX + 10f * uiScale,
+                statusBarY + (statusBarH - font.getLineHeight(statusScale)) * 0.5f, statusScale, statusCol);
 
         String pillText = loggedIn ? "LOGOUT" : "LOGIN / REGISTER";
-        font.getData().setScale(0.74f * uiScale);
-        layout.setText(font, pillText);
-        font.setColor(Color.WHITE);
-        font.draw(batch, layout,
-                accountBarBtnRect.x + (accountBarBtnRect.width - layout.width) * 0.5f,
-                accountBarBtnRect.y + (accountBarBtnRect.height + layout.height) * 0.5f);
+        float pillScale = 1.2f * uiScale;
+        drawTextCenteredInRect(batch, pillText, accountBarBtnRect, pillScale, Color.WHITE);
 
-        font.getData().setScale(1.02f * uiScale);
+        float btnScale = 1.75f * uiScale;
         for (int i = 0; i < rootLabels.length; i++) {
-            Rectangle r = rowHitRects[i];
-            layout.setText(font, rootLabels[i]);
-            font.setColor(i == selectedIndex ? Color.WHITE : COL_BTN_DIM_TEXT);
-            font.draw(batch, layout, r.x + (r.width - layout.width) * 0.5f, r.y + (r.height + layout.height) * 0.5f);
+            drawTextCenteredInRect(batch, rootLabels[i], rowHitRects[i], btnScale,
+                    i == selectedIndex ? Color.WHITE : COL_BTN_DIM_TEXT);
         }
 
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
 
         if (statusBarClicked) {
@@ -819,67 +834,53 @@ public class MenuOverlayRenderer {
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(1.60f * uiScale);
-        layout.setText(font, "PLAYER ACCOUNT");
-        font.setColor(1.0f, 0.94f, 0.62f, 1.0f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 20f * uiScale);
+        float titleScale = 2.6f * uiScale;
+        drawTitleOutlined(batch, "PLAYER ACCOUNT", panelX + panelW * 0.5f,
+                panelY + panelH - 20f * uiScale - font.getLineHeight(titleScale), titleScale, COL_HEADER_GOLD);
 
-        font.getData().setScale(0.80f * uiScale);
-        layout.setText(font, "TAB: NEXT FIELD  |  ENTER: SUBMIT  |  ESC: CANCEL");
-        font.setColor(COL_CTRL_SUB_IDLE);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 52f * uiScale);
+        float hintScale = 1.25f * uiScale;
+        drawTextCentered(batch, "TAB: NEXT FIELD  |  ENTER: SUBMIT  |  ESC: CANCEL", panelX + panelW * 0.5f,
+                panelY + panelH - 52f * uiScale - font.getLineHeight(hintScale), hintScale, COL_CTRL_SUB_IDLE);
 
-        font.getData().setScale(0.95f * uiScale);
-        layout.setText(font, "LOGIN");
-        font.setColor(!registerTab ? Color.WHITE : COL_BTN_DIM_TEXT);
-        font.draw(batch, layout, tabLoginRect.x + (tabLoginRect.width - layout.width) * 0.5f,
-                tabLoginRect.y + (tabLoginRect.height + layout.height) * 0.5f);
-
-        layout.setText(font, "REGISTER");
-        font.setColor(registerTab ? Color.WHITE : COL_BTN_DIM_TEXT);
-        font.draw(batch, layout, tabRegisterRect.x + (tabRegisterRect.width - layout.width) * 0.5f,
-                tabRegisterRect.y + (tabRegisterRect.height + layout.height) * 0.5f);
+        float tabScale = 1.6f * uiScale;
+        drawTextCenteredInRect(batch, "LOGIN", tabLoginRect, tabScale, !registerTab ? Color.WHITE : COL_BTN_DIM_TEXT);
+        drawTextCenteredInRect(batch, "REGISTER", tabRegisterRect, tabScale, registerTab ? Color.WHITE : COL_BTN_DIM_TEXT);
 
         // Labels & field text
-        font.getData().setScale(0.84f * uiScale);
-        font.setColor(COL_OPT_DIM_TEXT);
-        font.draw(batch, "USERNAME", usernameFieldRect.x, usernameFieldRect.y + usernameFieldRect.height + 18f * uiScale);
-        font.draw(batch, "PASSWORD", passwordFieldRect.x, passwordFieldRect.y + passwordFieldRect.height + 18f * uiScale);
+        float lblScale = 1.35f * uiScale;
+        drawTextLeft(batch, "USERNAME", usernameFieldRect.x,
+                usernameFieldRect.y + usernameFieldRect.height + 6f * uiScale, lblScale, COL_OPT_DIM_TEXT);
+        drawTextLeft(batch, "PASSWORD", passwordFieldRect.x,
+                passwordFieldRect.y + passwordFieldRect.height + 6f * uiScale, lblScale, COL_OPT_DIM_TEXT);
 
-        font.getData().setScale(0.98f * uiScale);
+        float fieldScale = 1.6f * uiScale;
         String userDisplay = usernameInput.toString()
                 + (accountFocus == AccountFocus.USERNAME && caretOn ? "|" : "");
-        font.setColor(usernameInput.length() == 0 && accountFocus != AccountFocus.USERNAME ? COL_BTN_DIM_TEXT : Color.WHITE);
-        font.draw(batch, userDisplay.isEmpty() ? "Enter username..." : userDisplay,
-                usernameFieldRect.x + 12f * uiScale, usernameFieldRect.y + usernameFieldRect.height * 0.65f);
+        drawTextLeft(batch, userDisplay.isEmpty() ? "Enter username..." : userDisplay,
+                usernameFieldRect.x + 12f * uiScale,
+                usernameFieldRect.y + (usernameFieldRect.height - font.getLineHeight(fieldScale)) * 0.5f,
+                fieldScale, usernameInput.length() == 0 && accountFocus != AccountFocus.USERNAME ? COL_BTN_DIM_TEXT : Color.WHITE);
 
         String passDisplay = maskedPasswordBuf.toString()
                 + (accountFocus == AccountFocus.PASSWORD && caretOn ? "|" : "");
-        font.setColor(passwordInput.length() == 0 && accountFocus != AccountFocus.PASSWORD ? COL_BTN_DIM_TEXT : Color.WHITE);
-        font.draw(batch, passDisplay.isEmpty() ? "Enter password..." : passDisplay,
-                passwordFieldRect.x + 12f * uiScale, passwordFieldRect.y + passwordFieldRect.height * 0.65f);
+        drawTextLeft(batch, passDisplay.isEmpty() ? "Enter password..." : passDisplay,
+                passwordFieldRect.x + 12f * uiScale,
+                passwordFieldRect.y + (passwordFieldRect.height - font.getLineHeight(fieldScale)) * 0.5f,
+                fieldScale, passwordInput.length() == 0 && accountFocus != AccountFocus.PASSWORD ? COL_BTN_DIM_TEXT : Color.WHITE);
 
         if (!authFeedbackMessage.isEmpty()) {
-            font.getData().setScale(0.82f * uiScale);
-            layout.setText(font, authFeedbackMessage);
-            font.setColor(authFeedbackIsError ? COL_ERR_TEXT : COL_JADE_TEXT);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, submitBtnRect.y + submitBtnRect.height + 22f * uiScale);
+            float fbScale = 1.3f * uiScale;
+            drawTextCentered(batch, authFeedbackMessage, panelX + panelW * 0.5f,
+                    submitBtnRect.y + submitBtnRect.height + 8f * uiScale,
+                    fbScale, authFeedbackIsError ? COL_ERR_TEXT : COL_JADE_TEXT);
         }
 
         String submitText = authBusy ? "PLEASE WAIT..." : (registerTab ? "CREATE ACCOUNT" : "LOGIN");
-        font.getData().setScale(1.00f * uiScale);
-        layout.setText(font, submitText);
-        font.setColor(Color.WHITE);
-        font.draw(batch, layout, submitBtnRect.x + (submitBtnRect.width - layout.width) * 0.5f,
-                submitBtnRect.y + (submitBtnRect.height + layout.height) * 0.5f);
+        float btnScale = 1.65f * uiScale;
+        drawTextCenteredInRect(batch, submitText, submitBtnRect, btnScale, Color.WHITE);
+        drawTextCenteredInRect(batch, "CONTINUE AS GUEST", guestBtnRect, btnScale,
+                accountFocus == AccountFocus.GUEST ? Color.WHITE : COL_BTN_DIM_TEXT);
 
-        layout.setText(font, "CONTINUE AS GUEST");
-        font.setColor(accountFocus == AccountFocus.GUEST ? Color.WHITE : COL_BTN_DIM_TEXT);
-        font.draw(batch, layout, guestBtnRect.x + (guestBtnRect.width - layout.width) * 0.5f,
-                guestBtnRect.y + (guestBtnRect.height + layout.height) * 0.5f);
-
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
         return MenuAction.NONE;
     }
@@ -948,7 +949,7 @@ public class MenuOverlayRenderer {
     // ------------------------------------------------------------------ //
 
     public MenuAction updateAndRenderLevelComplete(SpriteBatch batch) {
-        ensureGraphics();
+        if (batch == null || !ensureGraphics()) return MenuAction.NONE;
         int screenW = Gdx.graphics.getWidth();
         int screenH = Gdx.graphics.getHeight();
         if (screenW <= 0 || screenH <= 0) return MenuAction.NONE;
@@ -1088,35 +1089,33 @@ public class MenuOverlayRenderer {
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(1.75f * uiScale);
-        layout.setText(font, "LEVEL COMPLETE");
-        font.setColor(COL_GOLD_TEXT);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 18f * uiScale);
+        float titleScale = 2.8f * uiScale;
+        drawTitleOutlined(batch, "LEVEL COMPLETE", panelX + panelW * 0.5f,
+                panelY + panelH - 18f * uiScale - font.getLineHeight(titleScale), titleScale, COL_GOLD_TEXT);
 
-        font.getData().setScale(0.92f * uiScale);
-        layout.setText(font, lcLevelTitle);
-        font.setColor(COL_JADE_TEXT);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 48f * uiScale);
+        float subTitleScale = 1.5f * uiScale;
+        drawTextCentered(batch, lcLevelTitle, panelX + panelW * 0.5f,
+                panelY + panelH - 48f * uiScale - font.getLineHeight(subTitleScale), subTitleScale, COL_JADE_TEXT);
 
         // Time summary
+        float timeScale = 1.95f * uiScale;
         String timeLine = "YOUR TIME: " + LevelTimer.formatTimeMs(lcCompletionTimeMs);
-        font.getData().setScale(1.20f * uiScale);
-        font.setColor(Color.WHITE);
-        font.draw(batch, timeLine, panelX + padX + 14f * uiScale, summaryY + summaryH - 12f * uiScale);
+        drawTextLeft(batch, timeLine, panelX + padX + 14f * uiScale,
+                summaryY + summaryH - 12f * uiScale - font.getLineHeight(timeScale), timeScale, Color.WHITE);
 
         if (loggedIn && lcIsNewPersonalBest) {
-            font.getData().setScale(1.00f * uiScale);
+            float badgeScale = 1.6f * uiScale;
             String badge = "NEW PERSONAL BEST!" + (lcPlayerRank > 0 ? ("  (RANK #" + lcPlayerRank + ")") : "");
-            layout.setText(font, badge);
-            font.setColor(1.0f, 0.85f + 0.15f * pulse, 0.35f + 0.25f * pulse, 1f);
-            font.draw(batch, layout, panelX + panelW - padX - layout.width - 14f * uiScale, summaryY + summaryH - 14f * uiScale);
+            tempTextColor.set(1.0f, 0.85f + 0.15f * pulse, 0.35f + 0.25f * pulse, 1f);
+            drawTextRight(batch, badge, panelX + panelW - padX - 14f * uiScale,
+                    summaryY + summaryH - 14f * uiScale - font.getLineHeight(badgeScale), badgeScale, tempTextColor);
         }
 
-        font.getData().setScale(0.82f * uiScale);
+        float subSumScale = 1.25f * uiScale;
         String subSummary;
         Color subSummaryCol;
         if (!loggedIn) {
-            subSummary = "Guest Mode - Log in from Main Menu to save times & compete on the leaderboard!";
+            subSummary = "Guest Mode - Log in from Main Menu to save times & compete!";
             subSummaryCol = COL_AMBER_TEXT;
         } else if (lcOffline) {
             subSummary = lcStatusMessage.isEmpty() ? "Offline mode - scores won't be saved" : lcStatusMessage;
@@ -1135,47 +1134,40 @@ public class MenuOverlayRenderer {
             subSummary = "Signed in as: " + playerSession.getUsername();
             subSummaryCol = COL_JADE_TEXT;
         }
-        font.setColor(subSummaryCol);
-        font.draw(batch, subSummary, panelX + padX + 14f * uiScale, summaryY + 20f * uiScale);
+        drawTextLeft(batch, subSummary, panelX + padX + 14f * uiScale, summaryY + 10f * uiScale, subSumScale, subSummaryCol);
 
         // Table headers
         float colRankX = panelX + padX + 16f * uiScale;
         float colPlayerX = panelX + padX + 95f * uiScale;
         float colTimeRightX = panelX + panelW - padX - 18f * uiScale;
-        float headerTextY = tableTopY - 7f * uiScale;
-        font.getData().setScale(0.84f * uiScale);
-        font.setColor(COL_GOLD_TEXT);
-        font.draw(batch, "RANK", colRankX, headerTextY);
-        font.draw(batch, "PLAYER", colPlayerX, headerTextY);
-        layout.setText(font, "TIME");
-        font.draw(batch, layout, colTimeRightX - layout.width, headerTextY);
+        float headerScale = 1.35f * uiScale;
+        float headerTextY = tableTopY - headerStripH + (headerStripH - font.getLineHeight(headerScale)) * 0.5f;
+        drawTextLeft(batch, "RANK", colRankX, headerTextY, headerScale, COL_GOLD_TEXT);
+        drawTextLeft(batch, "PLAYER", colPlayerX, headerTextY, headerScale, COL_GOLD_TEXT);
+        drawTextRight(batch, "TIME", colTimeRightX, headerTextY, headerScale, COL_GOLD_TEXT);
 
         if (lcLoading) {
-            font.getData().setScale(1.05f * uiScale);
-            layout.setText(font, "Loading...");
-            font.setColor(COL_CTRL_SUB_IDLE);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, tableY + tableH * 0.50f);
+            float msgScale = 1.7f * uiScale;
+            drawTextCentered(batch, "Loading...", panelX + panelW * 0.5f,
+                    tableY + (tableH - font.getLineHeight(msgScale)) * 0.5f, msgScale, COL_CTRL_SUB_IDLE);
         } else if (lcOffline) {
-            font.getData().setScale(1.05f * uiScale);
-            layout.setText(font, "Backend Offline");
-            font.setColor(COL_AMBER_TEXT);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, tableY + tableH * 0.54f);
-            font.getData().setScale(0.84f * uiScale);
-            String hint = "Start Backend server to view & submit leaderboard times";
-            layout.setText(font, hint);
-            font.setColor(COL_OPT_DIM_TEXT);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, tableY + tableH * 0.40f);
+            float msgScale = 1.7f * uiScale;
+            drawTextCentered(batch, "Backend Offline", panelX + panelW * 0.5f,
+                    tableY + tableH * 0.54f - font.getLineHeight(msgScale), msgScale, COL_AMBER_TEXT);
+            float hintScale = 1.3f * uiScale;
+            drawTextCentered(batch, "Start Backend server to view & submit leaderboard times", panelX + panelW * 0.5f,
+                    tableY + tableH * 0.40f - font.getLineHeight(hintScale), hintScale, COL_OPT_DIM_TEXT);
         } else if (lcEntries.isEmpty()) {
-            font.getData().setScale(0.98f * uiScale);
-            layout.setText(font, "No times recorded yet for this stage.");
-            font.setColor(COL_OPT_DIM_TEXT);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, tableY + tableH * 0.50f);
+            float msgScale = 1.55f * uiScale;
+            drawTextCentered(batch, "No times recorded yet for this stage.", panelX + panelW * 0.5f,
+                    tableY + (tableH - font.getLineHeight(msgScale)) * 0.5f, msgScale, COL_OPT_DIM_TEXT);
         } else {
-            font.getData().setScale(0.88f * uiScale);
+            float rowScale = 1.45f * uiScale;
+            float rowTextOff = (rowH - font.getLineHeight(rowScale)) * 0.5f;
             for (int i = 0; i < lcEntries.size() && i < 10; i++) {
                 LeaderboardEntry entry = lcEntries.get(i);
                 float ry = rowsTop - (i + 1) * rowH - i * rowGap;
-                float textY = ry + rowH * 0.72f;
+                float textY = ry + rowTextOff;
                 boolean isMe = activePlayerId != null && activePlayerId.equals(entry.playerId);
 
                 Color rowCol;
@@ -1191,39 +1183,32 @@ public class MenuOverlayRenderer {
                     rowCol = COL_OPT_DIM_TEXT;
                 }
 
-                font.setColor(rowCol);
-                font.draw(batch, "#" + entry.rank, colRankX, textY);
+                drawTextLeft(batch, "#" + entry.rank, colRankX, textY, rowScale, rowCol);
                 String nameDisplay = isMe ? (entry.username + " (YOU)") : entry.username;
-                font.draw(batch, nameDisplay, colPlayerX, textY);
+                drawTextLeft(batch, nameDisplay, colPlayerX, textY, rowScale, rowCol);
 
                 String formatted = LevelTimer.formatTimeMs(entry.completionTimeMs);
-                layout.setText(font, formatted);
-                font.draw(batch, layout, colTimeRightX - layout.width, textY);
+                drawTextRight(batch, formatted, colTimeRightX, textY, rowScale, rowCol);
             }
         }
 
         if (lcPlayerBest != null && lcPlayerBest.rank > 10) {
-            font.getData().setScale(0.84f * uiScale);
-            font.setColor(COL_JADE_TEXT);
+            float footScale = 1.35f * uiScale;
             String outTop = "YOUR RANK: #" + lcPlayerBest.rank + "  -  " + lcPlayerBest.username
                     + "  (" + LevelTimer.formatTimeMs(lcPlayerBest.completionTimeMs) + ")";
-            layout.setText(font, outTop);
-            font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, tableY - 8f * uiScale);
+            drawTextCentered(batch, outTop, panelX + panelW * 0.5f,
+                    tableY - 8f * uiScale - font.getLineHeight(footScale), footScale, COL_JADE_TEXT);
         }
 
         String[] btnLabels = lcHasNextLevel
                 ? new String[] { "NEXT LEVEL", "PLAY AGAIN", "MAIN MENU" }
                 : new String[] { "PLAY AGAIN", "MAIN MENU" };
-        font.getData().setScale(0.96f * uiScale);
+        float btnScale = 1.6f * uiScale;
         for (int i = 0; i < btnCount; i++) {
-            Rectangle r = lcBtnRects[i];
-            layout.setText(font, btnLabels[i]);
-            font.setColor(i == lcSelectedBtn ? Color.WHITE : COL_BTN_DIM_TEXT);
-            font.draw(batch, layout, r.x + (r.width - layout.width) * 0.5f, r.y + (r.height + layout.height) * 0.5f);
+            drawTextCenteredInRect(batch, btnLabels[i], lcBtnRects[i], btnScale,
+                    i == lcSelectedBtn ? Color.WHITE : COL_BTN_DIM_TEXT);
         }
 
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
 
         if (activatedBtn < 0) {
@@ -1244,7 +1229,7 @@ public class MenuOverlayRenderer {
     // ------------------------------------------------------------------ //
 
     public MenuAction updateAndRenderPauseMenu(SpriteBatch batch) {
-        ensureGraphics();
+        if (batch == null || !ensureGraphics()) return MenuAction.NONE;
         if (pauseView == PauseView.OPTIONS) {
             MenuAction optResult = renderAndPollOptions(batch, true);
             if (optResult == MenuAction.RESUME) {
@@ -1351,26 +1336,20 @@ public class MenuOverlayRenderer {
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(1.85f * uiScale);
-        layout.setText(font, title);
-        font.setColor(1.0f, 0.94f, 0.62f, 1.0f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 22f * uiScale);
+        float titleScale = 3.0f * uiScale;
+        drawTitleOutlined(batch, title, panelX + panelW * 0.5f,
+                panelY + panelH - 22f * uiScale - font.getLineHeight(titleScale), titleScale, COL_HEADER_GOLD);
 
-        font.getData().setScale(0.92f * uiScale);
-        layout.setText(font, subtitle);
-        font.setColor(0.45f, 0.88f, 0.80f, 0.90f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 54f * uiScale);
+        float subScale = 1.5f * uiScale;
+        drawTextCentered(batch, subtitle, panelX + panelW * 0.5f,
+                panelY + panelH - 54f * uiScale - font.getLineHeight(subScale), subScale, COL_SUBHEADER_TEAL);
 
-        font.getData().setScale(1.06f * uiScale);
+        float btnScale = 1.75f * uiScale;
         for (int i = 0; i < labels.length; i++) {
-            Rectangle r = rowHitRects[i];
-            layout.setText(font, labels[i]);
-            font.setColor(i == selectedIndex ? Color.WHITE : COL_BTN_DIM_TEXT);
-            font.draw(batch, layout, r.x + (r.width - layout.width) * 0.5f, r.y + (r.height + layout.height) * 0.5f);
+            drawTextCenteredInRect(batch, labels[i], rowHitRects[i], btnScale,
+                    i == selectedIndex ? Color.WHITE : COL_BTN_DIM_TEXT);
         }
 
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
 
         return activated;
@@ -1559,28 +1538,24 @@ public class MenuOverlayRenderer {
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(1.60f * uiScale);
-        layout.setText(font, "OPTIONS");
-        font.setColor(1.0f, 0.94f, 0.62f, 1.0f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 20f * uiScale);
+        float titleScale = 2.6f * uiScale;
+        drawTitleOutlined(batch, "OPTIONS", panelX + panelW * 0.5f,
+                panelY + panelH - 20f * uiScale - font.getLineHeight(titleScale), titleScale, COL_HEADER_GOLD);
 
-        font.getData().setScale(0.92f * uiScale);
+        float rowScale = 1.5f * uiScale;
         String[] volNames = {"Master Volume", "Music Volume", "SFX Volume"};
         for (int i = 0; i < 3; i++) {
             Rectangle r = rowHitRects[i];
-            float textY = r.y + r.height * 0.66f;
-            font.setColor(i == selectedIndex ? Color.WHITE : COL_OPT_DIM_TEXT);
-            font.draw(batch, volNames[i], r.x + 12f * uiScale, textY);
+            float textY = r.y + (r.height - font.getLineHeight(rowScale)) * 0.5f;
+            drawTextLeft(batch, volNames[i], r.x + 12f * uiScale, textY, rowScale,
+                    i == selectedIndex ? Color.WHITE : COL_OPT_DIM_TEXT);
 
             int pct = Math.round(getVolume(settings, i) * 100f);
             String pctText = pct + "%";
-            layout.setText(font, pctText);
-            font.setColor(0.95f, 0.92f, 0.58f, 1f);
-            font.draw(batch, layout, minusHitRects[i].x - layout.width - 10f * uiScale, textY);
+            drawTextRight(batch, pctText, minusHitRects[i].x - 10f * uiScale, textY, rowScale, COL_PCT_GOLD);
 
-            font.setColor(Color.WHITE);
-            font.draw(batch, "-", minusHitRects[i].x + 10f * uiScale, textY);
-            font.draw(batch, "+", plusHitRects[i].x + 8f * uiScale, textY);
+            drawTextCenteredInRect(batch, "-", minusHitRects[i], rowScale, Color.WHITE);
+            drawTextCenteredInRect(batch, "+", plusHitRects[i], rowScale, Color.WHITE);
         }
 
         // Row 3: Resolution
@@ -1605,18 +1580,11 @@ public class MenuOverlayRenderer {
             COL_OPT_CTRL_VAL);
 
         // Row 7 & 8: Reset Defaults & Back
-        Rectangle resetR = rowHitRects[resetRow];
-        layout.setText(font, "RESET DEFAULTS");
-        font.setColor(selectedIndex == resetRow ? COL_RESET_SEL : COL_RESET_DIM);
-        font.draw(batch, layout, resetR.x + (resetR.width - layout.width) * 0.5f, resetR.y + resetR.height * 0.66f);
+        drawTextCenteredInRect(batch, "RESET DEFAULTS", rowHitRects[resetRow], rowScale,
+                selectedIndex == resetRow ? COL_RESET_SEL : COL_RESET_DIM);
+        drawTextCenteredInRect(batch, "BACK", rowHitRects[backRow], rowScale,
+                selectedIndex == backRow ? Color.WHITE : COL_BACK_DIM);
 
-        Rectangle backR = rowHitRects[backRow];
-        layout.setText(font, "BACK");
-        font.setColor(selectedIndex == backRow ? Color.WHITE : COL_BACK_DIM);
-        font.draw(batch, layout, backR.x + (backR.width - layout.width) * 0.5f, backR.y + backR.height * 0.66f);
-
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
 
         return pendingAction;
@@ -1624,12 +1592,10 @@ public class MenuOverlayRenderer {
 
     private void drawSelectorRow(SpriteBatch batch, Rectangle r, boolean selected, float uiScale,
                                  String label, String value, Color valueColor) {
-        float textY = r.y + r.height * 0.66f;
-        font.setColor(selected ? Color.WHITE : COL_OPT_DIM_TEXT);
-        font.draw(batch, label, r.x + 12f * uiScale, textY);
-        layout.setText(font, value);
-        font.setColor(valueColor);
-        font.draw(batch, layout, r.x + r.width - layout.width - 14f * uiScale, textY);
+        float rowScale = 1.5f * uiScale;
+        float textY = r.y + (r.height - font.getLineHeight(rowScale)) * 0.5f;
+        drawTextLeft(batch, label, r.x + 12f * uiScale, textY, rowScale, selected ? Color.WHITE : COL_OPT_DIM_TEXT);
+        drawTextRight(batch, value, r.x + r.width - 14f * uiScale, textY, rowScale, valueColor);
     }
 
     // ------------------------------------------------------------------ //
@@ -1764,46 +1730,37 @@ public class MenuOverlayRenderer {
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        font.getData().setScale(1.55f * uiScale);
-        layout.setText(font, "KEYBOARD CONTROLS");
-        font.setColor(1.0f, 0.94f, 0.62f, 1.0f);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 18f * uiScale);
+        float titleScale = 2.5f * uiScale;
+        drawTitleOutlined(batch, "KEYBOARD CONTROLS", panelX + panelW * 0.5f,
+                panelY + panelH - 18f * uiScale - font.getLineHeight(titleScale), titleScale, COL_HEADER_GOLD);
 
-        font.getData().setScale(0.84f * uiScale);
+        float subScale = 1.3f * uiScale;
         String sub = awaitingKeybind != null
             ? "PRESS ANY KEY FOR [" + awaitingKeybind.getDisplayLabel().toUpperCase() + "]  (ESC / RIGHT-CLICK TO CANCEL)"
             : "CLICK OR PRESS ENTER TO REBIND AN ACTION";
-        layout.setText(font, sub);
-        font.setColor(awaitingKeybind != null ? COL_CTRL_SUB_WAIT : COL_CTRL_SUB_IDLE);
-        font.draw(batch, layout, panelX + (panelW - layout.width) * 0.5f, panelY + panelH - 46f * uiScale);
+        drawTextCentered(batch, sub, panelX + panelW * 0.5f,
+                panelY + panelH - 46f * uiScale - font.getLineHeight(subScale), subScale,
+                awaitingKeybind != null ? COL_CTRL_SUB_WAIT : COL_CTRL_SUB_IDLE);
 
-        font.getData().setScale(0.90f * uiScale);
+        float rowScale = 1.45f * uiScale;
         for (int i = 0; i < actions.length; i++) {
             GameSettings.Action action = actions[i];
             Rectangle r = rowHitRects[i];
             boolean listening = (awaitingKeybind == action);
-            float textY = r.y + r.height * 0.65f;
-            font.setColor(i == selectedIndex ? Color.WHITE : COL_CTRL_DIM_TEXT);
-            font.draw(batch, action.getDisplayLabel(), r.x + 12f * uiScale, textY);
+            float textY = r.y + (r.height - font.getLineHeight(rowScale)) * 0.5f;
+            drawTextLeft(batch, action.getDisplayLabel(), r.x + 12f * uiScale, textY, rowScale,
+                    i == selectedIndex ? Color.WHITE : COL_CTRL_DIM_TEXT);
 
             String keyText = listening ? "PRESS KEY..." : "[" + settings.getKeybindName(action) + "]";
-            layout.setText(font, keyText);
-            font.setColor(listening ? COL_CTRL_KEY_WAIT : COL_CTRL_KEY_IDLE);
-            font.draw(batch, layout, r.x + r.width - layout.width - 12f * uiScale, textY);
+            drawTextRight(batch, keyText, r.x + r.width - 12f * uiScale, textY, rowScale,
+                    listening ? COL_CTRL_KEY_WAIT : COL_CTRL_KEY_IDLE);
         }
 
-        Rectangle resetR = rowHitRects[resetIdx];
-        layout.setText(font, "RESET TO DEFAULTS");
-        font.setColor(selectedIndex == resetIdx ? COL_RESET_SEL : COL_RESET_DIM);
-        font.draw(batch, layout, resetR.x + (resetR.width - layout.width) * 0.5f, resetR.y + resetR.height * 0.65f);
+        drawTextCenteredInRect(batch, "RESET TO DEFAULTS", rowHitRects[resetIdx], rowScale,
+                selectedIndex == resetIdx ? COL_RESET_SEL : COL_RESET_DIM);
+        drawTextCenteredInRect(batch, "BACK", rowHitRects[backIdx], rowScale,
+                selectedIndex == backIdx ? Color.WHITE : COL_BACK_DIM);
 
-        Rectangle backR = rowHitRects[backIdx];
-        layout.setText(font, "BACK");
-        font.setColor(selectedIndex == backIdx ? Color.WHITE : COL_BACK_DIM);
-        font.draw(batch, layout, backR.x + (backR.width - layout.width) * 0.5f, backR.y + backR.height * 0.65f);
-
-        font.getData().setScale(1.0f);
-        font.setColor(Color.WHITE);
         batch.end();
 
         return MenuAction.NONE;
@@ -1923,6 +1880,7 @@ public class MenuOverlayRenderer {
             case 1 -> s.setMusicVolume(value);
             default -> s.setSfxVolume(value);
         }
+        AssetManager.getInstance().updateMusicVolume();
     }
 
     private static void adjustVolume(GameSettings s, int index, float delta) {

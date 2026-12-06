@@ -43,6 +43,11 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
     private static final Color DASH_BURST_ONE = new Color(0.32f, 0.95f, 1.0f, 1.0f);
     private static final Color LAND_DUST_COLOR = new Color(0.75f, 0.90f, 0.80f, 0.75f);
     private static final Color RESPAWN_SPARK_COL = new Color(0.45f, 0.98f, 0.90f, 0.95f);
+    private static final Color STAMINA_BORDER_COL = new Color(0.078f, 0.098f, 0.149f, 0.94f); // #141926
+    private static final Color STAMINA_BG_COL = new Color(0.11f, 0.14f, 0.21f, 0.86f);
+    private static final Color STAMINA_HIGH_COL = new Color(0.22f, 0.92f, 0.78f, 0.98f);
+    private static final Color STAMINA_MID_COL = new Color(0.98f, 0.72f, 0.20f, 0.98f);
+    private static final Color STAMINA_LOW_COL = new Color(0.96f, 0.22f, 0.28f, 0.98f);
 
     private final PlayerController player;
     private final GhostTrailEmitter ghostTrail = new GhostTrailEmitter();
@@ -66,6 +71,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
 
     private float flashTimer = 0f;
     private float animTimer = 0f;
+    private float staminaBarAlpha = 0f;
     private String currentAnimKey = "idle";
 
     public PlayerVisuals(PlayerController player) {
@@ -101,6 +107,13 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         flashTimer += dt;
         airRollTimer = Math.max(0f, airRollTimer - dt);
         hardLandRollTimer = Math.max(0f, hardLandRollTimer - dt);
+
+        boolean showStamina = player.isAlive() && !dyingOverride
+                && (player.getStateMachine().getCurrentState() == player.getClimbState()
+                || player.getStamina().getNormalized() < 0.999f);
+        float targetStaminaAlpha = showStamina ? 1.0f : 0.0f;
+        float fadeRate = showStamina ? 12.0f : 5.5f;
+        staminaBarAlpha = MovementMath.approach(staminaBarAlpha, targetStaminaAlpha, fadeRate * dt);
 
         if (!player.getMotor().isGrounded() && player.getVelocity().y < -12.5f) {
             wasInHighBigFall = true;
@@ -385,8 +398,47 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
             renderPickaxeSwingOverlay(batch, blockTexture, bounds);
         }
 
-        // Dash cooldown indicator bar above player while recharging
+        // World-space Climb Stamina Bar above player when climbing or stamina < 100%
         float indicatorY = bounds.y + bounds.height + 0.18f;
+        if (staminaBarAlpha > 0.01f && player.isAlive() && !dyingOverride && blockTexture != null) {
+            float staminaNorm = MathUtils.clamp(player.getStamina().getNormalized(), 0.0f, 1.0f);
+            float barW = 1.0f;
+            float barH = 0.11f;
+            float border = 0.03f;
+            float barX = bounds.x + (bounds.width - barW) * 0.5f;
+
+            // Crisp dark #141926 outer border + subtle inner track
+            batch.setColor(STAMINA_BORDER_COL.r, STAMINA_BORDER_COL.g, STAMINA_BORDER_COL.b,
+                    STAMINA_BORDER_COL.a * staminaBarAlpha);
+            batch.draw(blockTexture, barX - border, indicatorY - border, barW + border * 2f, barH + border * 2f);
+
+            batch.setColor(STAMINA_BG_COL.r, STAMINA_BG_COL.g, STAMINA_BG_COL.b,
+                    STAMINA_BG_COL.a * staminaBarAlpha);
+            batch.draw(blockTexture, barX, indicatorY, barW, barH);
+
+            if (staminaNorm > 0.005f) {
+                if (staminaNorm >= 0.50f) {
+                    float t = (1.0f - staminaNorm) / 0.50f;
+                    scratchTint.set(STAMINA_HIGH_COL).lerp(STAMINA_MID_COL, t);
+                } else if (staminaNorm >= 0.25f) {
+                    float t = (0.50f - staminaNorm) / 0.25f;
+                    scratchTint.set(STAMINA_MID_COL).lerp(STAMINA_LOW_COL, t);
+                } else {
+                    float lowPulse = 0.5f + 0.5f * MathUtils.sin(flashTimer * 16.0f);
+                    scratchTint.set(
+                            MathUtils.lerp(0.92f, 1.0f, lowPulse),
+                            MathUtils.lerp(0.16f, 0.42f, lowPulse),
+                            MathUtils.lerp(0.22f, 0.42f, lowPulse),
+                            0.98f
+                    );
+                }
+                batch.setColor(scratchTint.r, scratchTint.g, scratchTint.b, scratchTint.a * staminaBarAlpha);
+                batch.draw(blockTexture, barX, indicatorY, barW * staminaNorm, barH);
+            }
+            indicatorY += barH + border * 2f + 0.08f;
+        }
+
+        // Dash cooldown indicator bar above player while recharging
         if (player.getDashes().getCooldownRemaining() > 0.0f) {
             float progress = player.getDashes().getCooldownProgress();
             float barW = 0.9f;
@@ -688,6 +740,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         dyingOverride = false;
         animFrozen = false;
         animTimer = 0f;
+        staminaBarAlpha = 0f;
         currentAnimKey = "idle";
 
         if (particles == null) return;

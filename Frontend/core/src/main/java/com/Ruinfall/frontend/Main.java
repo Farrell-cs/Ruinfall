@@ -77,6 +77,7 @@ public class Main extends ApplicationAdapter {
     }
 
     private static final float FIXED_DT = 1.0f / 60.0f;
+    private static final boolean DEBUG_CHEATS_ENABLED = false;
     private static final float STAGE1_VIEW_W = 24.0f;
     private static final float STAGE1_VIEW_H = 14.0f;
     private static final float STAGE2_VIEW_W = 30.0f;
@@ -198,6 +199,7 @@ public class Main extends ApplicationAdapter {
     public void create() {
         batch = new SpriteBatch();
         AssetManager.getInstance().init();
+        AssetManager.getInstance().loadAudio();
         blockTexture = AssetManager.getInstance().getBlockTexture();
 
         camera = new OrthographicCamera();
@@ -252,11 +254,13 @@ public class Main extends ApplicationAdapter {
             @Override
             public void onJumped(PlayerController.JumpKind kind) {
                 visuals.onJumped(kind);
+                AssetManager.getInstance().playSound("sfx_jump");
             }
 
             @Override
             public void onDashed(Vector2 dir) {
                 visuals.onDashed(dir);
+                AssetManager.getInstance().playSound("sfx_dash");
                 cameraFollow.triggerShake(dir);
                 float px = player.getMotor().getPosition().x;
                 float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
@@ -266,6 +270,7 @@ public class Main extends ApplicationAdapter {
             @Override
             public void onLanded(float impactSpeed) {
                 visuals.onLanded(impactSpeed);
+                AssetManager.getInstance().playSound("sfx_land");
             }
 
             @Override
@@ -316,6 +321,7 @@ public class Main extends ApplicationAdapter {
         leaderboardRequestSeq++;
         levelTimer.resetStopped();
         menuRenderer.resetTitleState();
+        AssetManager.getInstance().playMusic("bgm_menu");
     }
 
     public void enterMainMenu() {
@@ -328,6 +334,7 @@ public class Main extends ApplicationAdapter {
         leaderboardRequestSeq++;
         levelTimer.resetStopped();
         menuRenderer.resetMainMenuState();
+        AssetManager.getInstance().playMusic("bgm_menu");
     }
 
     private void setupMenuBackdrop() {
@@ -363,12 +370,14 @@ public class Main extends ApplicationAdapter {
             if (payload instanceof Item item) {
                 activeItems.add(item);
                 emitShatterBurst(item.getX() + 0.3f, item.getY() + 0.3f, COLOR_ROCK_SHATTER, 12);
+                AssetManager.getInstance().playSound("sfx_rock_break");
             }
         });
         bus.subscribe(GameEventBus.GameEvent.CRYSTAL_SHATTERED, (event, payload) -> {
             if (payload instanceof Item item) {
                 activeItems.add(item);
                 emitSparkBurst(item.getX() + 0.3f, item.getY() + 0.3f, COLOR_CYAN_SPARK, Color.WHITE, 16);
+                AssetManager.getInstance().playSound("sfx_crystal");
             }
         });
         bus.subscribe(GameEventBus.GameEvent.STALACTITE_TRIGGERED, (event, payload) -> {
@@ -397,15 +406,18 @@ public class Main extends ApplicationAdapter {
                 activeItems.addAll(rock.getDrops());
                 emitShatterBurst(rock.getX() + rock.getWidth() * 0.5f, rock.getY() + rock.getHeight() * 0.5f,
                         COLOR_ROCK_BREAK, 16);
+                AssetManager.getInstance().playSound("sfx_rock_break");
             }
         });
         bus.subscribe(GameEventBus.GameEvent.BARREL_EXPLODED, (event, payload) -> {
             if (payload instanceof Barrels.BarrelExplosionPayload p) {
                 activeItems.addAll(p.items);
+                AssetManager.getInstance().playSound("sfx_explosion");
             }
         });
         bus.subscribe(GameEventBus.GameEvent.SWING_EXECUTED, (event, payload) -> {
             if (payload instanceof SwingState swing) {
+                AssetManager.getInstance().playSound("sfx_swing");
                 Vector2 pos = swing.getHitboxOffset();
                 Vector2 dir = swing.getSwingVector();
                 float baseAngle = MathUtils.atan2(dir.y, dir.x);
@@ -429,6 +441,7 @@ public class Main extends ApplicationAdapter {
             float ppx = player.getMotor().getPosition().x;
             float ppy = player.getMotor().getPosition().y;
             emitSparkBurst(ppx, ppy, COLOR_POGO_START, COLOR_POGO_END, 12);
+            AssetManager.getInstance().playSound("sfx_pogo");
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_SHOCKWAVE, (event, payload) -> {
             if (payload instanceof WaveMantis boss) {
@@ -436,6 +449,7 @@ public class Main extends ApplicationAdapter {
                 cameraFollow.addTrauma(0.38f);
                 vfx.triggerImpactRing(boss.getCenterX(), shockY, COLOR_SHOCKWAVE_RING, 4.2f, 0.35f);
                 emitSparkBurst(boss.getCenterX(), shockY, COLOR_SHOCKWAVE_SPARK, Color.WHITE, 14);
+                AssetManager.getInstance().playSound("sfx_boss_roar", 0.75f);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_PARRIED, (event, payload) -> {
@@ -485,17 +499,19 @@ public class Main extends ApplicationAdapter {
                 } else {
                     showBanner("WAVE MANTIS DEFEATED", "CLAIM THE MANTIS CLAW", 3.5f);
                 }
-                pendingStage1Complete = true;
-                pendingStage1CompleteTimer = 1.0f;
+                AssetManager.getInstance().playSound("sfx_boss_roar");
+                AssetManager.getInstance().playSound("sfx_crystal");
             } else if (inStage2) {
                 levelTimer.stopOnComplete();
                 bossSession.onBossDefeated();
+                AssetManager.getInstance().playSound("sfx_boss_roar");
                 showBanner("EOCAECILIA DEFEATED", "STAGE 2 COMPLETE", 4.5f);
                 openLevelCompleteOverlay(LevelIds.STAGE_2_FAKE_DRAGON, "STAGE 2: FAKE DRAGON (EOCAECILIA)", false);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.ITEM_COLLECTED, (event, payload) -> {
             if (payload instanceof Item item) {
+                AssetManager.getInstance().playSound("sfx_crystal");
                 ItemType type = item.getItemTypeEnum();
                 Color c = Color.GOLD;
                 if (type == ItemType.MANTIS_CLAW) {
@@ -696,6 +712,7 @@ public class Main extends ApplicationAdapter {
         player.setGrappleNetwork(stage1Grapples);
         player.getMotor().setSolids(stage.getBlocks());
         player.setHasPickaxe(false);
+        player.setBombsEnabled(false);
         player.resetHealth();
         playerHurtCooldown = 0f;
         handlingControlledRespawn = true;
@@ -706,6 +723,7 @@ public class Main extends ApplicationAdapter {
         accumulator = 0f;
         cameraFollow.clearFocus();
         cameraFollow.setInitialRoom(startRoom);
+        AssetManager.getInstance().playMusic("bgm_lush_cave");
         showBanner("STAGE 1: LUSH CAVERNS", "REACH THE WAVE MANTIS ARENA", 3.0f);
     }
 
@@ -732,6 +750,7 @@ public class Main extends ApplicationAdapter {
         player.setHitInvulnerabilityEnabled(true);
         player.setGrabbedByBoss(false);
         player.setHasPickaxe(true);
+        player.setBombsEnabled(true);
 
         populateStage2ArenaEntities();
         fakeDragon = spawnBossForStage(1);
@@ -764,6 +783,7 @@ public class Main extends ApplicationAdapter {
             stage2FgParticles.update(0.20f);
         }
         vfx.triggerScreenFlash(COLOR_STAGE2_ENTRY_FLASH, 0.45f, 0.30f);
+        AssetManager.getInstance().playMusic("bgm_boss");
         showBanner("STAGE 2: CRYSTAL CAVE", "EOCAECILIA AWAKENS", 3.5f);
     }
 
@@ -821,6 +841,7 @@ public class Main extends ApplicationAdapter {
         float px = player.getMotor().getPosition().x;
         float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
         cameraFollow.addTrauma(0.55f);
+        AssetManager.getInstance().playSound("sfx_dead");
         emitSparkBurst(px, py, COLOR_DEATH_RED, COLOR_DEATH_CYAN_FADE, 26);
         showBanner("DEFEATED", "RETRYING FROM STAGE " + retryStage, 1.5f);
         vfx.triggerDeathBurst(px, py, 1.0f, this::executeBossRetry);
@@ -874,7 +895,7 @@ public class Main extends ApplicationAdapter {
         }
 
         // Quick stage-selection hotkeys for testing both stages seamlessly
-        if (!isLevelComplete && !menuRenderer.isAwaitingKeybind()) {
+        if (DEBUG_CHEATS_ENABLED && !isLevelComplete && !menuRenderer.isAwaitingKeybind()) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.F1)) {
                 enterStage1LushCave();
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.F2)) {
@@ -1141,6 +1162,8 @@ public class Main extends ApplicationAdapter {
         if (action == null || action == MenuOverlayRenderer.MenuAction.NONE) {
             return;
         }
+        AssetManager.getInstance().playSound("sfx_menu_click");
+        AssetManager.getInstance().updateMusicVolume();
         switch (action) {
             case OPEN_MAIN_MENU:
                 appState = AppState.MAIN_MENU;
@@ -1412,6 +1435,8 @@ public class Main extends ApplicationAdapter {
                 player.getMotor().setSolids(stage.getBlocks());
             }
             waveMantis.activate();
+            AssetManager.getInstance().playMusic("bgm_boss");
+            AssetManager.getInstance().playSound("sfx_boss_roar");
             cameraFollow.addTrauma(0.35f);
             showBanner("WAVE MANTIS", "GUARDIAN OF THE LUSH CAVE", 2.6f);
         }
@@ -1421,6 +1446,7 @@ public class Main extends ApplicationAdapter {
         boolean isGrappling = player.getStateMachine().getCurrentState() == player.getGrappleState();
         if (isGrappling && !wasGrappling) {
             lastEngagedGrapple = player.getGrappleState().getActiveTarget();
+            AssetManager.getInstance().playSound("sfx_grapple");
             emitSparkBurst(px, py, COLOR_GRAPPLE_SPARK, Color.WHITE, 12);
             if (lastEngagedGrapple != null) {
                 emitSparkBurst(lastEngagedGrapple.getCenter().x, lastEngagedGrapple.getCenter().y,
@@ -1490,10 +1516,11 @@ public class Main extends ApplicationAdapter {
         // Drain any bombs dropped in Stage 1 so they don't accumulate across stages
         player.drainDroppedBombs();
 
-        // Check Abyssal Chasm plunge trigger -> seamlessly enter Stage 2 (FakeDragon boss stage)
-        if (!pendingStage1Complete && !isLevelComplete
+        // Check Abyssal Chasm plunge trigger -> open Stage 1 Level Complete + Leaderboard overlay
+        if (!isLevelComplete
                 && stage.isInStage2Trigger(player.getMotor().getPosition().x, player.getMotor().getPosition().y)) {
-            enterStage2FakeDragon();
+            levelTimer.stopOnComplete();
+            openLevelCompleteOverlay(LevelIds.STAGE_1_TUTORIAL, "STAGE 1: LUSH CAVERNS (TUTORIAL)", true);
             return;
         }
 
@@ -1501,6 +1528,7 @@ public class Main extends ApplicationAdapter {
 
         PickaxePickup pickaxe = stage.getPickaxePickup();
         if (pickaxe != null && pickaxe.tryCollect(player)) {
+            AssetManager.getInstance().playSound("sfx_pickaxe_pickup");
             vfx.triggerHitStop(0.10f);
             cameraFollow.addTrauma(0.30f);
             particles.emitRing(pickaxe.getX(), pickaxe.getY(), 0.25f, 2.6f, 0.16f, 0.36f, COLOR_CYAN_SPARK);
@@ -1588,6 +1616,7 @@ public class Main extends ApplicationAdapter {
 
         for (LushCaveStage.SpikeHazard spike : stage.getSpikes()) {
             if (playerCore.overlaps(spike.bounds)) {
+                AssetManager.getInstance().playSound("sfx_dead");
                 cameraFollow.addTrauma(0.55f);
                 float deathX = player.getMotor().getPosition().x;
                 float deathY = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
@@ -1608,6 +1637,7 @@ public class Main extends ApplicationAdapter {
         // Player vs DashCrystals (Celeste Ch. 6 dash + stamina refill)
         for (DashCrystal crystal : stage.getDashCrystals()) {
             if (crystal.tryCollect(player)) {
+                AssetManager.getInstance().playSound("sfx_crystal");
                 vfx.triggerHitStop(0.045f);
                 cameraFollow.addTrauma(0.22f);
                 vfx.triggerImpactRing(crystal.getX(), crystal.getY() + crystal.getBobOffset(),
@@ -1759,6 +1789,7 @@ public class Main extends ApplicationAdapter {
     private void onStage1PlayerHit(float sourceX) {
         playerHurtCooldown = 0.85f;
         player.takeDamage(1);
+        AssetManager.getInstance().playSound("sfx_hurt");
         vfx.triggerHitStop(0.07f);
         vfx.triggerScreenFlash(COLOR_HURT_FLASH, 0.35f, 0.2f);
         cameraFollow.addTrauma(0.42f);
@@ -1771,6 +1802,7 @@ public class Main extends ApplicationAdapter {
         player.getVelocity().set(pushDir * 9.0f, 7.5f);
 
         if (player.getHp() <= 0) {
+            AssetManager.getInstance().playSound("sfx_dead");
             cameraFollow.addTrauma(0.55f);
             emitSparkBurst(px, py, COLOR_DEATH_RED, COLOR_DEATH_CYAN_FADE, 26);
             LushCaveStage.Room currentRoom = stage.findRoomAt(px, py);
@@ -1819,6 +1851,7 @@ public class Main extends ApplicationAdapter {
         player.respawnAt(arenaRoom.spawnX, arenaRoom.spawnY);
         handlingControlledRespawn = false;
         cameraFollow.setInitialRoom(arenaRoom);
+        AssetManager.getInstance().playMusic("bgm_lush_cave");
     }
 
     private void emitCrystalShatterBurst(float x, float y) {
@@ -1941,6 +1974,7 @@ public class Main extends ApplicationAdapter {
             PlayerBomb bomb = playerBombs.get(i);
             bomb.update(dt);
             if (bomb.isReadyToDetonate()) {
+                AssetManager.getInstance().playSound("sfx_explosion");
                 bomb.detonate(fakeDragon, stage2Breakables, bulletManager);
                 if (stage2LayoutEpoch != epoch) {
                     return;

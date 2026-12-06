@@ -81,6 +81,7 @@ public class PlayerController extends GameObject implements Player {
     private boolean canDash = true;
     private float movementSpeedMultiplier = 1.0f;
 
+    private boolean bombsEnabled = true;
     private float bombCooldownDuration = 3.0f;
     private float bombCooldownTimer = 0.0f;
     private final int maxBombs = 5;
@@ -185,7 +186,6 @@ public class PlayerController extends GameObject implements Player {
             stamina.refill();
             dashes.tryRefillOnGround();
             refillAirJumps();
-            refillAirJumps();
 
             if (!wasGroundedLastStep) {
                 handleLandingTransition();
@@ -205,7 +205,6 @@ public class PlayerController extends GameObject implements Player {
             coyoteTimer = stats.coyoteTime;
             stamina.refill();
             dashes.tryRefillOnGround();
-            refillAirJumps();
             refillAirJumps();
 
             if (!wasGroundedLastStep) {
@@ -244,6 +243,7 @@ public class PlayerController extends GameObject implements Player {
             ? refreshNearestEligibleGrapple()
             : nearbyGrapplePoint;
         if (target != null && target.canGrapple() && !target.isRecentlyUsed()) {
+            input.consumeGrappleBuffer();
             input.consumeJumpBuffer();
             grappleState.prepareGrapple(target);
             stateMachine.changeState(grappleState);
@@ -274,6 +274,7 @@ public class PlayerController extends GameObject implements Player {
             return false;
         }
         if (input.isSwingPressed()) {
+            input.consumeSwingBuffer();
             clearGrappleCoast();
             stateMachine.changeState(swingState);
             return true;
@@ -281,10 +282,19 @@ public class PlayerController extends GameObject implements Player {
         return false;
     }
 
+    public boolean isBombsEnabled() {
+        return bombsEnabled;
+    }
+
+    public void setBombsEnabled(boolean bombsEnabled) {
+        this.bombsEnabled = bombsEnabled;
+    }
+
     public PlayerBomb tryDropBomb() {
-        if (!canDropBomb() || !input.isBombPressed()) {
+        if (!bombsEnabled || !canDropBomb() || !input.isBombPressed()) {
             return null;
         }
+        input.consumeBombBuffer();
         BombCommand cmd = new BombCommand(this);
         cmd.execute();
         PlayerBomb bomb = cmd.getSpawnedBomb();
@@ -298,7 +308,7 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public boolean canDropBomb() {
-        return bombAmmo > 0 && bombCooldownTimer <= 0.0f;
+        return bombsEnabled && bombAmmo > 0 && bombCooldownTimer <= 0.0f;
     }
 
     public int getBombAmmo() {
@@ -612,6 +622,9 @@ public class PlayerController extends GameObject implements Player {
         nearbyGrapplePoint = null;
         input.consumeJumpBuffer();
         input.consumeDashBuffer(null);
+        input.consumeGrappleBuffer();
+        input.consumeSwingBuffer();
+        input.consumeBombBuffer();
         motor.setDucking(false);
         motor.teleport(spawnPosition.x, spawnPosition.y);
         motor.updateGroundState(0.0f);

@@ -27,19 +27,21 @@ public class PlayerInputHandler {
 
     private boolean jumpHeld;
     private boolean grabActive;
-    private boolean grapplePressed;
-    private boolean swingPressed;
-    private boolean bombPressed;
     private boolean ultimatePressed;
     private boolean toggleDashesPressedThisFrame;
+    private boolean debugCheatsEnabled = false;
 
     private float jumpBufferTimer;
     private float dashBufferTimer;
+    private float grappleBufferTimer;
+    private float swingBufferTimer;
+    private float bombBufferTimer;
     private float ultimateBufferTimer;
     private boolean crouchDashBuffered;
 
     private float jumpBufferDuration = 0.10f;
     private float dashBufferDuration = 0.10f;
+    private static final float ACTION_BUFFER_DURATION = 0.10f;
 
     public void configure(float jumpBuffer, float dashBuffer) {
         jumpBufferDuration = jumpBuffer;
@@ -73,8 +75,7 @@ public class PlayerInputHandler {
 
         boolean dedicatedJumpPressed = Gdx.input.isKeyJustPressed(jumpKey) ||
                                        Gdx.input.isKeyJustPressed(Input.Keys.SPACE) ||
-                                       Gdx.input.isKeyJustPressed(Input.Keys.K) ||
-                                       Gdx.input.isKeyJustPressed(Input.Keys.C);
+                                       Gdx.input.isKeyJustPressed(Input.Keys.K);
         boolean upKeyJumpPressed = !grabActive &&
                                    (Gdx.input.isKeyJustPressed(Input.Keys.W) ||
                                     Gdx.input.isKeyJustPressed(Input.Keys.UP));
@@ -84,8 +85,7 @@ public class PlayerInputHandler {
                    Gdx.input.isKeyPressed(Input.Keys.SPACE) ||
                    Gdx.input.isKeyPressed(Input.Keys.W) ||
                    Gdx.input.isKeyPressed(Input.Keys.UP) ||
-                   Gdx.input.isKeyPressed(Input.Keys.K) ||
-                   Gdx.input.isKeyPressed(Input.Keys.C);
+                   Gdx.input.isKeyPressed(Input.Keys.K);
 
         if (jumpPressed) {
             jumpBufferTimer = jumpBufferDuration;
@@ -103,23 +103,31 @@ public class PlayerInputHandler {
             crouchDashBuffered = crouchDash;
         }
 
-        grapplePressed = Gdx.input.isKeyJustPressed(grappleKey) ||
-                         Gdx.input.isKeyJustPressed(Input.Keys.E) ||
-                         Gdx.input.isKeyJustPressed(Input.Keys.C);
+        boolean grappleJustPressed = Gdx.input.isKeyJustPressed(grappleKey) ||
+                                     Gdx.input.isKeyJustPressed(Input.Keys.E);
+        if (grappleJustPressed) {
+            grappleBufferTimer = ACTION_BUFFER_DURATION;
+        }
 
-        swingPressed = Gdx.input.isKeyJustPressed(swingKey) ||
-                       Gdx.input.isKeyJustPressed(Input.Keys.Z) ||
-                       Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
+        boolean swingJustPressed = Gdx.input.isKeyJustPressed(swingKey) ||
+                                   Gdx.input.isKeyJustPressed(Input.Keys.Z) ||
+                                   Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
+        if (swingJustPressed) {
+            swingBufferTimer = ACTION_BUFFER_DURATION;
+        }
 
-        bombPressed = Gdx.input.isKeyJustPressed(Input.Keys.B) ||
-                      Gdx.input.isKeyJustPressed(bombKey) ||
-                      Gdx.input.isButtonJustPressed(Input.Buttons.RIGHT);
+        boolean bombJustPressed = Gdx.input.isKeyJustPressed(Input.Keys.B) ||
+                                  Gdx.input.isKeyJustPressed(bombKey) ||
+                                  Gdx.input.isButtonJustPressed(Input.Buttons.RIGHT);
+        if (bombJustPressed) {
+            bombBufferTimer = ACTION_BUFFER_DURATION;
+        }
 
         ultimatePressed = Gdx.input.isKeyJustPressed(ultimateKey);
         if (ultimatePressed) {
             ultimateBufferTimer = 0.12f;
         }
-        toggleDashesPressedThisFrame = Gdx.input.isKeyJustPressed(Input.Keys.T);
+        toggleDashesPressedThisFrame = debugCheatsEnabled && Gdx.input.isKeyJustPressed(Input.Keys.T);
     }
 
     public boolean isPauseJustPressed() {
@@ -137,6 +145,15 @@ public class PlayerInputHandler {
             if (dashBufferTimer <= 0.0f) {
                 crouchDashBuffered = false;
             }
+        }
+        if (grappleBufferTimer > 0.0f) {
+            grappleBufferTimer = Math.max(0.0f, grappleBufferTimer - dt);
+        }
+        if (swingBufferTimer > 0.0f) {
+            swingBufferTimer = Math.max(0.0f, swingBufferTimer - dt);
+        }
+        if (bombBufferTimer > 0.0f) {
+            bombBufferTimer = Math.max(0.0f, bombBufferTimer - dt);
         }
         if (ultimateBufferTimer > 0.0f) {
             ultimateBufferTimer = Math.max(0.0f, ultimateBufferTimer - dt);
@@ -197,15 +214,47 @@ public class PlayerInputHandler {
     }
 
     public boolean isGrapplePressed() {
-        return grapplePressed;
+        return grappleBufferTimer > 0.0f;
+    }
+
+    public boolean consumeGrappleBuffer() {
+        if (grappleBufferTimer <= 0.0f) {
+            return false;
+        }
+        grappleBufferTimer = 0.0f;
+        return true;
     }
 
     public boolean isSwingPressed() {
-        return swingPressed;
+        return swingBufferTimer > 0.0f;
+    }
+
+    public boolean consumeSwingBuffer() {
+        if (swingBufferTimer <= 0.0f) {
+            return false;
+        }
+        swingBufferTimer = 0.0f;
+        return true;
     }
 
     public boolean isBombPressed() {
-        return bombPressed;
+        return bombBufferTimer > 0.0f;
+    }
+
+    public boolean consumeBombBuffer() {
+        if (bombBufferTimer <= 0.0f) {
+            return false;
+        }
+        bombBufferTimer = 0.0f;
+        return true;
+    }
+
+    public boolean isDebugCheatsEnabled() {
+        return debugCheatsEnabled;
+    }
+
+    public void setDebugCheatsEnabled(boolean debugCheatsEnabled) {
+        this.debugCheatsEnabled = debugCheatsEnabled;
     }
 
     public boolean isUltimatePressed() {
@@ -278,7 +327,7 @@ public class PlayerInputHandler {
     }
 
     public void triggerGrappleForTest(boolean pressed) {
-        this.grapplePressed = pressed;
+        this.grappleBufferTimer = pressed ? ACTION_BUFFER_DURATION : 0.0f;
     }
 
     public void triggerDashForTest(boolean crouchDash) {
@@ -287,11 +336,11 @@ public class PlayerInputHandler {
     }
 
     public void triggerSwingForTest(boolean pressed) {
-        this.swingPressed = pressed;
+        this.swingBufferTimer = pressed ? ACTION_BUFFER_DURATION : 0.0f;
     }
 
     public void triggerBombForTest(boolean pressed) {
-        this.bombPressed = pressed;
+        this.bombBufferTimer = pressed ? ACTION_BUFFER_DURATION : 0.0f;
     }
 
     public void triggerUltimateForTest(boolean pressed) {

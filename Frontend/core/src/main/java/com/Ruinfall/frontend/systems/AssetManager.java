@@ -99,6 +99,10 @@ public class AssetManager {
     private static AssetManager instance;
 
     private final Map<String, Object> soundMap = new HashMap<>();
+    private final Map<String, Music> musicMap = new HashMap<>();
+    private String activeMusicKey;
+    private Music activeMusic;
+    private boolean audioLoaded = false;
     private final Map<String, Animation<TextureRegion>> playerAnimations = new HashMap<>();
     private final Map<String, Animation<TextureRegion>> bossAnimations = new HashMap<>();
     private final Map<String, Animation<TextureRegion>> itemAnimations = new HashMap<>();
@@ -214,6 +218,7 @@ public class AssetManager {
         loadItemSprites();
         loadBulletSprites();
         loadInteractableSprites();
+        loadAudio();
 
         initialized = true;
     }
@@ -1569,6 +1574,66 @@ public class AssetManager {
         return barrelDamageRegions != null && rockRegions != null && stoneStalactiteRegions != null;
     }
 
+    private static final String[] SFX_KEYS = {
+        "sfx_jump",
+        "sfx_dash",
+        "sfx_land",
+        "sfx_swing",
+        "sfx_pogo",
+        "sfx_grapple",
+        "sfx_crystal",
+        "sfx_pickaxe_pickup",
+        "sfx_rock_break",
+        "sfx_explosion",
+        "sfx_hurt",
+        "sfx_dead",
+        "sfx_boss_roar",
+        "sfx_menu_click"
+    };
+
+    private static final String[] BGM_KEYS = {
+        "bgm_lush_cave",
+        "bgm_boss",
+        "bgm_menu"
+    };
+
+    /**
+     * Loads all synthesized SFX and looping BGM WAV assets from assets/audio/.
+     * Completely headless-safe (no-ops when Gdx.audio or Gdx.files is null).
+     */
+    public void loadAudio() {
+        if (audioLoaded || Gdx.audio == null || Gdx.files == null) {
+            return;
+        }
+        audioLoaded = true;
+
+        for (String key : SFX_KEYS) {
+            FileHandle fh = Gdx.files.internal("audio/" + key + ".wav");
+            if (fh.exists()) {
+                try {
+                    soundMap.put(key, Gdx.audio.newSound(fh));
+                } catch (Exception ignored) {
+                    // Ignore audio backend failures in restricted environments
+                }
+            }
+        }
+
+        for (String key : BGM_KEYS) {
+            FileHandle fh = Gdx.files.internal("audio/" + key + ".wav");
+            if (fh.exists()) {
+                try {
+                    Music music = Gdx.audio.newMusic(fh);
+                    music.setLooping(true);
+                    musicMap.put(key, music);
+                } catch (Exception ignored) {
+                    // Ignore audio backend failures in restricted environments
+                }
+            }
+        }
+
+        syncAudioVolumes();
+    }
+
     public void syncAudioVolumes() {
         GameSettings settings = GameSettings.getInstance();
         this.effectiveSfxVolume = settings.getEffectiveSfxVolume();
@@ -1578,6 +1643,18 @@ public class AssetManager {
                 music.setVolume(effectiveMusicVolume);
             }
         }
+        for (Music music : musicMap.values()) {
+            if (music != null) {
+                music.setVolume(effectiveMusicVolume);
+            }
+        }
+        if (activeMusic != null) {
+            activeMusic.setVolume(effectiveMusicVolume);
+        }
+    }
+
+    public void updateMusicVolume() {
+        syncAudioVolumes();
     }
 
     public float getEffectiveSfxVolume() {
@@ -1591,17 +1668,60 @@ public class AssetManager {
     }
 
     public void playSound(String soundKey) {
-        float vol = getEffectiveSfxVolume();
-        Object entry = soundMap.get(soundKey);
-        if (entry instanceof Sound sound) {
-            if (vol > 0.001f) {
-                sound.play(vol);
-            }
+        playSound(soundKey, 1.0f);
+    }
+
+    public void playSound(String soundKey, float volumeScale) {
+        if (Gdx.audio == null || soundKey == null || soundKey.isEmpty()) {
             return;
         }
-        if (vol > 0.001f) {
-            System.out.println("[AssetManager] Playing sound: " + soundKey + " (vol=" + String.format("%.2f", vol) + ")");
+        if (!audioLoaded) {
+            loadAudio();
         }
+        float vol = Math.max(0.0f, Math.min(1.0f, GameSettings.getInstance().getEffectiveSfxVolume() * volumeScale));
+        if (vol <= 0.001f) {
+            return;
+        }
+        Object entry = soundMap.get(soundKey);
+        if (entry == null && !soundKey.startsWith("sfx_")) {
+            entry = soundMap.get("sfx_" + soundKey);
+        }
+        if (entry instanceof Sound sound) {
+            sound.play(vol);
+        }
+    }
+
+    public void playMusic(String musicKey) {
+        if (Gdx.audio == null || musicKey == null || musicKey.isEmpty()) {
+            return;
+        }
+        if (!audioLoaded) {
+            loadAudio();
+        }
+        if (musicKey.equals(activeMusicKey) && activeMusic != null && activeMusic.isPlaying()) {
+            updateMusicVolume();
+            return;
+        }
+        Music next = musicMap.get(musicKey);
+        if (next == null) {
+            return;
+        }
+        if (activeMusic != null && activeMusic != next) {
+            activeMusic.stop();
+        }
+        activeMusic = next;
+        activeMusicKey = musicKey;
+        activeMusic.setLooping(true);
+        activeMusic.setVolume(GameSettings.getInstance().getEffectiveMusicVolume());
+        activeMusic.play();
+    }
+
+    public void stopMusic() {
+        if (activeMusic != null) {
+            activeMusic.stop();
+            activeMusic = null;
+        }
+        activeMusicKey = null;
     }
 
     public void dispose() {
@@ -1630,6 +1750,7 @@ public class AssetManager {
         textureRegions.clear();
         animations.clear();
 
+        stopMusic();
         for (Object obj : soundMap.values()) {
             if (obj instanceof Sound s) {
                 s.dispose();
@@ -1637,6 +1758,13 @@ public class AssetManager {
                 m.dispose();
             }
         }
+        for (Music m : musicMap.values()) {
+            if (m != null) {
+                m.dispose();
+            }
+        }
+        musicMap.clear();
+        audioLoaded = false;
         playerAnimations.clear();
         bossAnimations.clear();
         itemAnimations.clear();
