@@ -23,12 +23,14 @@ public class LavaHazard extends GameObject implements Collidable {
 
     @Override
     public Rectangle getCoreHitbox() {
-        float insetX = Math.min(0.08f, width * 0.08f);
+        // Forgiving inset on X and top molten surface so skimming above bubbles feels fair
+        float insetX = Math.min(0.16f, width * 0.16f);
+        float insetTopY = Math.min(0.18f, height * 0.20f);
         cachedCoreHitbox.set(
             x + insetX,
             y,
             Math.max(0.2f, width - insetX * 2f),
-            height
+            Math.max(0.15f, height - insetTopY)
         );
         return cachedCoreHitbox;
     }

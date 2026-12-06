@@ -9,6 +9,7 @@ import com.Ruinfall.frontend.objects.hazards.LavaHazard;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.systems.StalactiteFactory;
 import com.Ruinfall.frontend.visuals.CelesteAutotiler;
+import com.Ruinfall.frontend.visuals.ObsidianDescentTextures;
 import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
@@ -164,11 +165,14 @@ public class ObsidianDescentStage {
     private byte[][] tileGrid;
     private int[][] resolvedTiles;
 
-    // Zero-allocation reusable scratch colors for render()
+    // Zero-allocation reusable scratch colors & hitboxes for update()/render()/collision
     private final Color scratchTileColor = new Color(1f, 1f, 1f, 1f);
-    private final Color emeraldSlateTint = new Color(0.62f, 0.86f, 0.82f, 1.0f);
-    private final Color basaltAmberTint = new Color(0.76f, 0.64f, 0.58f, 1.0f);
-    private final Color obsidianCrimsonTint = new Color(0.74f, 0.42f, 0.44f, 1.0f);
+    private final Color emeraldSlateTint = new Color(0.68f, 0.90f, 0.84f, 1.0f);
+    private final Color grassCanopyTint = new Color(0.84f, 0.96f, 0.88f, 1.0f);
+    private final Color basaltAmberTint = new Color(0.62f, 0.54f, 0.56f, 1.0f);
+    private final Color obsidianCoreTint = new Color(0.46f, 0.50f, 0.66f, 1.0f);
+    private final Color crystalTransitionTint = new Color(0.56f, 0.90f, 1.0f, 1.0f);
+    private final Rectangle scratchSpikeHitbox = new Rectangle();
 
     public ObsidianDescentStage() {
         buildRooms();
@@ -211,13 +215,15 @@ public class ObsidianDescentStage {
 
         // =========================================================================
         // R2: Grapple Canopy (x = 44..94, y = 0..20)
-        // 3 chained GrapplePoints + mid-air DashCrystal + Strawberry #1 alcove
+        // 3 chained GrapplePoints + mid-room breather ledge + mid-air DashCrystal + Strawberry #1
         // =========================================================================
-        addCeiling(44.0f, 18.0f, 50.0f, 3.0f);         // High canopy ceiling
+        addCeiling(44.0f, 19.0f, 50.0f, 2.0f);         // High canopy ceiling (3.5u above alcove)
         addBlock(44.0f, 0.0f, 6.0f, 6.0f);             // West launch deck (top y=6.0)
         addBlock(50.0f, 0.0f, 36.0f, 2.0f);            // Recessed chasm floor
-        spikes.add(new LushCaveStage.SpikeHazard(50.5f, 2.0f, 35.0f, 0.75f));
-        addBareStone(61.0f, 15.0f, 5.0f, 1.0f);        // Upper alcove for Strawberry #1 (top y=16.0)
+        spikes.add(new LushCaveStage.SpikeHazard(50.5f, 2.0f, 15.5f, 0.75f));
+        addBareStone(66.5f, 2.0f, 3.5f, 5.0f);         // Mid-room breather ledge (top y=7.0)
+        spikes.add(new LushCaveStage.SpikeHazard(70.5f, 2.0f, 15.0f, 0.75f));
+        addBareStone(61.0f, 14.5f, 5.0f, 1.0f);        // Upper alcove for Strawberry #1 (top y=15.5)
         addBareStone(86.0f, 0.0f, 8.0f, 10.0f);        // Elevated wall-climb exit into R3 (top y=10.0)
 
         // =========================================================================
@@ -269,15 +275,17 @@ public class ObsidianDescentStage {
 
         // =========================================================================
         // R6: The Caldera Plunge (x = 224..268, y = -16..36)
-        // Full-kit synthesis (Dash -> Grapple -> Pogo -> Wall-climb) -> Volcanic Plunge
+        // Full-kit synthesis (Dash -> Grapple -> Breather -> Pogo -> Wall-climb) -> Volcanic Plunge
         // =========================================================================
         addCeiling(224.0f, 34.5f, 44.0f, 3.0f);        // Caldera ceiling
         addBlock(224.0f, 16.0f, 5.0f, 9.0f);           // West entry ledge (top y=25.0)
         addBlock(229.0f, 16.0f, 25.0f, 2.0f);          // Caldera lava floor
-        lavaHazards.add(new LavaHazard(229.0f, 18.0f, 16.5f, 1.5f));
-        addBareStone(245.5f, 18.0f, 2.5f, 6.0f);       // Caldera pogo tooth (top y=24.0)
-        spikes.add(new LushCaveStage.SpikeHazard(245.5f, 24.0f, 2.5f, 0.75f));
-        lavaHazards.add(new LavaHazard(248.0f, 18.0f, 6.0f, 1.5f));
+        lavaHazards.add(new LavaHazard(229.0f, 18.0f, 13.5f, 1.5f));
+        addBareStone(242.5f, 18.0f, 3.0f, 6.5f);       // Mid-room obsidian breather ledge (top y=24.5)
+        lavaHazards.add(new LavaHazard(245.5f, 18.0f, 3.5f, 1.5f));
+        addBareStone(249.0f, 18.0f, 2.5f, 6.0f);       // Caldera pogo tooth (top y=24.0)
+        spikes.add(new LushCaveStage.SpikeHazard(249.0f, 24.0f, 2.5f, 0.75f));
+        lavaHazards.add(new LavaHazard(251.5f, 18.0f, 2.5f, 1.5f));
 
         // Rim wall + Volcanic Plunge Shaft walls (x = [257.0, 265.0], open down to y=-16.0)
         addBareStone(254.0f, -16.0f, 3.0f, 44.5f);     // West shaft wall & climbable rim (top y=28.5)
@@ -294,7 +302,7 @@ public class ObsidianDescentStage {
         grapplePoints.add(new GrapplePoint(63.5f, 12.5f, 0.55f, 0.55f, 6.5f));
         dashCrystals.add(new DashCrystal(69.0f, 11.0f));
         grapplePoints.add(new GrapplePoint(75.5f, 12.5f, 0.55f, 0.55f, 6.5f));
-        strawberries.add(new Strawberry(63.5f, 16.6f));
+        strawberries.add(new Strawberry(63.5f, 16.2f));
 
         // R3: Chimney stalactite + top DashCrystal
         stalactites.add(StalactiteFactory.createRock(107.5f, 33.8f));
@@ -321,10 +329,10 @@ public class ObsidianDescentStage {
         grapplePoints.add(new GrapplePoint(213.0f, 29.0f, 0.55f, 0.55f, 6.5f));
         strawberries.add(new Strawberry(213.0f, 32.0f));
 
-        // R6: Caldera Plunge full-kit synthesis (Dash -> Grapple -> Pogo -> Wall-climb)
+        // R6: Caldera Plunge full-kit synthesis (Dash -> Grapple -> Breather -> Pogo -> Wall-climb)
         dashCrystals.add(new DashCrystal(233.5f, 25.5f));
         grapplePoints.add(new GrapplePoint(240.0f, 29.5f, 0.55f, 0.55f, 6.5f));
-        dashCrystals.add(new DashCrystal(249.5f, 26.5f));
+        dashCrystals.add(new DashCrystal(250.25f, 27.5f));
     }
 
     private void addBlock(float x, float y, float w, float h) {
@@ -490,8 +498,18 @@ public class ObsidianDescentStage {
         return t * t * (3.0f - 2.0f * t);
     }
 
-    private void computeTileTint(float worldX, Color out) {
-        float blend = getVolcanicBlend(worldX, 0f);
+    private void computeTileTint(float worldX, float worldY, Color out) {
+        if (worldX >= PLUNGE_SHAFT_MIN_X - 3.5f && worldY <= 4.0f) {
+            float crystalBlend = smoothstep((4.0f - worldY) / 14.0f);
+            out.set(
+                    MathUtils.lerp(obsidianCoreTint.r, crystalTransitionTint.r, crystalBlend),
+                    MathUtils.lerp(obsidianCoreTint.g, crystalTransitionTint.g, crystalBlend),
+                    MathUtils.lerp(obsidianCoreTint.b, crystalTransitionTint.b, crystalBlend),
+                    1.0f
+            );
+            return;
+        }
+        float blend = getVolcanicBlend(worldX, worldY);
         if (blend <= 0.5f) {
             float t = blend * 2.0f;
             out.set(
@@ -503,9 +521,9 @@ public class ObsidianDescentStage {
         } else {
             float t = (blend - 0.5f) * 2.0f;
             out.set(
-                    MathUtils.lerp(basaltAmberTint.r, obsidianCrimsonTint.r, t),
-                    MathUtils.lerp(basaltAmberTint.g, obsidianCrimsonTint.g, t),
-                    MathUtils.lerp(basaltAmberTint.b, obsidianCrimsonTint.b, t),
+                    MathUtils.lerp(basaltAmberTint.r, obsidianCoreTint.r, t),
+                    MathUtils.lerp(basaltAmberTint.g, obsidianCoreTint.g, t),
+                    MathUtils.lerp(basaltAmberTint.b, obsidianCoreTint.b, t),
                     1.0f
             );
         }
@@ -562,9 +580,11 @@ public class ObsidianDescentStage {
             int x1 = Math.min(gridCols, Math.round((b.x + b.width - gridMinX) / TILE_UNIT));
             int y0 = Math.max(0, Math.round((b.y - gridMinY) / TILE_UNIT));
             int y1 = Math.min(gridRows, Math.round((b.y + b.height - gridMinY) / TILE_UNIT));
+            boolean lushEntry = !bareStoneBlocks.contains(block) && b.x < 50.0f && b.y < 10.0f;
+            byte mat = lushEntry ? CelesteAutotiler.GRASS : CelesteAutotiler.REFLECTION;
             for (int gx = x0; gx < x1; gx++) {
                 for (int gy = y0; gy < y1; gy++) {
-                    tileGrid[gx][gy] = CelesteAutotiler.REFLECTION;
+                    tileGrid[gx][gy] = mat;
                 }
             }
         }
@@ -581,39 +601,130 @@ public class ObsidianDescentStage {
     public void render(SpriteBatch batch, Texture blockTexture) {
         if (batch == null || blockTexture == null) return;
         ReflectionTileSheets.ensureLoaded();
+        ObsidianDescentTextures.ensureLoaded();
 
-        // 1. Glowing volcanic plunge shaft at the end of R6
+        // 0. Mid-ground ruined stone arches in R4-R6 (environmental storytelling silhouettes)
+        if (ObsidianDescentTextures.ruinedArchBg != null) {
+            batch.setColor(0.58f, 0.44f, 0.56f, 0.72f);
+            batch.draw(ObsidianDescentTextures.ruinedArchBg, 134.5f, 28.0f, 5.4f, 4.5f);
+            batch.draw(ObsidianDescentTextures.ruinedArchBg, 204.2f, 24.5f, 5.0f, 4.2f);
+            batch.draw(ObsidianDescentTextures.ruinedArchBg, 241.5f, 24.5f, 5.2f, 4.3f);
+        }
+
+        // 1. Glowing Stage 3 Crystal-Cyan + Amber Caldera Plunge shaft at the end of R6
         float plungePulse = 0.84f + 0.16f * MathUtils.sin(animTime * 2.8f);
         float shaftW = PLUNGE_SHAFT_MAX_X - PLUNGE_SHAFT_MIN_X;
-        batch.setColor(1.0f, 0.34f, 0.08f, 0.90f * plungePulse);
-        batch.draw(blockTexture, PLUNGE_SHAFT_MIN_X, PLUNGE_SHAFT_BOTTOM_Y, shaftW, 6.0f);
-        batch.setColor(1.0f, 0.58f, 0.16f, 0.45f * plungePulse);
-        batch.draw(blockTexture, PLUNGE_SHAFT_MIN_X + 0.4f, PLUNGE_SHAFT_BOTTOM_Y + 6.0f, shaftW - 0.8f, 7.0f);
-        batch.setColor(0.95f, 0.28f, 0.08f, 0.18f * plungePulse);
-        batch.draw(blockTexture, PLUNGE_SHAFT_MIN_X + 0.8f, PLUNGE_SHAFT_BOTTOM_Y + 13.0f, shaftW - 1.6f, 9.0f);
+        batch.setColor(0.16f, 0.76f, 0.94f, 0.85f * plungePulse);
+        batch.draw(blockTexture, PLUNGE_SHAFT_MIN_X, PLUNGE_SHAFT_BOTTOM_Y, shaftW, 6.5f);
+        batch.setColor(0.28f, 0.90f, 0.98f, 0.42f * plungePulse);
+        batch.draw(blockTexture, PLUNGE_SHAFT_MIN_X + 0.4f, PLUNGE_SHAFT_BOTTOM_Y + 6.5f, shaftW - 0.8f, 6.0f);
+        batch.setColor(1.0f, 0.52f, 0.16f, 0.28f * plungePulse);
+        batch.draw(blockTexture, PLUNGE_SHAFT_MIN_X + 0.8f, PLUNGE_SHAFT_BOTTOM_Y + 12.5f, shaftW - 1.6f, 9.0f);
 
-        // 2. Render 3x3 auto-tiled terrain tinted smoothly from emerald-slate -> basalt -> obsidian-crimson
+        // 2. Iron chains anchoring every GrapplePoint to its overhead ceiling
+        if (ObsidianDescentTextures.ironChainLink != null) {
+            batch.setColor(0.86f, 0.88f, 0.94f, 0.95f);
+            for (int i = 0; i < grapplePoints.size(); i++) {
+                GrapplePoint gp = grapplePoints.get(i);
+                float gx = gp.getX();
+                float gy = gp.getY() + 0.32f;
+                float ceilY = (gx < 94.0f) ? 19.0f : 34.5f;
+                float chainH = Math.max(0.5f, ceilY - gy);
+                batch.draw(ObsidianDescentTextures.ironChainLink,
+                        gx - 0.28f, gy, 0.56f, chainH,
+                        0f, 0f, 1f, chainH / 1.4f);
+            }
+        }
+
+        // 3. Render 3x3 auto-tiled terrain (grassTiles on R1-R2 entry -> slate -> basalt -> obsidian)
         for (int gx = 0; gx < gridCols; gx++) {
             float wx = gridMinX + gx * TILE_UNIT;
-            computeTileTint(wx, scratchTileColor);
-            batch.setColor(scratchTileColor);
             for (int gy = 0; gy < gridRows; gy++) {
                 int packed = resolvedTiles[gx][gy];
                 if (packed < 0) continue;
                 float wy = gridMinY + gy * TILE_UNIT;
                 int col = CelesteAutotiler.unpackCol(packed);
                 int row = CelesteAutotiler.unpackRow(packed);
-                TextureRegion reg = ReflectionTileSheets.reflectionTiles[col][row];
-                batch.draw(reg, wx, wy, TILE_UNIT, TILE_UNIT);
+                byte mat = tileGrid[gx][gy];
+                if (mat == CelesteAutotiler.GRASS) {
+                    batch.setColor(grassCanopyTint);
+                    batch.draw(ReflectionTileSheets.grassTiles[col][row], wx, wy, TILE_UNIT, TILE_UNIT);
+                } else {
+                    computeTileTint(wx, wy, scratchTileColor);
+                    batch.setColor(scratchTileColor);
+                    batch.draw(ReflectionTileSheets.reflectionTiles[col][row], wx, wy, TILE_UNIT, TILE_UNIT);
+                }
             }
         }
 
-        // 3. Render LavaHazard pits
-        for (int i = 0; i < lavaHazards.size(); i++) {
-            lavaHazards.get(i).render(batch, blockTexture);
+        // 3b. Glowing amber magma crack overlays on late R4 & R5-R6 obsidian blocks (plus cyan-amber veins in R6 shaft)
+        if (ObsidianDescentTextures.obsidianCracksOverlay != null) {
+            float crackPulse = 0.72f + 0.28f * MathUtils.sin(animTime * 2.4f);
+            for (int i = 0; i < blocks.size(); i++) {
+                SolidBlock b = blocks.get(i);
+                if (isDynamicBlock(b) || ceilingBlocks.contains(b)) continue;
+                Rectangle r = b.getBounds();
+                if (r.x + r.width < 150.0f) continue;
+                if (r.x >= PLUNGE_SHAFT_MIN_X - 4.0f && r.y < 0.0f) {
+                    batch.setColor(0.26f, 0.90f, 1.0f, 0.65f * crackPulse);
+                } else {
+                    float intensity = (r.x >= 172.0f) ? 0.78f : 0.42f;
+                    batch.setColor(1.0f, 0.56f, 0.16f, intensity * crackPulse);
+                }
+                batch.draw(ObsidianDescentTextures.obsidianCracksOverlay,
+                        r.x, r.y, r.width, r.height,
+                        0f, 0f, r.width / 3.0f, r.height / 3.0f);
+            }
         }
 
-        // 4. Render crisp crystal/obsidian spikes
+        // 3c. Lush hanging moss & cyan crystals in R1-R2; basalt stalactite ceilings in R3-R6
+        if (ObsidianDescentTextures.hangingMossStrip != null) {
+            batch.setColor(0.88f, 0.98f, 0.90f, 0.95f);
+            batch.draw(ObsidianDescentTextures.hangingMossStrip, 1.2f, 12.6f, 2.0f, 1.5f);
+            batch.draw(ObsidianDescentTextures.hangingMossStrip, 8.5f, 12.6f, 2.2f, 1.5f);
+            batch.draw(ObsidianDescentTextures.hangingMossStrip, 18.0f, 12.6f, 2.0f, 1.5f);
+            batch.draw(ObsidianDescentTextures.hangingMossStrip, 31.0f, 12.6f, 2.2f, 1.5f);
+            batch.draw(ObsidianDescentTextures.hangingMossStrip, 45.5f, 17.6f, 2.2f, 1.5f);
+            batch.draw(ObsidianDescentTextures.hangingMossStrip, 56.5f, 17.6f, 2.0f, 1.5f);
+            batch.draw(ObsidianDescentTextures.hangingMossStrip, 71.0f, 17.6f, 2.4f, 1.5f);
+        }
+        if (ReflectionTileSheets.decalEmeraldCrystalBig != null) {
+            batch.setColor(0.45f, 0.94f, 1.0f, 0.95f);
+            batch.draw(ReflectionTileSheets.decalEmeraldCrystalBig, 1.4f, 5.5f, 1.3f, 2.0f);
+            batch.draw(ReflectionTileSheets.decalEmeraldCrystalBig, 45.2f, 6.0f, 1.2f, 1.9f);
+            batch.draw(ReflectionTileSheets.decalEmeraldCrystalBig, 61.6f, 15.5f, 1.1f, 1.7f);
+            // Stage 3 Crystal Cavern transition veins in R6 Plunge Shaft
+            batch.draw(ReflectionTileSheets.decalEmeraldCrystalBig, PLUNGE_SHAFT_MIN_X + 0.1f, -6.5f, 1.3f, 2.1f);
+            batch.draw(ReflectionTileSheets.decalEmeraldCrystalBig, PLUNGE_SHAFT_MAX_X - 1.4f, -11.5f, 1.3f, 2.1f);
+        }
+        if (ObsidianDescentTextures.basaltStalactiteCeiling != null) {
+            batch.setColor(0.70f, 0.68f, 0.78f, 0.95f);
+            for (SolidBlock cb : ceilingBlocks) {
+                Rectangle r = cb.getBounds();
+                if (r.x < 94.0f) continue;
+                batch.draw(ObsidianDescentTextures.basaltStalactiteCeiling,
+                        r.x, r.y - 1.15f, r.width, 1.25f,
+                        0f, 0f, r.width / 3.0f, 1f);
+            }
+        }
+
+        // 4. Render LavaHazard pits + lavaVent cones
+        for (int i = 0; i < lavaHazards.size(); i++) {
+            LavaHazard lava = lavaHazards.get(i);
+            lava.render(batch, blockTexture);
+            if (ObsidianDescentTextures.lavaVent != null && lava.getWidth() >= 3.0f) {
+                batch.setColor(Color.WHITE);
+                float ventY = lava.getY() + lava.getHeight() - 0.55f;
+                batch.draw(ObsidianDescentTextures.lavaVent,
+                        lava.getX() + lava.getWidth() * 0.35f - 0.9f, ventY, 1.8f, 1.25f);
+                if (lava.getWidth() >= 10.0f) {
+                    batch.draw(ObsidianDescentTextures.lavaVent,
+                            lava.getX() + lava.getWidth() * 0.72f - 0.9f, ventY, 1.8f, 1.25f);
+                }
+            }
+        }
+
+        // 5. Render crisp crystal/obsidian spikes
         batch.setColor(0.98f, 0.36f, 0.38f, 1.0f);
         for (int i = 0; i < spikes.size(); i++) {
             Rectangle r = spikes.get(i).bounds;
@@ -624,24 +735,26 @@ public class ObsidianDescentStage {
             }
         }
 
-        // 5. Render collectible Strawberries (headless-safe pixel-block berry + leaf crown)
+        // 6. Render collectible Strawberries using animated sprite frames (with headless-safe fallback)
+        TextureRegion berryFrame = ObsidianDescentTextures.getStrawberryFrame(animTime);
         for (int i = 0; i < strawberries.size(); i++) {
             Strawberry sb = strawberries.get(i);
             if (sb.collected) continue;
             float pulse = 0.85f + 0.15f * MathUtils.sin(animTime * 5.2f + i);
-            // Soft outer aura
             batch.setColor(1.0f, 0.25f, 0.35f, 0.26f * pulse);
             batch.draw(blockTexture, sb.x - 0.50f, sb.y - 0.50f, 1.00f, 1.00f);
-            // Crimson berry body
-            batch.setColor(0.95f, 0.14f, 0.24f, 1.0f);
-            batch.draw(blockTexture, sb.x - 0.30f, sb.y - 0.34f, 0.60f, 0.62f);
-            // Highlight seeds
-            batch.setColor(1.0f, 0.78f, 0.80f, 0.92f);
-            batch.draw(blockTexture, sb.x - 0.14f, sb.y - 0.08f, 0.10f, 0.10f);
-            batch.draw(blockTexture, sb.x + 0.06f, sb.y - 0.18f, 0.10f, 0.10f);
-            // Emerald leaf crown
-            batch.setColor(0.24f, 0.86f, 0.38f, 1.0f);
-            batch.draw(blockTexture, sb.x - 0.24f, sb.y + 0.26f, 0.48f, 0.16f);
+            if (berryFrame != null) {
+                batch.setColor(Color.WHITE);
+                batch.draw(berryFrame, sb.x - 0.48f, sb.y - 0.48f, 0.96f, 0.96f);
+            } else {
+                batch.setColor(0.95f, 0.14f, 0.24f, 1.0f);
+                batch.draw(blockTexture, sb.x - 0.30f, sb.y - 0.34f, 0.60f, 0.62f);
+                batch.setColor(1.0f, 0.78f, 0.80f, 0.92f);
+                batch.draw(blockTexture, sb.x - 0.14f, sb.y - 0.08f, 0.10f, 0.10f);
+                batch.draw(blockTexture, sb.x + 0.06f, sb.y - 0.18f, 0.10f, 0.10f);
+                batch.setColor(0.24f, 0.86f, 0.38f, 1.0f);
+                batch.draw(blockTexture, sb.x - 0.24f, sb.y + 0.26f, 0.48f, 0.16f);
+            }
         }
 
         batch.setColor(Color.WHITE);
@@ -661,6 +774,38 @@ public class ObsidianDescentStage {
 
     public List<SolidBlock> getBlocks() { return Collections.unmodifiableList(blocks); }
     public List<LushCaveStage.SpikeHazard> getSpikes() { return Collections.unmodifiableList(spikes); }
+
+    /**
+     * Returns a forgiving ~18% X / ~20% top-Y inset hitbox for a Stage 2 spike hazard
+     * (keeping visual {@code spike.bounds} intact so near-misses feel heroic).
+     */
+    public Rectangle getInsetSpikeHitbox(LushCaveStage.SpikeHazard spike) {
+        return getInsetSpikeHitbox(spike, scratchSpikeHitbox);
+    }
+
+    public Rectangle getInsetSpikeHitbox(LushCaveStage.SpikeHazard spike, Rectangle out) {
+        if (spike == null || out == null) return out;
+        Rectangle b = spike.bounds;
+        float insetX = Math.min(0.16f, b.width * 0.18f);
+        float insetYTop = Math.min(0.15f, b.height * 0.20f);
+        out.set(
+                b.x + insetX,
+                b.y,
+                Math.max(0.1f, b.width - insetX * 2f),
+                Math.max(0.1f, b.height - insetYTop)
+        );
+        return out;
+    }
+
+    public boolean isPlayerHittingSpike(Rectangle playerCore) {
+        if (playerCore == null) return false;
+        for (int i = 0, n = spikes.size(); i < n; i++) {
+            if (playerCore.overlaps(getInsetSpikeHitbox(spikes.get(i), scratchSpikeHitbox))) {
+                return true;
+            }
+        }
+        return false;
+    }
     public List<LavaHazard> getLavaHazards() { return Collections.unmodifiableList(lavaHazards); }
     public List<DashCrystal> getDashCrystals() { return dashCrystals; }
     public List<GrapplePoint> getGrapplePoints() { return grapplePoints; }

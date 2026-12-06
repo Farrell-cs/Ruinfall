@@ -36,6 +36,7 @@ import com.Ruinfall.frontend.visuals.CaveAtmosphereRenderer;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.Ruinfall.frontend.visuals.GameHUD;
 import com.Ruinfall.frontend.visuals.LushCaveParallaxTextures;
+import com.Ruinfall.frontend.visuals.ObsidianDescentTextures;
 import com.Ruinfall.frontend.visuals.MenuOverlayRenderer;
 import com.Ruinfall.frontend.visuals.ParticleSystem;
 import com.Ruinfall.frontend.visuals.PlayerVisuals;
@@ -173,6 +174,10 @@ public class Main extends ApplicationAdapter {
     private static final Color COLOR_CRYSTAL_SHATTER_MINT = new Color(0.32f, 0.98f, 0.72f, 0.98f);
     private static final Color COLOR_CRYSTAL_SHATTER_PALE = new Color(0.85f, 1.0f, 0.92f, 1.0f);
     private static final Color COLOR_CRYSTAL_SHATTER_END  = new Color(0.22f, 0.85f, 0.68f, 0.0f);
+    private static final Color COLOR_OBSIDIAN_SPORE = new Color(0.32f, 0.94f, 0.78f, 0.72f);
+    private static final Color COLOR_OBSIDIAN_EMBER_START = new Color(1.0f, 0.62f, 0.16f, 0.92f);
+    private static final Color COLOR_OBSIDIAN_EMBER_END = new Color(0.95f, 0.22f, 0.06f, 0.0f);
+    private float obsidianAmbientTimer = 0f;
     private final Map<Stalactite, Float> arenaStalactiteRespawnTimers = new HashMap<>();
 
     private AppState appState = AppState.TITLE_SCREEN;
@@ -227,6 +232,8 @@ public class Main extends ApplicationAdapter {
         viewport = new ExtendViewport(STAGE1_VIEW_W, STAGE1_VIEW_H, camera);
 
         LushCaveParallaxTextures.ensureLoaded();
+        ObsidianDescentTextures.ensureLoaded();
+        obsidianAmbientTimer = 0f;
         stage = new LushCaveStage();
         player = new PlayerController();
         waveMantis = EntityFactory.createWaveMantis(stage.getBossSpawnX(), stage.getBossSpawnY());
@@ -758,6 +765,8 @@ public class Main extends ApplicationAdapter {
         viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
 
         LushCaveParallaxTextures.ensureLoaded();
+        ObsidianDescentTextures.ensureLoaded();
+        obsidianAmbientTimer = 0f;
         stage = new LushCaveStage();
         waveMantis = EntityFactory.createWaveMantis(stage.getBossSpawnX(), stage.getBossSpawnY());
         waveMantis.setArenaBounds(stage.getArenaMinX(), stage.getArenaMaxX());
@@ -844,6 +853,8 @@ public class Main extends ApplicationAdapter {
         viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
 
         LushCaveParallaxTextures.ensureLoaded();
+        ObsidianDescentTextures.ensureLoaded();
+        obsidianAmbientTimer = 0f;
         obsidianStage = new ObsidianDescentStage();
         arenaStalactiteRespawnTimers.clear();
         activeItems.clear();
@@ -1261,9 +1272,7 @@ public class Main extends ApplicationAdapter {
                     stage2FgParticles.clear();
                 }
             } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT) {
-                if (ambientScale > 0f) {
-                    atmosphere.updateParticles(dt * ambientScale, camera, stage, particles);
-                }
+                // Stage 2 ambient spores/embers are emitted in stepStage2ObsidianSimulation(dt)
             } else {
                 if (ambientScale > 0f) {
                     atmosphere.updateParticles(dt * ambientScale, camera, stage, particles);
@@ -1332,6 +1341,12 @@ public class Main extends ApplicationAdapter {
         EffectManager.getInstance().renderWorldSprites(batch);
         if (activeStage == StageId.STAGE_1_LUSH_CAVE) {
             atmosphere.renderForeground(batch, camera, stage);
+        } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT && obsidianStage != null) {
+            ObsidianDescentTextures.renderForeground(
+                    batch, camera,
+                    obsidianStage.getVolcanicBlend(camera.position.x, camera.position.y),
+                    visualTime
+            );
         }
         batch.end();
 
@@ -1653,6 +1668,8 @@ public class Main extends ApplicationAdapter {
         }
 
         LushCaveParallaxTextures.ensureLoaded();
+        ObsidianDescentTextures.ensureLoaded();
+        obsidianAmbientTimer = 0f;
         for (DashCrystal dc : stage.getDashCrystals()) {
             float cx = dc.getX();
             float cy = dc.getY() + dc.getBobOffset();
@@ -1725,7 +1742,12 @@ public class Main extends ApplicationAdapter {
 
     private void renderStage2Obsidian(float px, float py) {
         if (obsidianStage == null) return;
-        atmosphere.renderBackground(batch, camera, stage);
+        ObsidianDescentTextures.ensureLoaded();
+        ObsidianDescentTextures.renderBackground(
+                batch, camera,
+                obsidianStage.getVolcanicBlend(camera.position.x, camera.position.y),
+                visualTime
+        );
         obsidianStage.render(batch, blockTexture);
 
         List<GrapplePoint> grapples = obsidianStage.getGrapplePoints();
@@ -1736,6 +1758,8 @@ public class Main extends ApplicationAdapter {
         }
 
         LushCaveParallaxTextures.ensureLoaded();
+        ObsidianDescentTextures.ensureLoaded();
+        obsidianAmbientTimer = 0f;
         for (DashCrystal dc : obsidianStage.getDashCrystals()) {
             float cx = dc.getX();
             float cy = dc.getY() + dc.getBobOffset();
@@ -2120,6 +2144,34 @@ public class Main extends ApplicationAdapter {
         if (obsidianStage.consumeSolidsDirty()) {
             player.getMotor().setSolids(obsidianStage.getBlocks());
         }
+
+        float ambientScale = GameSettings.getInstance().getVfxIntensity().getAmbientParticleScale();
+        if (ambientScale > 0f) {
+            obsidianAmbientTimer -= dt * ambientScale;
+            if (obsidianAmbientTimer <= 0f) {
+                obsidianAmbientTimer = 0.09f;
+                float vb = obsidianStage.getVolcanicBlend(camera.position.x, camera.position.y);
+                float halfW = camera.viewportWidth * 0.55f;
+                float halfH = camera.viewportHeight * 0.55f;
+                float sx = camera.position.x + MathUtils.random(-halfW, halfW);
+                float sy = camera.position.y + MathUtils.random(-halfH, halfH);
+                if (MathUtils.random() >= vb) {
+                    particles.emitSpore(
+                            sx, sy,
+                            MathUtils.random(-0.35f, 0.35f), MathUtils.random(-0.15f, 0.35f),
+                            MathUtils.random(0.08f, 0.14f), MathUtils.random(1.8f, 3.0f),
+                            COLOR_OBSIDIAN_SPORE
+                    );
+                } else {
+                    particles.emitEmber(
+                            sx, camera.position.y - halfH * 0.85f + MathUtils.random(0f, halfH * 0.9f),
+                            MathUtils.random(-0.45f, 0.45f), MathUtils.random(0.9f, 2.1f),
+                            MathUtils.random(0.09f, 0.16f), MathUtils.random(1.4f, 2.4f),
+                            COLOR_OBSIDIAN_EMBER_START, COLOR_OBSIDIAN_EMBER_END
+                    );
+                }
+            }
+        }
     }
 
     private void triggerObsidianInstantDeath() {
@@ -2147,12 +2199,10 @@ public class Main extends ApplicationAdapter {
         Rectangle swingRect = player.getActiveSwingHitbox(scratchSwingRect);
         boolean inHazard = false;
 
-        for (LushCaveStage.SpikeHazard spike : obsidianStage.getSpikes()) {
-            if (playerCore.overlaps(spike.bounds)) {
-                inHazard = true;
-                triggerObsidianInstantDeath();
-                return;
-            }
+        if (obsidianStage.isPlayerHittingSpike(playerCore)) {
+            inHazard = true;
+            triggerObsidianInstantDeath();
+            return;
         }
 
         for (LavaHazard lava : obsidianStage.getLavaHazards()) {
@@ -3419,6 +3469,7 @@ public class Main extends ApplicationAdapter {
         }
         ReflectionTileSheets.dispose();
         LushCaveParallaxTextures.dispose();
+        ObsidianDescentTextures.dispose();
         hintRenderer.dispose();
         if (gameHud != null) {
             gameHud.dispose();
