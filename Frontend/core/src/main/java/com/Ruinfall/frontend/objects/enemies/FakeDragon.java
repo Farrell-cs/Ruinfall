@@ -537,6 +537,26 @@ public class FakeDragon extends Boss {
         return headAnimTimer;
     }
 
+    /**
+     * Advances intro roar visuals (stateTime & head fire-breath jaw state machine)
+     * without running movement, shooting, or hazard logic.
+     */
+    public void updateIntroVisuals(float dt) {
+        if (dt <= 0f) return;
+        this.stateTime += dt;
+        tickCooldowns(dt);
+    }
+
+    /**
+     * Cleanly resets the intro roar jaw animation state and sustain timers
+     * so skipping the intro never leaves Eocaecilia's jaw stuck open.
+     */
+    public void resetIntroRoar() {
+        headFireAnimTimer = 0f;
+        headAnimState = HeadAnimState.IDLE_CLOSED;
+        headAnimTimer = 0f;
+    }
+
     private void tickCooldowns(float dt) {
         if (hitFlashTimer > 0f) {
             hitFlashTimer = Math.max(0f, hitFlashTimer - dt);

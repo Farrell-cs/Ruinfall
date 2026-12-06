@@ -243,10 +243,12 @@ public class LushCaveStage {
     private SolidBlock arenaLeftGate;
     private SolidBlock chasmSealGate;
     private SolidBlock r6BarrierBlock;
+    private SolidBlock r1RoofCapBlock;
     private Rock r6BarrierRock;
     private PickaxePickup pickaxePickup;
     private boolean arenaLocked = false;
     private boolean lavaShaftOpen = false;
+    private boolean r1RoofSealed = false;
     private boolean solidsDirty = false;
     private float waterTime = 0f;
 
@@ -335,17 +337,20 @@ public class LushCaveStage {
         // =========================================================================
         // Outer west cavern boundary wall
         addCeiling(-2.0f, -2.0f, 2.0f, 20.0f);
-        // Sculpted ceiling with central sunlit sinkhole skylight opening (x: 10..24)
-        addCeiling(0.0f, 13.0f, 10.0f, 3.0f);
+        // Sculpted ceiling with west roof entry shaft (x: 2.5..5.5) and central sunlit sinkhole skylight (x: 10..24)
+        addCeiling(0.0f, 13.0f, 1.5f, 3.0f);
+        addCeiling(1.5f, 13.5f, 1.0f, 2.5f);    // stepped left cavern rock lip framing roof entry shaft
+        addCeiling(5.5f, 13.5f, 1.0f, 2.5f);    // stepped right cavern rock lip framing roof entry shaft
+        addCeiling(6.5f, 13.0f, 3.5f, 3.0f);
         addCeiling(10.0f, 15.5f, 14.0f, 2.0f);
         addCeiling(24.0f, 12.5f, 12.0f, 3.5f);
+        // Invisible post-intro ceiling cap sealing the roof entry shaft (not added to blocks until sealRoom1RoofCap())
+        r1RoofCapBlock = new SolidBlock(2.5f, 14.5f, 3.0f, 1.5f, stoneDeep);
 
         // West spawn bank & gentle stepped mossy shore into reflective cenote pool
         addTerrain(0.0f, -2.0f, 9.0f, 6.5f);    // top = 4.5 (spawn bank)
         addTerrain(9.0f, -2.0f, 2.5f, 5.0f);    // top = 3.0 (-1.5u step)
         addTerrain(11.5f, -2.0f, 2.0f, 4.0f);   // top = 2.0 (-1.0u shore lip)
-        // Cozy decorative mossy overhang above west bank (3.5u headroom above spawn)
-        addIsland(1.5f, 8.0f, 4.5f, 1.0f);
 
         // Wide shallow reflective cenote pool (bed = 1.0, surface = 2.3, 1.0u hop out!)
         addBareStone(13.5f, -2.0f, 16.5f, 3.0f); // top = 1.0
@@ -600,9 +605,10 @@ public class LushCaveStage {
     }
 
     private void buildWaterfallsAndSkylights() {
-        // R1: Cenote Lake sinkhole cascades & sunbeams
+        // R1: Cenote Lake sinkhole cascades & sunbeams (including subtle beam through west roof entry shaft)
         waterfalls.add(new Waterfall(14.5f, 2.2f, 15.5f, 1.8f, false));
         waterfalls.add(new Waterfall(26.0f, 2.2f, 12.5f, 1.2f, false));
+        skylights.add(new Skylight(2.75f, 16.0f, 4.5f, 2.5f, 0.4f, 0.72f));
         skylights.add(new Skylight(12.0f, 15.5f, 1.5f, 5.5f, 3.5f, 1.0f));
         skylights.add(new Skylight(18.5f, 15.5f, 1.5f, 4.5f, 3.0f, 0.85f));
 
@@ -715,6 +721,24 @@ public class LushCaveStage {
         if (!solidsDirty) return false;
         solidsDirty = false;
         return true;
+    }
+
+    /**
+     * Seals the Room 1 roof entry shaft with an invisible physics-only ceiling cap
+     * so the player cannot climb, double-jump, or dash back out of bounds after landing.
+     */
+    public void sealRoom1RoofCap() {
+        if (!r1RoofSealed) {
+            r1RoofSealed = true;
+            if (r1RoofCapBlock != null && !blocks.contains(r1RoofCapBlock)) {
+                blocks.add(r1RoofCapBlock);
+                solidsDirty = true;
+            }
+        }
+    }
+
+    public boolean isRoom1RoofSealed() {
+        return r1RoofSealed;
     }
 
     public void lockArena() {
@@ -894,7 +918,7 @@ public class LushCaveStage {
     public boolean isChasmOpen() { return lavaShaftOpen; }
 
     private boolean isDynamicBlock(SolidBlock block) {
-        return block == arenaLeftGate || block == chasmSealGate || block == r6BarrierBlock;
+        return block == arenaLeftGate || block == chasmSealGate || block == r6BarrierBlock || block == r1RoofCapBlock;
     }
 
     private void buildAutotileGrid() {
@@ -1045,8 +1069,9 @@ public class LushCaveStage {
         bgFoliageRects.clear();
         // Helper format: {x, y, w, h, lightTint (1.0=lush sunlit, 0.72=deeper grotto, 0.52=boss sanctum)}
 
-        // R1: Cenote Lake — lush leafy cavern framing around skylight & behind banks/overhangs
-        bgFoliageRects.add(new float[]{0.0f, 8.5f, 8.5f, 5.0f, 1.0f});
+        // R1: Cenote Lake — lush leafy cavern framing around roof entry shaft, skylight & behind banks
+        bgFoliageRects.add(new float[]{0.0f, 8.5f, 2.5f, 5.0f, 1.0f});
+        bgFoliageRects.add(new float[]{5.5f, 8.5f, 3.0f, 5.0f, 1.0f});
         bgFoliageRects.add(new float[]{7.5f, 10.5f, 3.5f, 3.5f, 1.0f});
         bgFoliageRects.add(new float[]{22.5f, 9.5f, 4.5f, 4.0f, 1.0f});
         bgFoliageRects.add(new float[]{26.0f, 7.5f, 10.0f, 6.0f, 1.0f});
@@ -1107,7 +1132,6 @@ public class LushCaveStage {
         crystalPillars.clear();
 
         // === Stacked Emerald Crystal Support Pillars (framing overhangs & doorways) ===
-        crystalPillars.add(new float[]{5.1f, 4.5f, 0.75f, 3.5f});     // R1: under west mossy overhang
         crystalPillars.add(new float[]{33.2f, 2.5f, 0.75f, 2.0f});    // R1: east doorway frame
         crystalPillars.add(new float[]{36.4f, 14.5f, 0.75f, 2.0f});   // R2: Tier 2 alcove frame
         crystalPillars.add(new float[]{56.8f, 24.0f, 0.75f, 2.0f});   // R2: overlook frame
@@ -1124,8 +1148,6 @@ public class LushCaveStage {
         decals.add(new float[]{2.9f, 4.5f, 10f, 0f});     // grass tuft
         decals.add(new float[]{5.5f, 4.5f, 7f, 1f});      // red-flower bush
         decals.add(new float[]{6.8f, 4.5f, 10f, 0f});     // grass tuft
-        decals.add(new float[]{2.2f, 9.0f, 7f, 0f});      // red-flower bush atop west overhang
-        decals.add(new float[]{4.3f, 9.0f, 10f, 0f});     // grass tuft atop overhang
         decals.add(new float[]{10.0f, 3.0f, 4f, 0f});     // mushroom B on shore step
         bgDecals.add(new float[]{13.7f, 2.1f, 6f, 0f});   // curled red-berry vine arching over west cenote pool
         bgDecals.add(new float[]{20.1f, 2.1f, 6f, 1f});   // curled red-berry vine arching over mid cenote pool

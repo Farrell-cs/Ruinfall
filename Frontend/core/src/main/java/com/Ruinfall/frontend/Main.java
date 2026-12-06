@@ -283,7 +283,9 @@ public class Main extends ApplicationAdapter {
             @Override
             public void onLanded(float impactSpeed) {
                 visuals.onLanded(impactSpeed);
-                AssetManager.getInstance().playSound("sfx_land");
+                if (stageIntro == null || !stageIntro.isActive()) {
+                    AssetManager.getInstance().playSound("sfx_land");
+                }
             }
 
             @Override
@@ -764,6 +766,10 @@ public class Main extends ApplicationAdapter {
                 false, 0f, 0f, 1f, 0f,
                 null, null,
                 () -> {
+                    stage.sealRoom1RoofCap();
+                    if (stage.consumeSolidsDirty()) {
+                        player.getMotor().setSolids(stage.getBlocks());
+                    }
                     AssetManager.getInstance().playSound("sfx_land");
                     cameraFollow.addTrauma(0.45f);
                     emitShatterBurst(
@@ -774,6 +780,10 @@ public class Main extends ApplicationAdapter {
                 },
                 null,
                 () -> {
+                    stage.sealRoom1RoofCap();
+                    if (stage.consumeSolidsDirty()) {
+                        player.getMotor().setSolids(stage.getBlocks());
+                    }
                     player.setIntroLocked(false);
                     visuals.setIntroAnimOverride(null);
                     levelTimer.resetAndStart();
@@ -787,12 +797,16 @@ public class Main extends ApplicationAdapter {
         isPaused = false;
         appState = AppState.STAGE_TRANSITION;
         stageTransition.start(() -> {
-            enterStage2FakeDragon();
+            enterStage2FakeDragon(false);
             appState = AppState.STAGE_TRANSITION;
         });
     }
 
     public void enterStage2FakeDragon() {
+        enterStage2FakeDragon(true);
+    }
+
+    private void enterStage2FakeDragon(boolean startIntroNow) {
         stage2LayoutEpoch++;
         appState = AppState.PLAYING;
         isPaused = false;
@@ -832,8 +846,11 @@ public class Main extends ApplicationAdapter {
         playerHurtCooldown = 0.6f;
         float spawnX = boxRoom.getPlayerSpawnX();
         float spawnY = boxRoom.getPlayerSpawnY();
+        float ceilingY = boxRoom.getActiveArenaMinY() + boxRoom.getActiveArenaHeight();
+        float maxDropY = ceilingY - player.getStats().normalColliderSize.y - 0.5f;
+        float dropStartY = Math.min(spawnY + StageIntroSequencer.ROOF_DROP_HEIGHT_OFFSET, maxDropY);
         handlingControlledRespawn = true;
-        player.respawnAt(spawnX, spawnY + StageIntroSequencer.ROOF_DROP_HEIGHT_OFFSET);
+        player.respawnAt(spawnX, dropStartY);
         handlingControlledRespawn = false;
         player.setSpawnPosition(spawnX, spawnY);
         player.getVelocity().set(0f, -18f);
@@ -851,12 +868,22 @@ public class Main extends ApplicationAdapter {
             stage2BgParticles.update(0.20f);
             stage2FgParticles.update(0.20f);
         }
-        vfx.triggerScreenFlash(COLOR_STAGE2_ENTRY_FLASH, 0.45f, 0.30f);
         AssetManager.getInstance().stopMusic();
+        stageIntro.reset();
+
+        if (startIntroNow) {
+            startStage2Intro();
+        }
+    }
+
+    private void startStage2Intro() {
+        float spawnX = boxRoom.getPlayerSpawnX();
+        float spawnY = boxRoom.getPlayerSpawnY();
+        vfx.triggerScreenFlash(COLOR_STAGE2_ENTRY_FLASH, 0.45f, 0.30f);
 
         stageIntro.startStageIntro(
                 spawnX, spawnY,
-                true, fakeDragon.getHeadCenterX(), fakeDragon.getHeadCenterY(), 0.85f, 2.2f,
+                true, fakeDragon.getHeadCenterX(), fakeDragon.getHeadCenterY() - 1.0f, 0.85f, 2.2f,
                 "EOCAECILIA", "SUBTERRANEAN GUARDIAN",
                 () -> {
                     AssetManager.getInstance().playSound("sfx_land");
@@ -868,10 +895,17 @@ public class Main extends ApplicationAdapter {
                     );
                 },
                 () -> {
+                    if (fakeDragon != null) {
+                        fakeDragon.triggerHeadFireBreath(1.35f);
+                    }
+                    cameraFollow.addTrauma(0.45f);
                     AssetManager.getInstance().playSound("sfx_boss_roar");
                     AssetManager.getInstance().playMusic("bgm_boss");
                 },
                 () -> {
+                    if (fakeDragon != null) {
+                        fakeDragon.resetIntroRoar();
+                    }
                     player.setIntroLocked(false);
                     visuals.setIntroAnimOverride(null);
                     levelTimer.resetAndStart();
@@ -1114,6 +1148,11 @@ public class Main extends ApplicationAdapter {
             visuals.setDyingOverride(vfx.isDeathActive());
             visuals.update(dt);
             if (inStage2) {
+                if (fakeDragon != null && stageIntro.isActive()
+                        && (stageIntro.getPhase() == StageIntroSequencer.Phase.BOSS_REVEAL
+                                || stageIntro.getPhase() == StageIntroSequencer.Phase.HAND_OFF)) {
+                    fakeDragon.updateIntroVisuals(dt);
+                }
                 if (fakeDragon != null && fakeDragon.isDying()) {
                     cameraFollow.focusOnPoint(fakeDragon.getHeadCenterX(), fakeDragon.getHeadCenterY(), 0.78f);
                 } else if (cameraFollow.isFocusOverrideActive() && !stageIntro.isActive()) {
@@ -1166,11 +1205,13 @@ public class Main extends ApplicationAdapter {
         }
 
         // Single unified screen-space HUD (stage 1 authoritative HUD)
-        renderUnifiedHud();
+        if (!stageIntro.isActive()) {
+            renderUnifiedHud();
 
-        if (bannerTimer > 0f && !isPaused && !isLevelComplete) {
-            float alpha = Math.min(1.0f, bannerTimer / Math.min(0.6f, bannerDuration));
-            hintRenderer.renderBanner(batch, bannerTitle, bannerSubtitle, alpha);
+            if (bannerTimer > 0f && !isPaused && !isLevelComplete) {
+                float alpha = Math.min(1.0f, bannerTimer / Math.min(0.6f, bannerDuration));
+                hintRenderer.renderBanner(batch, bannerTitle, bannerSubtitle, alpha);
+            }
         }
 
         vfx.renderScreenOverlay();
@@ -1265,6 +1306,7 @@ public class Main extends ApplicationAdapter {
 
         if (finished) {
             appState = AppState.PLAYING;
+            startStage2Intro();
         }
     }
 
@@ -1593,7 +1635,7 @@ public class Main extends ApplicationAdapter {
         float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
 
         LushCaveStage.Room currentRoom = stage.findRoomAt(px, py);
-        if (currentRoom != null) {
+        if (currentRoom != null && !stageIntro.isActive()) {
             player.setSpawnPosition(currentRoom.spawnX, currentRoom.spawnY);
             if (currentRoom != cameraFollow.getCurrentRoom()) {
                 cameraFollow.transitionToRoom(currentRoom);
@@ -1663,7 +1705,8 @@ public class Main extends ApplicationAdapter {
                 }
                 continue;
             }
-            if (!s.isTriggered()
+            if (!stageIntro.isActive()
+                    && !s.isTriggered()
                     && Math.abs(px - (s.getX() + s.getWidth() * 0.5f)) < 1.8f
                     && py < s.getY()
                     && (s.getY() - py) < 15.0f
@@ -1712,7 +1755,9 @@ public class Main extends ApplicationAdapter {
             return;
         }
 
-        checkStage1Collisions();
+        if (!stageIntro.isActive()) {
+            checkStage1Collisions();
+        }
 
         PickaxePickup pickaxe = stage.getPickaxePickup();
         if (pickaxe != null && pickaxe.tryCollect(player)) {
@@ -2099,10 +2144,12 @@ public class Main extends ApplicationAdapter {
         for (int i = 0; i < stage2Stalactites.size(); i++) {
             Stalactite s = stage2Stalactites.get(i);
             if (!s.isActive()) continue;
-            if (s instanceof RegeneratingStalactite rs) {
-                rs.checkProximityTrigger(px, py);
-            } else if (!s.isTriggered() && Math.abs(px - (s.getX() + s.getWidth() * 0.5f)) < 1.5f && py < s.getY()) {
-                s.trigger();
+            if (!stageIntro.isActive()) {
+                if (s instanceof RegeneratingStalactite rs) {
+                    rs.checkProximityTrigger(px, py);
+                } else if (!s.isTriggered() && Math.abs(px - (s.getX() + s.getWidth() * 0.5f)) < 1.5f && py < s.getY()) {
+                    s.trigger();
+                }
             }
             s.update(dt);
             if (stage2LayoutEpoch != epoch) {
@@ -2195,7 +2242,9 @@ public class Main extends ApplicationAdapter {
         }
         bulletManager.update(dt);
 
-        checkStage2Collisions();
+        if (!stageIntro.isActive()) {
+            checkStage2Collisions();
+        }
 
         // Checkpoint tracking (stage may also advance from this frame's damage) & player death
         if (fakeDragon != null) {
@@ -2555,7 +2604,11 @@ public class Main extends ApplicationAdapter {
     }
 
     private void renderFakeDragonAndProjectiles() {
-        if (fakeDragon != null && fakeDragon.isActive() && (stageIntro == null || !stageIntro.isActive())) {
+        boolean showBoss = stageIntro == null
+                || !stageIntro.isActive()
+                || stageIntro.getPhase() == StageIntroSequencer.Phase.BOSS_REVEAL
+                || stageIntro.getPhase() == StageIntroSequencer.Phase.HAND_OFF;
+        if (fakeDragon != null && fakeDragon.isActive() && showBoss) {
             fakeDragon.render(batch, blockTexture);
         }
 

@@ -7,6 +7,7 @@ import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.PickaxePickup;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
+import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.enemies.WaveMantis;
 import com.Ruinfall.frontend.states.SwingState;
 import com.Ruinfall.frontend.systems.AssetManager;
@@ -55,6 +56,8 @@ public class Stage1ReflectionFlowTests {
         testPrologueCutsceneFlowAndSkip();
         testStage1To2TransitionFlowAndSkip();
         testStageIntroSequencerAndIntroLock();
+        testRoom1RoofEntryShaftClearAndSealsAfterLanding();
+        testFakeDragonIntroVisualsRoarAndReset();
     }
 
     private static void testPickaxeUnlockAndRoom6Discovery() {
@@ -883,6 +886,55 @@ public class Stage1ReflectionFlowTests {
 
         seq.dispose();
         System.out.println("[PASS] testStageIntroSequencerAndIntroLock");
+    }
+
+    private static void testRoom1RoofEntryShaftClearAndSealsAfterLanding() {
+        LushCaveStage stage = new LushCaveStage();
+        assertTrue(!stage.isRoom1RoofSealed(), "Room 1 roof cap starts unsealed for intro roof drop");
+
+        float spawnX = stage.getStartSpawnX();
+        float spawnY = stage.getStartSpawnY();
+        Rectangle dropShaft = new Rectangle(spawnX - 1.2f, spawnY + 0.05f, 2.4f, 14.45f);
+        for (SolidBlock b : stage.getBlocks()) {
+            assertTrue(!dropShaft.overlaps(b.getBounds()),
+                    "Room 1 roof drop shaft must be 100% clear of solids initially, hit: " + b.getBounds());
+        }
+
+        stage.sealRoom1RoofCap();
+        assertTrue(stage.isRoom1RoofSealed(), "sealRoom1RoofCap() marks roof cap as sealed");
+        assertTrue(stage.consumeSolidsDirty(), "sealRoom1RoofCap() marks solidsDirty");
+
+        boolean blocked = false;
+        for (SolidBlock b : stage.getBlocks()) {
+            if (dropShaft.overlaps(b.getBounds())) {
+                blocked = true;
+                break;
+            }
+        }
+        assertTrue(blocked, "Room 1 roof drop shaft is blocked by solid roof cap after sealRoom1RoofCap()");
+        System.out.println("[PASS] testRoom1RoofEntryShaftClearAndSealsAfterLanding");
+    }
+
+    private static void testFakeDragonIntroVisualsRoarAndReset() {
+        FakeDragon dragon = new FakeDragon("Eocaecilia", FakeDragon.DEFAULT_MAX_HP);
+        float initX = dragon.getHeadCenterX();
+        float initY = dragon.getHeadCenterY();
+
+        dragon.triggerHeadFireBreath(1.35f);
+        for (int i = 0; i < 6; i++) {
+            dragon.updateIntroVisuals(0.05f);
+        }
+        assertEqual(initX, dragon.getHeadCenterX(), 0.0001f, "updateIntroVisuals() must not move FakeDragon X");
+        assertEqual(initY, dragon.getHeadCenterY(), 0.0001f, "updateIntroVisuals() must not move FakeDragon Y");
+        assertTrue(dragon.getHeadAnimState() != FakeDragon.HeadAnimState.IDLE_CLOSED,
+                "updateIntroVisuals() advances FakeDragon roar jaw animation");
+
+        dragon.resetIntroRoar();
+        assertTrue(dragon.getHeadAnimState() == FakeDragon.HeadAnimState.IDLE_CLOSED,
+                "resetIntroRoar() cleanly closes FakeDragon jaw");
+        assertEqual(0f, dragon.getHeadAnimTimer(), 0.0001f,
+                "resetIntroRoar() resets headAnimTimer to 0");
+        System.out.println("[PASS] testFakeDragonIntroVisualsRoarAndReset");
     }
 
     private static boolean hasSolidFloorAt(List<SolidBlock> blocks, float x, float y, float tol) {
