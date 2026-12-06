@@ -1,0 +1,39 @@
+plugins {
+  id 'java'
+  id 'org.gretty' version '4.1.5'
+}
+
+sourceCompatibility = 17
+targetCompatibility = 17
+
+repositories {
+  mavenCentral()
+  maven { url 'https://jitpack.io' }
+}
+
+dependencies {
+  implementation project(':core')
+  implementation "com.github.xpenatan.gdx-teavm:backend-teavm:$gdxTeaVMVersion"
+}
+
+tasks.register('buildJavaScript', JavaExec) {
+  group = 'build'
+  description = 'Transpile Ruinfall into JavaScript/WebAssembly via TeaVM'
+  dependsOn classes
+  mainClass = 'com.Ruinfall.frontend.teavm.TeaVMBuilder'
+  classpath = sourceSets.main.runtimeClasspath
+}
+
+tasks.register('distWeb', Zip) {
+  group = 'build'
+  description = 'Package the TeaVM web build as a zip ready for itch.io'
+  dependsOn 'buildJavaScript'
+  from('build/dist/webapp')
+  archiveFileName.set("${appName}-${projectVersion}-web.zip")
+  destinationDirectory.set(file('build/dist'))
+}
+
+gretty {
+  contextPath = '/'
+  extraResourceBase 'build/dist/webapp'
+}
