@@ -64,6 +64,7 @@ public final class ReflectionTileSheets {
 
     public static void ensureLoaded() {
         if (loaded) return;
+        if (Gdx.graphics == null || Gdx.gl == null) return;
         loaded = true;
 
         // Restore/enhance Celeste Ch. 6's iconic dual-contrast foreground rock:

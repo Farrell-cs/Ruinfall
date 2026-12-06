@@ -1,5 +1,6 @@
 package com.Ruinfall.frontend.visuals;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
@@ -54,6 +55,7 @@ public final class LushCaveParallaxTextures {
 
     public static void ensureLoaded() {
         if (loaded) return;
+        if (Gdx.graphics == null || Gdx.gl == null) return;
         loaded = true;
 
         bg0 = buildBg0CavernAtmosphere();

@@ -820,10 +820,10 @@ public final class StageDecorHelper {
                     batch.draw(edgeFade, s.x, s.y, s.width, s.height, 0, 0, texW, texH, true, false);
                     break;
                 case TOP:
-                    batch.draw(edgeFade, s.x, s.y, 0f, 0f, s.height, s.width, 1f, 1f, 90f, 0, 0, texW, texH, false, false);
+                    batch.draw(edgeFade, s.x + s.width, s.y, 0f, 0f, s.height, s.width, 1f, 1f, 90f, 0, 0, texW, texH, false, false);
                     break;
                 case BOTTOM:
-                    batch.draw(edgeFade, s.x + s.width, s.y + s.height, 0f, 0f, s.height, s.width, 1f, 1f, -90f, 0, 0, texW, texH, false, false);
+                    batch.draw(edgeFade, s.x, s.y + s.height, 0f, 0f, s.height, s.width, 1f, 1f, -90f, 0, 0, texW, texH, false, false);
                     break;
             }
         }

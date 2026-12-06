@@ -37,6 +37,7 @@ import com.Ruinfall.frontend.visuals.EffectManager;
 import com.Ruinfall.frontend.visuals.GameHUD;
 import com.Ruinfall.frontend.visuals.LushCaveParallaxTextures;
 import com.Ruinfall.frontend.visuals.CrystalOvergrowthTextures;
+import com.Ruinfall.frontend.visuals.ObsidianDescentTextures;
 import com.Ruinfall.frontend.visuals.MenuOverlayRenderer;
 import com.Ruinfall.frontend.visuals.ParticleSystem;
 import com.Ruinfall.frontend.visuals.PlayerVisuals;
@@ -1149,6 +1150,8 @@ public class Main extends ApplicationAdapter {
 
         bulletManager = new BulletManager();
         particles.clear();
+        bgParticles.clear();
+        fgParticles.clear();
         boxRoom.loadLayout(targetLayout);
         boolean volcanic = (targetLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
         boxRoom.setVolcanicTheme(volcanic);
@@ -1394,6 +1397,8 @@ public class Main extends ApplicationAdapter {
         } else if (activeStage == StageId.STAGE_3_FAKE_DRAGON && boxRoom != null) {
             atmosphere.renderTorchLights(batch, camera, boxRoom.getTorches());
         }
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        batch.setColor(Color.WHITE);
         batch.end();
 
         vfx.renderWorld(camera);
@@ -1433,8 +1438,12 @@ public class Main extends ApplicationAdapter {
         if (activeStage == StageId.STAGE_3_FAKE_DRAGON) {
             return 1.0f;
         }
+        if (camera == null || !Float.isFinite(camera.position.x) || !Float.isFinite(camera.position.y)) {
+            return 0f;
+        }
         if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH && crystalStage != null) {
-            return MathUtils.clamp(crystalStage.getCrystalBlend(camera.position.x, camera.position.y), 0f, 1f);
+            float blend = crystalStage.getCrystalBlend(camera.position.x, camera.position.y);
+            return Float.isFinite(blend) ? MathUtils.clamp(blend, 0f, 1f) : 0f;
         }
         if (stage != null) {
             List<LushCaveStage.Room> rooms = stage.getRooms();
@@ -1443,11 +1452,14 @@ public class Main extends ApplicationAdapter {
                 float maxX = Float.NEGATIVE_INFINITY;
                 for (int i = 0, n = rooms.size(); i < n; i++) {
                     LushCaveStage.Room r = rooms.get(i);
+                    if (r == null) continue;
                     if (r.minX < minX) minX = r.minX;
                     if (r.maxX > maxX) maxX = r.maxX;
                 }
-                float spanX = Math.max(1.0f, maxX - minX);
-                return MathUtils.clamp((camera.position.x - minX) / spanX, 0f, 0.65f);
+                if (Float.isFinite(minX) && Float.isFinite(maxX)) {
+                    float spanX = Math.max(1.0f, maxX - minX);
+                    return MathUtils.clamp((camera.position.x - minX) / spanX, 0f, 0.65f);
+                }
             }
         }
         return 0f;
@@ -1488,6 +1500,8 @@ public class Main extends ApplicationAdapter {
         particles.render(batch, camera);
         atmosphere.renderTorchLights(batch, camera, stage.getTorches());
         atmosphere.renderForeground(batch, camera, stage);
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        batch.setColor(Color.WHITE);
         batch.end();
 
         MenuOverlayRenderer.MenuAction action;
@@ -1754,8 +1768,6 @@ public class Main extends ApplicationAdapter {
         }
 
         LushCaveParallaxTextures.ensureLoaded();
-        CrystalOvergrowthTextures.ensureLoaded();
-        crystalAmbientTimer = 0f;
         for (DashCrystal dc : stage.getDashCrystals()) {
             float cx = dc.getX();
             float cy = dc.getY() + dc.getBobOffset();
@@ -2627,6 +2639,9 @@ public class Main extends ApplicationAdapter {
         stageIntro.reset();
         player.setIntroLocked(false);
         visuals.setIntroAnimOverride(null);
+        particles.clear();
+        bgParticles.clear();
+        fgParticles.clear();
         LushCaveStage.Room arenaRoom = stage.getArenaRoom();
         resetRoomState(arenaRoom);
         if (waveMantis.isAlive() || waveMantis.getState() != WaveMantis.State.DEFEATED) {
@@ -3520,6 +3535,7 @@ public class Main extends ApplicationAdapter {
         ReflectionTileSheets.dispose();
         LushCaveParallaxTextures.dispose();
         CrystalOvergrowthTextures.dispose();
+        ObsidianDescentTextures.dispose();
         hintRenderer.dispose();
         if (gameHud != null) {
             gameHud.dispose();

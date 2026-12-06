@@ -593,7 +593,7 @@ public class CaveAtmosphereRenderer {
         }
 
         // --- Layer 12a: Continuous bottom-of-screen cavern mist (damp mossy teal -> deep indigo-violet) ---
-        if (plungeBlend < 0.85f) {
+        if (plungeBlend < 0.85f && whitePixel != null) {
             tmpColor.set(BIOME_MIST_LUSH).lerp(BIOME_MIST_CRYSTAL, biomeBlend);
             tmpColor.a *= (1f - plungeBlend);
             tmpColor2.set(tmpColor.r, tmpColor.g, tmpColor.b, 0f);
@@ -601,15 +601,17 @@ public class CaveAtmosphereRenderer {
         }
 
         // --- Layer 12b: Screen-Space Edge Vignette (interpolated by biomeBlend) ---
-        float vigAlpha = MathUtils.clamp(0.50f + 0.18f * bossBlend + 0.12f * plungeBlend, 0f, 0.85f);
-        tmpColor.set(BIOME_VIGNETTE_LUSH).lerp(BIOME_VIGNETTE_CRYSTAL, biomeBlend);
-        batch.setColor(
-                tmpColor.r,
-                MathUtils.clamp(tmpColor.g - 0.22f * plungeBlend, 0f, 1f),
-                MathUtils.clamp(tmpColor.b - 0.30f * plungeBlend, 0f, 1f),
-                vigAlpha
-        );
-        batch.draw(LushCaveParallaxTextures.vignette, camX - viewW * 0.52f, camY - viewH * 0.52f, viewW * 1.04f, viewH * 1.04f);
+        if (LushCaveParallaxTextures.vignette != null) {
+            float vigAlpha = MathUtils.clamp(0.50f + 0.18f * bossBlend + 0.12f * plungeBlend, 0f, 0.85f);
+            tmpColor.set(BIOME_VIGNETTE_LUSH).lerp(BIOME_VIGNETTE_CRYSTAL, biomeBlend);
+            batch.setColor(
+                    tmpColor.r,
+                    MathUtils.clamp(tmpColor.g - 0.22f * plungeBlend, 0f, 1f),
+                    MathUtils.clamp(tmpColor.b - 0.30f * plungeBlend, 0f, 1f),
+                    vigAlpha
+            );
+            batch.draw(LushCaveParallaxTextures.vignette, camX - viewW * 0.52f, camY - viewH * 0.52f, viewW * 1.04f, viewH * 1.04f);
+        }
 
         // --- Layer 13: Additive Unifying Atmospheric Wash (Ch. 6 darkswamp @ 0.50 parallax) ---
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
@@ -664,15 +666,15 @@ public class CaveAtmosphereRenderer {
             if (maxX < left || minX > right || ray.topY < bottom || ray.bottomY > top) continue;
 
             float pulse = (0.075f + 0.03f * MathUtils.sin(time * 0.9f + i * 1.4f)) * rayFade * ray.intensity;
-            Color topCol = new Color(1.00f, 0.88f, 0.54f, pulse * 1.35f);
-            Color botCol = new Color(0.96f, 0.78f, 0.42f, 0.0f);
+            tmpColor.set(1.00f, 0.88f, 0.54f, pulse * 1.35f);
+            tmpColor2.set(0.96f, 0.78f, 0.42f, 0.0f);
 
             float x1 = ray.topX;
             float x2 = ray.topX + ray.width;
             float x3 = ray.topX + ray.slant + ray.width * 1.65f;
             float x4 = ray.topX + ray.slant;
-            shapeRenderer.triangle(x1, ray.topY, x2, ray.topY, x3, ray.bottomY, topCol, topCol, botCol);
-            shapeRenderer.triangle(x1, ray.topY, x3, ray.bottomY, x4, ray.bottomY, topCol, botCol, botCol);
+            shapeRenderer.triangle(x1, ray.topY, x2, ray.topY, x3, ray.bottomY, tmpColor, tmpColor, tmpColor2);
+            shapeRenderer.triangle(x1, ray.topY, x3, ray.bottomY, x4, ray.bottomY, tmpColor, tmpColor2, tmpColor2);
         }
         shapeRenderer.end();
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);

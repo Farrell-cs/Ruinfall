@@ -267,7 +267,8 @@ public class ParticleSystem {
             boolean additive,
             Shape shape
     ) {
-        if (life <= 0f) return;
+        if (life <= 0f || !Float.isFinite(life)) return;
+        Color sc = (startColor != null) ? startColor : Color.WHITE;
         Particle p = obtain();
         p.x = x;
         p.y = y;
@@ -283,14 +284,21 @@ public class ParticleSystem {
         p.streakLengthMult = streakLengthMult;
         p.rotation = rotation;
         p.rotSpeed = rotSpeed;
-        p.startR = startColor.r;
-        p.startG = startColor.g;
-        p.startB = startColor.b;
-        p.startA = startColor.a;
-        p.endR = endColor.r;
-        p.endG = endColor.g;
-        p.endB = endColor.b;
-        p.endA = endColor.a;
+        p.startR = sc.r;
+        p.startG = sc.g;
+        p.startB = sc.b;
+        p.startA = sc.a;
+        if (endColor != null) {
+            p.endR = endColor.r;
+            p.endG = endColor.g;
+            p.endB = endColor.b;
+            p.endA = endColor.a;
+        } else {
+            p.endR = sc.r;
+            p.endG = sc.g;
+            p.endB = sc.b;
+            p.endA = 0f;
+        }
         p.wobbleAmp = wobbleAmp;
         p.wobbleFreq = wobbleFreq;
         p.wobblePhase = MathUtils.random(0f, MathUtils.PI2);
@@ -301,13 +309,14 @@ public class ParticleSystem {
     }
 
     public void emitDust(float x, float y, float vx, float vy, float size, float life, Color color) {
-        scratchEndColor.set(color.r, color.g, color.b, 0f);
+        Color c = (color != null) ? color : Color.WHITE;
+        scratchEndColor.set(c.r, c.g, c.b, 0f);
         spawnFull(
                 x, y, vx, vy,
                 0f, 1.8f, 4.5f,
                 life, size, size * 0.25f,
                 1.0f, MathUtils.random(0f, 360f), MathUtils.random(-90f, 90f),
-                color, scratchEndColor,
+                c, scratchEndColor,
                 0f, 0f, false, Shape.SQUARE
         );
     }
@@ -326,25 +335,27 @@ public class ParticleSystem {
     }
 
     public void emitDebris(float x, float y, float vx, float vy, float size, float life, Color color) {
-        scratchEndColor.set(color.r, color.g, color.b, 0f);
+        Color c = (color != null) ? color : Color.WHITE;
+        scratchEndColor.set(c.r, c.g, c.b, 0f);
         spawnFull(
                 x, y, vx, vy,
                 0f, -34.0f, 0.8f,
                 life, size, size * 0.6f,
                 1.0f, MathUtils.random(0f, 360f), MathUtils.random(-320f, 320f),
-                color, scratchEndColor,
+                c, scratchEndColor,
                 0f, 0f, false, Shape.SQUARE
         );
     }
 
     public void emitSpore(float x, float y, float vx, float vy, float size, float life, Color color) {
-        scratchEndColor.set(color.r, color.g, color.b, 0f);
+        Color c = (color != null) ? color : Color.WHITE;
+        scratchEndColor.set(c.r, c.g, c.b, 0f);
         spawnFull(
                 x, y, vx, vy,
                 0f, 0.12f, 0.2f,
                 life, size * 0.7f, size,
                 1.0f, 45f, MathUtils.random(-35f, 35f),
-                color, scratchEndColor,
+                c, scratchEndColor,
                 MathUtils.random(0.25f, 0.65f), MathUtils.random(1.8f, 3.4f),
                 true, Shape.DIAMOND
         );
@@ -449,9 +460,10 @@ public class ParticleSystem {
      * Intended for foreground particle layers (`fgParticles`) so embers & light motes render in front of terrain.
      */
     public void updateTorchParticles(float dt, OrthographicCamera camera, List<StageDecorHelper.TorchLight> torches) {
-        if (dt <= 0f || camera == null || torches == null || torches.isEmpty()) return;
+        if (dt <= 0f || !Float.isFinite(dt) || camera == null || torches == null || torches.isEmpty()) return;
         float scale = GameSettings.getInstance().getVfxIntensity().getAmbientParticleScale();
         if (scale <= 0f) return;
+        float clampedDt = Math.min(dt, 0.1f);
 
         float halfW = camera.viewportWidth * 0.5f + 2.5f;
         float halfH = camera.viewportHeight * 0.5f + 2.5f;
@@ -463,16 +475,16 @@ public class ParticleSystem {
         int visibleCount = 0;
         for (int i = 0, n = torches.size(); i < n; i++) {
             StageDecorHelper.TorchLight t = torches.get(i);
-            if (t.worldX >= left && t.worldX <= right && t.flameY >= bottom && t.flameY <= top) {
+            if (t != null && t.worldX >= left && t.worldX <= right && t.flameY >= bottom && t.flameY <= top) {
                 visibleCount++;
             }
         }
         if (visibleCount == 0) return;
 
         float cappedVisible = Math.min(visibleCount, 8);
-        torchEmberAccum += dt * scale * (3.2f * cappedVisible);
-        torchSmokeAccum += dt * scale * (0.85f * cappedVisible);
-        torchMoteAccum += dt * scale * (2.6f * cappedVisible);
+        torchEmberAccum += clampedDt * scale * (3.2f * cappedVisible);
+        torchSmokeAccum += clampedDt * scale * (0.85f * cappedVisible);
+        torchMoteAccum += clampedDt * scale * (2.6f * cappedVisible);
 
         while (torchEmberAccum >= 1.0f) {
             torchEmberAccum -= 1.0f;
@@ -522,7 +534,7 @@ public class ParticleSystem {
         int seen = 0;
         for (int i = 0, n = torches.size(); i < n; i++) {
             StageDecorHelper.TorchLight t = torches.get(i);
-            if (t.worldX >= left && t.worldX <= right && t.flameY >= bottom && t.flameY <= top) {
+            if (t != null && t.worldX >= left && t.worldX <= right && t.flameY >= bottom && t.flameY <= top) {
                 if (seen == target) return t;
                 seen++;
             }
@@ -534,9 +546,10 @@ public class ParticleSystem {
      * Emits pulsing illuminated dust motes inside visible ceiling skylight cones.
      */
     public void updateSkylightMotes(float dt, OrthographicCamera camera, List<LushCaveStage.Skylight> skylights, float visibility) {
-        if (dt <= 0f || camera == null || skylights == null || skylights.isEmpty() || visibility <= 0.05f) return;
+        if (dt <= 0f || !Float.isFinite(dt) || camera == null || skylights == null || skylights.isEmpty() || visibility <= 0.05f) return;
         float scale = GameSettings.getInstance().getVfxIntensity().getAmbientParticleScale();
         if (scale <= 0f) return;
+        float clampedDt = Math.min(dt, 0.1f);
 
         float halfW = camera.viewportWidth * 0.5f + 1.5f;
         float halfH = camera.viewportHeight * 0.5f + 1.5f;
@@ -556,7 +569,7 @@ public class ParticleSystem {
         }
         if (visibleCount == 0) return;
 
-        skylightMoteAccum += dt * scale * (7.5f * visibility);
+        skylightMoteAccum += clampedDt * scale * (7.5f * visibility);
         while (skylightMoteAccum >= 1.0f) {
             skylightMoteAccum -= 1.0f;
             int target = MathUtils.random(visibleCount - 1);
@@ -600,11 +613,12 @@ public class ParticleSystem {
      * Call on `bgParticles` with {@code backgroundLayer = true} so ambient particles render strictly behind terrain.
      */
     public void updateAmbientBiomeParticles(float dt, OrthographicCamera camera, float blend, boolean backgroundLayer) {
-        if (dt <= 0f || camera == null) return;
+        if (dt <= 0f || !Float.isFinite(dt) || camera == null) return;
         float scale = GameSettings.getInstance().getVfxIntensity().getAmbientParticleScale();
         if (scale <= 0f) return;
+        float clampedDt = Math.min(dt, 0.1f);
 
-        float b = MathUtils.clamp(blend, 0f, 1f);
+        float b = Float.isFinite(blend) ? MathUtils.clamp(blend, 0f, 1f) : 0f;
         this.biomeBlend = b;
 
         float halfW = camera.viewportWidth * 0.55f;
@@ -615,7 +629,7 @@ public class ParticleSystem {
         float top = camera.position.y + halfH;
 
         float rate = backgroundLayer ? 12.0f : 5.5f;
-        ambientAccum += dt * scale * rate;
+        ambientAccum += clampedDt * scale * rate;
 
         // Smooth triangle/ramp weights across [0.0, 0.5, 1.0]
         float lushWeight = MathUtils.clamp(1.0f - b * 1.6f, 0f, 1f);
@@ -740,7 +754,7 @@ public class ParticleSystem {
     }
 
     public void update(float dt) {
-        if (dt <= 0f) return;
+        if (dt <= 0f || !Float.isFinite(dt)) return;
         int ringAlive = 0;
         for (int i = 0; i < MAX_RINGS; i++) {
             SimpleRing r = ringPool[i];
@@ -788,6 +802,7 @@ public class ParticleSystem {
         if (activeCount == 0 || batch == null || camera == null) return;
 
         Texture whitePixel = ProceduralTextures.getWhitePixel();
+        if (whitePixel == null) return;
         float halfW = camera.viewportWidth * 0.5f + 1.5f;
         float halfH = camera.viewportHeight * 0.5f + 1.5f;
         float minX = camera.position.x - halfW;
@@ -817,6 +832,7 @@ public class ParticleSystem {
             if (p.additive != additivePass) continue;
             if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
 
+            if (p.maxLife <= 0f) continue;
             float t = 1.0f - MathUtils.clamp(p.life / p.maxLife, 0f, 1f);
             float size = MathUtils.lerp(p.startSize, p.endSize, t);
             if (size <= 0.002f) continue;

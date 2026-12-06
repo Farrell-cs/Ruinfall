@@ -24,7 +24,7 @@ public class SolidBlock implements ISolid {
 
     public SolidBlock(float x, float y, float width, float height, Color color, boolean breakable) {
         this.bounds = new Rectangle(x, y, width, height);
-        this.color = new Color(color);
+        this.color = (color != null) ? new Color(color) : new Color(Color.WHITE);
         this.breakable = breakable;
     }
 
@@ -186,7 +186,7 @@ public class SolidBlock implements ISolid {
         }
         for (int i = 0, size = neighborSolids.size(); i < size; i++) {
             SolidBlock other = neighborSolids.get(i);
-            if (other == self || other.isOneWay()) continue;
+            if (other == null || other == self || other.isOneWay()) continue;
             Rectangle ob = other.getBounds();
             if (px >= ob.x - 0.001f && px <= ob.x + ob.width + 0.001f
                 && py >= ob.y - 0.001f && py <= ob.y + ob.height + 0.001f) {

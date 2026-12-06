@@ -17,6 +17,8 @@ import com.badlogic.gdx.math.Rectangle;
  * Replaces floor spikes in boss arena pits and instantly kills the player on contact.
  */
 public class LavaHazard extends GameObject implements Collidable {
+    private final Color prevBatchColor = new Color();
+
     public LavaHazard(float x, float y, float width, float height) {
         super(x, y, Math.max(0.5f, width), Math.max(0.25f, height), 0f, new Color(1.0f, 0.34f, 0.08f, 1.0f));
     }
@@ -75,7 +77,7 @@ public class LavaHazard extends GameObject implements Collidable {
         if (batch == null || blockTexture == null || !active) {
             return;
         }
-        Color prev = batch.getColor();
+        prevBatchColor.set(batch.getColor());
         float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 6.5f + x * 0.4f);
 
         // Deep molten crimson body
@@ -108,6 +110,6 @@ public class LavaHazard extends GameObject implements Collidable {
         batch.draw(blockTexture, x - 0.15f, y + height * 0.65f, width + 0.30f, height * 0.85f);
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 
-        batch.setColor(prev);
+        batch.setColor(prevBatchColor);
     }
 }
