@@ -19,7 +19,7 @@ import java.util.Map;
 
 /**
  * Singleton pattern for managing audio, textures, procedural fallback textures,
- * and sprite-sheet animations for player1/, boss/, and sprites/ assets.
+ * and sprite-sheet animations for player1/, boss/, boss tutorial/, and sprites/ assets.
  */
 public class AssetManager {
     public static final int PLAYER_IDLE_START_FRAME = 8;
@@ -415,7 +415,7 @@ public class AssetManager {
     }
 
     /**
-     * Loads all boss/head and boss/body sprite sheets (plus solid-white hit-flash silhouettes,
+     * Loads all boss/head, boss/body, and boss tutorial/ sprite sheets (plus solid-white hit-flash silhouettes,
      * closed-mouth idle frames, and reversible fire-breath sequences) with Nearest filtering
      * and headless-safe OpenGL guards.
      */
@@ -471,6 +471,20 @@ public class AssetManager {
         loadSpriteAsset(bossAnimations, "boss_body_front", null,
             "boss/body", "boss/body/bossfronybody.png",
             150, 0, 0.10f, Animation.PlayMode.LOOP_PINGPONG, true);
+
+        // Tutorial Boss Sprites (boss tutorial/ folder - terpisah dari Boss Utama)
+        loadSpriteAsset(bossAnimations, "tutorial_boss_body", null,
+            "boss tutorial", "boss tutorial/bodywalk.png",
+            0, 0, 0.10f, Animation.PlayMode.LOOP, true);
+        loadSpriteAsset(bossAnimations, "tutorial_boss_head", null,
+            "boss tutorial", "boss tutorial/bosstutorhead.png",
+            0, 0, 0.12f, Animation.PlayMode.LOOP, true);
+        loadSpriteAsset(bossAnimations, "tutorial_boss_tail_idle", null,
+            "boss tutorial", "boss tutorial/tailsilent.png",
+            0, 0, 0.12f, Animation.PlayMode.LOOP, true);
+        loadSpriteAsset(bossAnimations, "tutorial_boss_tail_attack", null,
+            "boss tutorial", "boss tutorial/tailattack.png",
+            0, 0, 0.08f, Animation.PlayMode.NORMAL, true);
     }
 
     private void registerBossSheetRange(
@@ -826,9 +840,9 @@ public class AssetManager {
                     int cellEnd = Math.min(w - 1, cellStart + cellW - 1);
                     boolean touchesFill =
                         (px > cellStart && isFillPixel[py * w + (px - 1)])
-                        || (px < cellEnd && isFillPixel[py * w + (px + 1)])
-                        || (py > 0 && isFillPixel[(py - 1) * w + px])
-                        || (py + 1 < h && isFillPixel[(py + 1) * w + px]);
+                            || (px < cellEnd && isFillPixel[py * w + (px + 1)])
+                            || (py > 0 && isFillPixel[(py - 1) * w + px])
+                            || (py + 1 < h && isFillPixel[(py + 1) * w + px]);
                     if (touchesFill) {
                         dst.drawPixel(px, py, outlineInk);
                     }
