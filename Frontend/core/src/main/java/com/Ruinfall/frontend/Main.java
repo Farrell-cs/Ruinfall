@@ -42,6 +42,7 @@ import com.Ruinfall.frontend.visuals.PlayerVisuals;
 import com.Ruinfall.frontend.visuals.ProceduralTextures;
 import com.Ruinfall.frontend.visuals.PrologueCutsceneRenderer;
 import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
+import com.Ruinfall.frontend.visuals.StageTransitionRenderer;
 import com.Ruinfall.frontend.visuals.TutorialFrogRenderer;
 import com.Ruinfall.frontend.visuals.VfxManager;
 import com.Ruinfall.frontend.visuals.WorldHintRenderer;
@@ -75,6 +76,7 @@ public class Main extends ApplicationAdapter {
         TITLE_SCREEN,
         MAIN_MENU,
         PROLOGUE_CUTSCENE,
+        STAGE_TRANSITION,
         PLAYING
     }
 
@@ -109,6 +111,7 @@ public class Main extends ApplicationAdapter {
     private GameHUD gameHud;
     private MenuOverlayRenderer menuRenderer;
     private PrologueCutsceneRenderer prologueCutscene;
+    private StageTransitionRenderer stageTransition;
     private BackendApiClient apiClient;
     private final PlayerSession playerSession = new PlayerSession();
     private final LevelTimer levelTimer = new LevelTimer();
@@ -224,6 +227,7 @@ public class Main extends ApplicationAdapter {
         gameHud = new GameHUD();
         menuRenderer = new MenuOverlayRenderer();
         prologueCutscene = new PrologueCutsceneRenderer();
+        stageTransition = new StageTransitionRenderer();
         apiClient = new BackendApiClient();
         menuRenderer.configureOnlineServices(apiClient, playerSession);
         if (Gdx.input != null) {
@@ -746,6 +750,16 @@ public class Main extends ApplicationAdapter {
         showBanner("STAGE 1: LUSH CAVERNS", "REACH THE WAVE MANTIS ARENA", 3.0f);
     }
 
+    public void enterStage1To2Transition() {
+        isLevelComplete = false;
+        isPaused = false;
+        appState = AppState.STAGE_TRANSITION;
+        stageTransition.start(() -> {
+            enterStage2FakeDragon();
+            appState = AppState.STAGE_TRANSITION;
+        });
+    }
+
     public void enterStage2FakeDragon() {
         stage2LayoutEpoch++;
         appState = AppState.PLAYING;
@@ -914,6 +928,10 @@ public class Main extends ApplicationAdapter {
         }
         if (appState == AppState.PROLOGUE_CUTSCENE) {
             renderPrologueCutscene(dt);
+            return;
+        }
+        if (appState == AppState.STAGE_TRANSITION) {
+            renderStageTransition(dt);
             return;
         }
 
@@ -1142,6 +1160,37 @@ public class Main extends ApplicationAdapter {
         }
     }
 
+    private void renderStageTransition(float dt) {
+        boolean skipPressed = Gdx.input != null && (
+                Gdx.input.isKeyJustPressed(Input.Keys.SPACE)
+                        || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)
+                        || Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
+        );
+
+        boolean finished = stageTransition.update(dt, skipPressed);
+
+        float px = player.getMotor().getPosition().x;
+        float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
+
+        ScreenUtils.clear(0.03f, 0.06f, 0.08f, 1f);
+        viewport.apply();
+        batch.setProjectionMatrix(camera.combined);
+        batch.begin();
+        if (stageTransition.hasSwapped()) {
+            renderStage2World(px, py);
+        } else {
+            renderStage1World(px, py);
+        }
+        visuals.render(batch, blockTexture);
+        batch.end();
+
+        stageTransition.render(batch, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+
+        if (finished) {
+            appState = AppState.PLAYING;
+        }
+    }
+
     private void openLevelCompleteOverlay(String levelId, String levelTitle, boolean hasNextLevel) {
         if (isLevelComplete) {
             return;
@@ -1219,9 +1268,11 @@ public class Main extends ApplicationAdapter {
                 }
                 break;
             case START_STAGE_2:
-            case NEXT_LEVEL:
                 isLevelComplete = false;
                 enterStage2FakeDragon();
+                break;
+            case NEXT_LEVEL:
+                enterStage1To2Transition();
                 break;
             case PLAY_AGAIN:
                 isLevelComplete = false;
@@ -2747,6 +2798,9 @@ public class Main extends ApplicationAdapter {
         }
         if (prologueCutscene != null) {
             prologueCutscene.dispose();
+        }
+        if (stageTransition != null) {
+            stageTransition.dispose();
         }
         AssetManager.getInstance().dispose();
         ProceduralTextures.dispose();

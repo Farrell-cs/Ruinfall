@@ -12,6 +12,7 @@ import com.Ruinfall.frontend.states.SwingState;
 import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.StalactiteFactory;
 import com.Ruinfall.frontend.visuals.PrologueCutsceneRenderer;
+import com.Ruinfall.frontend.visuals.StageTransitionRenderer;
 import com.Ruinfall.frontend.world.LushCaveStage;
 import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Gdx;
@@ -51,6 +52,7 @@ public class Stage1ReflectionFlowTests {
         testDebugCheatDashToggleGated();
         testHeadlessAudioNoOpSafety();
         testPrologueCutsceneFlowAndSkip();
+        testStage1To2TransitionFlowAndSkip();
     }
 
     private static void testPickaxeUnlockAndRoom6Discovery() {
@@ -694,6 +696,69 @@ public class Stage1ReflectionFlowTests {
 
         cutscene.dispose();
         System.out.println("[PASS] testPrologueCutsceneFlowAndSkip");
+    }
+
+    private static void testStage1To2TransitionFlowAndSkip() {
+        StageTransitionRenderer transition = new StageTransitionRenderer();
+        assertTrue(!transition.isActive(), "Transition starts inactive");
+        assertTrue(!transition.hasSwapped(), "Transition starts unswapped");
+        assertEqual(1.0f, transition.getRevealAlpha(), 0.001f, "Inactive transition has revealAlpha=1");
+
+        // Headless render safety (no GL context)
+        transition.render(null, 1280, 720);
+
+        final int[] swapCount = {0};
+        transition.start(() -> swapCount[0]++);
+        assertTrue(transition.isActive(), "start() activates transition");
+        assertTrue(!transition.hasSwapped(), "Midpoint swap has not fired immediately on start()");
+        assertEqual(0.0f, transition.getRevealAlpha(), 0.001f, "Reveal alpha starts at 0");
+
+        // Advance through Phase 1 + early Phase 2 (1.0s < 1.35s midpoint)
+        for (int i = 0; i < 60; i++) {
+            boolean done = transition.update(1.0f / 60.0f, false);
+            assertTrue(!done, "Transition should not finish at 1.0s");
+        }
+        assertEqual(0, swapCount[0], 0.0f, "Midpoint callback must not fire before 1.35s");
+        assertTrue(!transition.hasSwapped(), "hasSwapped() remains false before midpoint");
+
+        // Advance past midpoint (to ~1.8s)
+        for (int i = 0; i < 48; i++) {
+            boolean done = transition.update(1.0f / 60.0f, false);
+            assertTrue(!done, "Transition should not finish before 2.65s");
+        }
+        assertEqual(1, swapCount[0], 0.0f, "Midpoint callback fires exactly once after 1.35s");
+        assertTrue(transition.hasSwapped(), "hasSwapped() is true after midpoint");
+
+        // Advance through Phase 3 fade-in to smooth completion
+        boolean finished = false;
+        boolean sawPartialReveal = false;
+        for (int i = 0; i < 80; i++) {
+            if (transition.update(1.0f / 60.0f, false)) {
+                finished = true;
+                break;
+            }
+            float reveal = transition.getRevealAlpha();
+            if (reveal > 0.05f && reveal < 0.95f) {
+                sawPartialReveal = true;
+            }
+        }
+        assertTrue(finished, "Transition completes smoothly within ~2.65s");
+        assertTrue(sawPartialReveal, "Phase 3 smoothly ramps revealAlpha from 0 -> 1");
+        assertTrue(!transition.isActive(), "Completed transition becomes inactive");
+        assertEqual(1, swapCount[0], 0.0f, "Midpoint callback never fires more than once");
+
+        // Test immediate skip before midpoint: fires midpoint callback once and finishes immediately
+        final int[] skipSwapCount = {0};
+        transition.start(() -> skipSwapCount[0]++);
+        assertTrue(transition.isActive() && !transition.hasSwapped(), "Restarted transition resets state");
+        boolean skipped = transition.update(1.0f / 60.0f, true);
+        assertTrue(skipped, "skipPressed = true completes transition immediately");
+        assertTrue(!transition.isActive(), "Skipped transition is inactive");
+        assertTrue(transition.hasSwapped(), "Skipped transition marks hasSwapped()");
+        assertEqual(1, skipSwapCount[0], 0.0f, "Skip fires midpoint callback exactly once if not yet fired");
+
+        transition.dispose();
+        System.out.println("[PASS] testStage1To2TransitionFlowAndSkip");
     }
 
     private static boolean hasSolidFloorAt(List<SolidBlock> blocks, float x, float y, float tol) {
