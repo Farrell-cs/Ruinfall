@@ -331,8 +331,8 @@ public class TutorialFrogRenderer {
     }
 
     /**
-     * Renders the screen-space spring-animated minimalist keycap badges tethered above
-     * each active Tutorial Frog / obstacle.
+     * Renders the screen-space spring-animated pixel-art Celeste speech bubbles floating cleanly
+     * above each perched Tutorial Frog with its downward pixel pointer tail aimed at the frog.
      * Call OUTSIDE {@code batch.begin() ... batch.end()}.
      */
     public void renderPrompts(SpriteBatch batch, OrthographicCamera camera, List<LushCaveStage.HintZone> hints) {
@@ -346,9 +346,13 @@ public class TutorialFrogRenderer {
             if (st == null || st.promptProgress <= 0.02f || st.promptScale <= 0.05f) continue;
 
             float alpha = st.promptProgress * st.promptProgress * (3.0f - 2.0f * st.promptProgress);
+            // Float the pixel-art speech bubble cleanly above the perched Tutorial Frog
+            float bubbleX = st.posX;
+            float bubbleY = st.posY + 2.35f + st.hopOffsetY * 0.25f;
             badgeRenderer.renderKeycapBadge(
                     batch, camera,
-                    hint.promptX, hint.promptY,
+                    bubbleX, bubbleY,
+                    st.posX,
                     hint.key1, hint.label1,
                     hint.key2, hint.label2,
                     st.promptScale, alpha, i

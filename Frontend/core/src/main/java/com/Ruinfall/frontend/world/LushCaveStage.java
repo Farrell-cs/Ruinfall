@@ -258,7 +258,16 @@ public class LushCaveStage {
     private int[][] resolvedTiles;
     private boolean[][] grassOverlay;
     private float worldMinX, worldMaxX, worldMinY, worldMaxY;
-    private final List<float[]> decals = new ArrayList<>(); // {x, y, type(0=mushA,1=crysA,2=grassA,3=algaeA,4=mushB,5=crysB)}
+    // Layered dark-emerald background foliage wall framing ceilings, overhangs & alcoves: {x, y, w, h, darkFactor}
+    private final List<float[]> bgFoliageRects = new ArrayList<>();
+    // Stacked emerald crystal support pillars framing overhangs & doorways: {x, y, w, h}
+    private final List<float[]> crystalPillars = new ArrayList<>();
+    // Background-layer decals (drawn behind foreground terrain edges): {x, y, type, flipX}
+    private final List<float[]> bgDecals = new ArrayList<>();
+    // Foreground environmental decals: {x, y, type, flipX}
+    // types: 0=mushA, 1=crysA, 2=grassA, 3=algaeA, 4=mushB, 5=crysB,
+    //        6=berryVine, 7=redFlowerBush, 8=emeraldCrystalBig, 9=roseCrystal, 10=grassTuft, 11=woodBridge
+    private final List<float[]> decals = new ArrayList<>();
 
     // Lush Mossy Caverns palette
     private final Color stoneDeep = new Color(0.08f, 0.17f, 0.19f, 1.0f);
@@ -274,6 +283,7 @@ public class LushCaveStage {
         buildWaterfallsAndSkylights();
         buildHints();
         buildAutotileGrid();
+        buildBackgroundFoliage();
         buildDecals();
     }
 
@@ -951,15 +961,53 @@ public class LushCaveStage {
             }
         }
 
-        // 3. Elevation-agnostic top-exposed lush moss crust pass (2 tiles thick on walkable surfaces)
+        // 3. Dual-material foreground tileset contrast:
+        //    - Sunlit grassy ledges & terraces get a crisp 1-tile vibrant GRASS cap so the aqua-rimmed
+        //      REFLECTION rock undercut remains prominently visible beneath them (just like Celeste Ch. 6).
+        //    - Steep stepped cliffs & water-edge shore lips stay pure aqua-rimmed REFLECTION rock!
         for (int gx = 0; gx < gridCols; gx++) {
+            float wx = gridMinX + gx * TILE_UNIT;
+            // Keep stepped cliff lips & water-shore transitions pure aqua-rimmed reflection rock for sharp contrast
+            boolean isRockCliffZone = (wx >= 9.0f && wx < 13.5f)
+                    || (wx >= 27.5f && wx < 30.0f)
+                    || (wx >= 42.0f && wx < 46.5f)
+                    || (wx >= 58.0f && wx < 70.0f)
+                    || (wx >= 114.0f && wx < 116.0f)
+                    || (wx >= 142.0f && wx < 144.0f)
+                    || (wx >= 210.5f && wx < 215.5f)
+                    || (wx >= 260.0f && wx < 270.0f);
+            if (isRockCliffZone) continue;
+
             for (int gy = 0; gy < gridRows - 1; gy++) {
                 if (tileGrid[gx][gy] == CelesteAutotiler.REFLECTION
                         && allowGrassCrust[gx][gy]
                         && tileGrid[gx][gy + 1] == CelesteAutotiler.EMPTY) {
                     tileGrid[gx][gy] = CelesteAutotiler.GRASS;
-                    if (gy > 0 && tileGrid[gx][gy - 1] == CelesteAutotiler.REFLECTION && allowGrassCrust[gx][gy - 1]) {
-                        tileGrid[gx][gy - 1] = CelesteAutotiler.GRASS;
+                }
+            }
+        }
+
+        // 3b. Hanging grassy canopy blocks on select sunlit cavern ceiling teeth (R1, R3, R4, R5)
+        //     Purely visual tileset swap on existing ceiling blocks — zero collision changes!
+        float[][] hangingCanopyZones = {
+                {6.0f, 13.0f, 4.0f, 1.5f},     // R1 west skylight rim
+                {24.0f, 12.5f, 4.5f, 1.5f},    // R1 east skylight rim
+                {70.0f, 18.0f, 7.0f, 1.5f},    // R3 basin west canopy tooth
+                {96.0f, 18.0f, 8.0f, 1.5f},    // R3 east canopy
+                {124.0f, 18.0f, 6.0f, 1.5f},   // R4 center canopy arch
+                {139.0f, 18.0f, 5.0f, 1.5f},   // R4 east canopy arch
+                {160.0f, 21.5f, 8.0f, 1.5f},   // R5 high canopy trim
+                {182.0f, 21.5f, 8.0f, 1.5f}    // R5 east canopy trim
+        };
+        for (float[] cz : hangingCanopyZones) {
+            int cx0 = Math.max(0, Math.round((cz[0] - gridMinX) / TILE_UNIT));
+            int cx1 = Math.min(gridCols, Math.round((cz[0] + cz[2] - gridMinX) / TILE_UNIT));
+            int cy0 = Math.max(0, Math.round((cz[1] - gridMinY) / TILE_UNIT));
+            int cy1 = Math.min(gridRows, Math.round((cz[1] + cz[3] - gridMinY) / TILE_UNIT));
+            for (int gx = cx0; gx < cx1; gx++) {
+                for (int gy = cy0; gy < cy1; gy++) {
+                    if (tileGrid[gx][gy] == CelesteAutotiler.REFLECTION) {
+                        tileGrid[gx][gy] = CelesteAutotiler.GRASS;
                     }
                 }
             }
@@ -976,50 +1024,192 @@ public class LushCaveStage {
         }
     }
 
+    /**
+     * Builds the layered dark-emerald background foliage wall framing cavern ceilings,
+     * overhangs, and alcoves (drawn BEFORE foreground terrain tiles) while leaving open
+     * golden-amber cavern sightlines in the center of rooms.
+     */
+    private void buildBackgroundFoliage() {
+        bgFoliageRects.clear();
+        // Helper format: {x, y, w, h, lightTint (1.0=lush sunlit, 0.72=deeper grotto, 0.52=boss sanctum)}
+
+        // R1: Cenote Lake — lush leafy cavern framing around skylight & behind banks/overhangs
+        bgFoliageRects.add(new float[]{0.0f, 8.5f, 8.5f, 5.0f, 1.0f});
+        bgFoliageRects.add(new float[]{7.5f, 10.5f, 3.5f, 3.5f, 1.0f});
+        bgFoliageRects.add(new float[]{22.5f, 9.5f, 4.5f, 4.0f, 1.0f});
+        bgFoliageRects.add(new float[]{26.0f, 7.5f, 10.0f, 6.0f, 1.0f});
+        bgFoliageRects.add(new float[]{0.0f, 4.0f, 6.5f, 4.5f, 0.92f});
+        bgFoliageRects.add(new float[]{14.5f, 1.8f, 6.5f, 3.2f, 0.88f});
+        bgFoliageRects.add(new float[]{28.5f, 2.0f, 7.5f, 5.5f, 0.94f});
+
+        // R2: Limestone Chimney — leafy wall alcoves & high canopy rim
+        bgFoliageRects.add(new float[]{36.0f, 2.0f, 6.5f, 7.5f, 0.92f});
+        bgFoliageRects.add(new float[]{46.0f, 8.0f, 8.5f, 7.5f, 0.96f});
+        bgFoliageRects.add(new float[]{36.0f, 14.0f, 6.5f, 6.5f, 0.94f});
+        bgFoliageRects.add(new float[]{46.5f, 19.5f, 8.0f, 5.0f, 0.96f});
+        bgFoliageRects.add(new float[]{36.0f, 27.5f, 22.0f, 5.0f, 1.0f});
+
+        // R3: Hollows Plunge & Basin — hanging canopy curtain & lush basin banks
+        bgFoliageRects.add(new float[]{58.0f, 24.0f, 5.5f, 8.5f, 0.95f});
+        bgFoliageRects.add(new float[]{69.0f, 14.5f, 13.5f, 4.5f, 1.0f});
+        bgFoliageRects.add(new float[]{85.0f, 15.0f, 23.0f, 4.0f, 1.0f});
+        bgFoliageRects.add(new float[]{69.5f, 7.5f, 6.5f, 4.5f, 0.92f});
+        bgFoliageRects.add(new float[]{81.5f, 6.0f, 7.0f, 5.0f, 0.90f});
+        bgFoliageRects.add(new float[]{98.0f, 9.0f, 10.0f, 6.0f, 0.95f});
+
+        // R4: Vine Canopy — rich overarching foliage arches & sanctuary backing
+        bgFoliageRects.add(new float[]{108.0f, 15.5f, 14.0f, 4.5f, 1.0f});
+        bgFoliageRects.add(new float[]{122.0f, 14.0f, 9.5f, 5.5f, 1.0f});
+        bgFoliageRects.add(new float[]{135.5f, 14.5f, 16.5f, 5.5f, 1.0f});
+        bgFoliageRects.add(new float[]{108.0f, 9.0f, 6.5f, 5.0f, 0.94f});
+        bgFoliageRects.add(new float[]{122.5f, 6.0f, 7.0f, 5.0f, 0.92f});
+        bgFoliageRects.add(new float[]{143.5f, 9.0f, 8.5f, 5.5f, 0.94f});
+
+        // R5: Hollows Crossing — canopy ceiling drapes & mid-sanctuary backdrop
+        bgFoliageRects.add(new float[]{152.0f, 17.5f, 16.0f, 4.5f, 0.95f});
+        bgFoliageRects.add(new float[]{172.0f, 18.0f, 14.0f, 4.0f, 0.95f});
+        bgFoliageRects.add(new float[]{190.0f, 17.5f, 16.0f, 4.5f, 0.95f});
+        bgFoliageRects.add(new float[]{152.0f, 9.0f, 6.5f, 5.5f, 0.90f});
+        bgFoliageRects.add(new float[]{175.5f, 9.0f, 8.0f, 6.5f, 0.92f});
+        bgFoliageRects.add(new float[]{198.5f, 9.0f, 7.5f, 6.0f, 0.90f});
+
+        // R6: Whispering Grotto — quiet darkened leafy alcoves framing mirror pond
+        bgFoliageRects.add(new float[]{206.0f, 12.5f, 25.0f, 4.0f, 0.76f});
+        bgFoliageRects.add(new float[]{206.0f, 8.5f, 5.5f, 4.5f, 0.72f});
+        bgFoliageRects.add(new float[]{224.5f, 4.5f, 6.5f, 6.5f, 0.74f});
+
+        // R7: Dripstone Antechamber — sparse deep-cave ceiling foliage
+        bgFoliageRects.add(new float[]{238.0f, 10.5f, 9.0f, 3.5f, 0.62f});
+        bgFoliageRects.add(new float[]{252.0f, 10.5f, 15.5f, 3.5f, 0.58f});
+
+        // R8: Wave Mantis Sanctum — restrained dark framing on outer corners (keeps center clean!)
+        bgFoliageRects.add(new float[]{270.0f, 9.5f, 6.0f, 3.0f, 0.50f});
+        bgFoliageRects.add(new float[]{298.0f, 9.5f, 6.0f, 3.0f, 0.50f});
+    }
+
     private void buildDecals() {
-        // types: 0=mushA, 1=crystalA, 2=grassA, 3=algaeA, 4=mushB, 5=crystalB
+        // types: 0=mushA, 1=crystalA, 2=grassA, 3=algaeA, 4=mushB, 5=crystalB,
+        //        6=berryVine, 7=redFlowerBush, 8=emeraldCrystalBig, 9=roseCrystal, 10=grassTuft, 11=woodBridge
         decals.clear();
-        // R1: Cenote Lake
-        decals.add(new float[]{1.8f, 4.5f, 0f});
-        decals.add(new float[]{5.8f, 4.5f, 2f});
-        decals.add(new float[]{10.0f, 3.0f, 4f});
-        decals.add(new float[]{17.4f, 3.5f, 2f});
-        decals.add(new float[]{24.0f, 4.5f, 5f});
-        decals.add(new float[]{31.8f, 2.5f, 3f});
-        // R2: Limestone Chimney
-        decals.add(new float[]{39.5f, 2.5f, 0f});
-        decals.add(new float[]{48.5f, 8.5f, 2f});
-        decals.add(new float[]{38.2f, 14.5f, 4f});
-        decals.add(new float[]{48.5f, 20.0f, 1f});
-        decals.add(new float[]{53.5f, 24.0f, 2f});
-        // R3: Hollows Plunge & Basin
-        decals.add(new float[]{71.2f, 8.0f, 3f});
-        decals.add(new float[]{84.5f, 9.5f, 5f});
-        decals.add(new float[]{101.5f, 9.5f, 2f});
-        decals.add(new float[]{104.5f, 9.5f, 0f});
-        // R4: Vine Canopy
-        decals.add(new float[]{109.5f, 9.5f, 4f});
-        decals.add(new float[]{125.5f, 9.5f, 2f});
-        decals.add(new float[]{146.0f, 9.5f, 1f});
-        decals.add(new float[]{148.5f, 9.5f, 3f});
-        // R5: Hollows Crossing
-        decals.add(new float[]{155.0f, 9.5f, 2f});
-        decals.add(new float[]{161.2f, 15.0f, 5f});
-        decals.add(new float[]{178.5f, 9.5f, 0f});
-        decals.add(new float[]{180.8f, 9.5f, 2f});
-        decals.add(new float[]{201.5f, 9.5f, 4f});
-        // R6: Whispering Grotto
-        decals.add(new float[]{208.5f, 9.5f, 3f});
-        decals.add(new float[]{218.0f, 5.0f, 0f});
-        decals.add(new float[]{226.2f, 4.5f, 4f});
-        // R7: Dripstone Antechamber
-        decals.add(new float[]{241.0f, 4.5f, 1f});
-        decals.add(new float[]{253.5f, 4.5f, 5f});
-        // R8: Wave Mantis Sanctum perches
-        decals.add(new float[]{271.8f, 5.5f, 5f});
-        decals.add(new float[]{301.2f, 5.5f, 1f});
-        // R9: Abyssal Chasm plunge lip
-        decals.add(new float[]{307.5f, 0.0f, 2f});
+        bgDecals.clear();
+        crystalPillars.clear();
+
+        // === Stacked Emerald Crystal Support Pillars (framing overhangs & doorways) ===
+        crystalPillars.add(new float[]{5.1f, 4.5f, 0.75f, 3.5f});     // R1: under west mossy overhang
+        crystalPillars.add(new float[]{33.2f, 2.5f, 0.75f, 2.0f});    // R1: east doorway frame
+        crystalPillars.add(new float[]{36.4f, 14.5f, 0.75f, 2.0f});   // R2: Tier 2 alcove frame
+        crystalPillars.add(new float[]{56.8f, 24.0f, 0.75f, 2.0f});   // R2: overlook frame
+        crystalPillars.add(new float[]{108.4f, 9.5f, 0.75f, 2.0f});   // R4: west canopy entry
+        crystalPillars.add(new float[]{150.6f, 9.5f, 0.75f, 2.0f});   // R4: east doorway frame
+        crystalPillars.add(new float[]{176.9f, 9.5f, 0.75f, 5.5f});   // R5: supporting High Canopy A2 over Mid Sanctuary
+        crystalPillars.add(new float[]{204.8f, 9.5f, 0.75f, 2.0f});   // R5: east exit frame
+        crystalPillars.add(new float[]{229.6f, 4.5f, 0.75f, 2.0f});   // R6: framing mossy exit archway
+        crystalPillars.add(new float[]{271.4f, 0.0f, 0.75f, 4.5f});   // R8: supporting west Sanctum perch
+        crystalPillars.add(new float[]{301.8f, 0.0f, 0.75f, 4.5f});   // R8: supporting east Sanctum perch
+
+        // === R1: Cenote Lake ===
+        decals.add(new float[]{1.2f, 4.5f, 7f, 0f});      // red-flower bush on west spawn bank
+        decals.add(new float[]{2.9f, 4.5f, 10f, 0f});     // grass tuft
+        decals.add(new float[]{5.5f, 4.5f, 7f, 1f});      // red-flower bush
+        decals.add(new float[]{6.8f, 4.5f, 10f, 0f});     // grass tuft
+        decals.add(new float[]{2.2f, 9.0f, 7f, 0f});      // red-flower bush atop west overhang
+        decals.add(new float[]{4.3f, 9.0f, 10f, 0f});     // grass tuft atop overhang
+        decals.add(new float[]{10.0f, 3.0f, 4f, 0f});     // mushroom B on shore step
+        bgDecals.add(new float[]{13.7f, 2.1f, 6f, 0f});   // curled red-berry vine arching over west cenote pool
+        bgDecals.add(new float[]{20.1f, 2.1f, 6f, 1f});   // curled red-berry vine arching over mid cenote pool
+        decals.add(new float[]{16.3f, 3.5f, 7f, 0f});     // red-flower bush on island 1
+        decals.add(new float[]{18.3f, 3.5f, 10f, 0f});    // grass tuft on island 1
+        decals.add(new float[]{22.9f, 4.5f, 10f, 0f});    // grass tuft on island 2
+        bgDecals.add(new float[]{24.3f, 4.4f, 9f, 0f});   // rose crystal shard accent on island 2
+        bgDecals.add(new float[]{25.4f, 4.4f, 8f, 0f});   // large emerald crystal on island 2
+        bgDecals.add(new float[]{26.6f, 3.4f, 11f, 0f});  // decorative wooden bridge trim beside east shore
+        decals.add(new float[]{30.8f, 2.5f, 7f, 0f});     // red-flower bush on east shore
+        decals.add(new float[]{32.1f, 2.5f, 10f, 0f});    // grass tuft on east shore
+
+        // === R2: Limestone Chimney ===
+        decals.add(new float[]{37.4f, 2.5f, 7f, 0f});     // red-flower bush
+        decals.add(new float[]{39.5f, 2.5f, 0f, 0f});     // mushroom A
+        bgDecals.add(new float[]{40.4f, 2.4f, 9f, 0f});   // rose crystal accent
+        decals.add(new float[]{48.0f, 8.5f, 7f, 1f});     // red-flower bush on Tier 1
+        decals.add(new float[]{49.8f, 8.5f, 10f, 0f});    // grass tuft on Tier 1
+        bgDecals.add(new float[]{51.6f, 8.4f, 8f, 0f});   // large emerald crystal on Tier 1
+        decals.add(new float[]{37.8f, 14.5f, 10f, 0f});   // grass tuft on Tier 2
+        bgDecals.add(new float[]{39.6f, 14.4f, 9f, 1f});  // rose crystal on Tier 2
+        decals.add(new float[]{48.2f, 20.0f, 7f, 0f});    // red-flower bush on Tier 3
+        bgDecals.add(new float[]{51.8f, 19.9f, 8f, 0f});  // large emerald crystal on Tier 3
+        decals.add(new float[]{52.0f, 24.0f, 10f, 0f});   // grass tuft on overlook
+        decals.add(new float[]{54.4f, 24.0f, 7f, 0f});    // red-flower bush on overlook
+
+        // === R3: Hollows Plunge & Basin ===
+        bgDecals.add(new float[]{58.6f, 23.9f, 9f, 0f});  // rose crystal on plunge lip
+        bgDecals.add(new float[]{60.0f, 18.0f, 8f, 0f});  // emerald crystal embedded along plunge wall
+        bgDecals.add(new float[]{60.0f, 12.2f, 9f, 1f});  // rose crystal along plunge shaft
+        bgDecals.add(new float[]{69.3f, 7.6f, 11f, 0f});  // wooden bridge trim at Dash launch dock
+        decals.add(new float[]{70.5f, 8.0f, 10f, 0f});    // grass tuft
+        decals.add(new float[]{71.6f, 8.0f, 7f, 0f});     // red-flower bush
+        bgDecals.add(new float[]{76.4f, 6.3f, 6f, 0f});   // curled red-berry vine over west basin water
+        bgDecals.add(new float[]{89.2f, 6.3f, 6f, 1f});   // curled red-berry vine over east basin water
+        decals.add(new float[]{83.0f, 9.5f, 7f, 0f});     // red-flower bush on mid island
+        bgDecals.add(new float[]{84.7f, 9.4f, 9f, 0f});   // rose crystal on mid island
+        decals.add(new float[]{85.8f, 9.5f, 10f, 0f});    // grass tuft on mid island
+        bgDecals.add(new float[]{97.8f, 9.1f, 11f, 0f});  // wooden bridge trim at east shore lip
+        decals.add(new float[]{100.2f, 9.5f, 7f, 1f});    // red-flower bush
+        decals.add(new float[]{102.0f, 9.5f, 10f, 0f});   // grass tuft
+        bgDecals.add(new float[]{103.6f, 9.4f, 8f, 0f});  // large emerald crystal
+        decals.add(new float[]{105.6f, 9.5f, 0f, 0f});    // mushroom A
+
+        // === R4: Vine Canopy ===
+        decals.add(new float[]{109.8f, 9.5f, 7f, 0f});    // red-flower bush on west launch
+        decals.add(new float[]{111.4f, 9.5f, 10f, 0f});   // grass tuft
+        bgDecals.add(new float[]{116.8f, 6.3f, 6f, 0f});  // curled red-berry vine over west grapple pool
+        bgDecals.add(new float[]{130.4f, 6.3f, 6f, 1f});  // curled red-berry vine over east grapple pool
+        decals.add(new float[]{124.1f, 9.5f, 7f, 0f});    // red-flower bush on Mid Sanctuary
+        decals.add(new float[]{125.5f, 9.5f, 10f, 0f});   // grass tuft
+        bgDecals.add(new float[]{126.7f, 9.4f, 9f, 0f});  // rose crystal shard
+        decals.add(new float[]{145.2f, 9.5f, 7f, 1f});    // red-flower bush on east shore
+        decals.add(new float[]{146.8f, 9.5f, 10f, 0f});   // grass tuft
+        bgDecals.add(new float[]{148.6f, 9.4f, 8f, 0f});  // large emerald crystal
+
+        // === R5: Hollows Crossing (Braided A/B — ZERO decals on spike beds!) ===
+        decals.add(new float[]{153.2f, 9.5f, 7f, 0f});    // red-flower bush on west entry
+        decals.add(new float[]{155.4f, 9.5f, 10f, 0f});   // grass tuft
+        bgDecals.add(new float[]{157.2f, 9.1f, 11f, 0f}); // wooden bridge trim
+        decals.add(new float[]{160.5f, 15.0f, 10f, 0f});  // grass tuft on High Canopy A1
+        bgDecals.add(new float[]{162.3f, 14.9f, 9f, 0f}); // rose crystal on A1
+        decals.add(new float[]{166.4f, 11.0f, 10f, 0f});  // grass tuft on B2 pillar
+        decals.add(new float[]{178.4f, 9.5f, 7f, 0f});    // red-flower bush on Mid Sanctuary
+        decals.add(new float[]{180.5f, 9.5f, 10f, 0f});   // grass tuft
+        bgDecals.add(new float[]{181.8f, 9.1f, 11f, 0f}); // wooden bridge trim
+        bgDecals.add(new float[]{181.3f, 15.9f, 8f, 0f}); // large emerald crystal on High Canopy A2
+        decals.add(new float[]{200.4f, 9.5f, 7f, 1f});    // red-flower bush on east exit
+        bgDecals.add(new float[]{202.6f, 9.4f, 9f, 0f});  // rose crystal on east exit
+
+        // === R6: Whispering Grotto ===
+        decals.add(new float[]{207.2f, 9.5f, 7f, 0f});    // red-flower bush
+        decals.add(new float[]{208.9f, 9.5f, 10f, 0f});   // grass tuft
+        decals.add(new float[]{218.0f, 5.0f, 0f, 0f});    // mushroom A beside Barrels nook
+        bgDecals.add(new float[]{222.2f, 4.4f, 6f, 1f});  // curled red-berry vine arching over mirror pond
+        decals.add(new float[]{225.8f, 4.5f, 7f, 0f});    // red-flower bush on east grotto shore
+        decals.add(new float[]{227.2f, 4.5f, 10f, 0f});   // grass tuft
+
+        // === R7: Dripstone Antechamber ===
+        bgDecals.add(new float[]{240.0f, 4.4f, 8f, 0f});  // large emerald crystal
+        bgDecals.add(new float[]{242.4f, 4.4f, 9f, 0f});  // rose crystal shard
+        bgDecals.add(new float[]{253.2f, 4.4f, 8f, 1f});  // large emerald crystal
+        bgDecals.add(new float[]{258.0f, 4.4f, 9f, 1f});  // rose crystal shard
+        decals.add(new float[]{261.2f, 3.0f, 5f, 0f});    // crystal B on stepped descent
+
+        // === R8: Wave Mantis Sanctum (perches only — arena floor kept 100% clean!) ===
+        bgDecals.add(new float[]{271.1f, 5.4f, 8f, 0f});  // large emerald crystal on west perch
+        bgDecals.add(new float[]{272.5f, 5.4f, 9f, 0f});  // rose crystal on west perch
+        bgDecals.add(new float[]{300.5f, 5.4f, 9f, 1f});  // rose crystal on east perch
+        bgDecals.add(new float[]{301.8f, 5.4f, 8f, 1f});  // large emerald crystal on east perch
+
+        // === R9: Abyssal Chasm Plunge ===
+        decals.add(new float[]{307.2f, 0.0f, 10f, 0f});   // grass tuft on plunge lip
+        bgDecals.add(new float[]{309.2f, -0.1f, 9f, 0f}); // rose crystal on plunge lip
+        bgDecals.add(new float[]{311.5f, -8.1f, 8f, 0f}); // emerald crystal on upper chasm shelf
+        bgDecals.add(new float[]{321.1f, -17.1f, 9f, 1f});// rose crystal on deep basalt shelf
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
@@ -1034,10 +1224,17 @@ public class LushCaveStage {
         batch.setColor(0.95f, 0.32f, 0.10f, 0.16f * magmaPulse);
         batch.draw(blockTexture, CHASM_MIN_X + 0.8f, CHASM_BOTTOM_Y + 11.0f, LAVA_SHAFT_WIDTH - 1.6f, 6.0f);
 
-        // 2. Render shimmering reflective cave water pools (behind terrain edges)
+        // 1b. Layered dark-emerald background foliage wall pass (BEFORE foreground terrain tiles!)
+        renderBackgroundFoliage(batch);
+
+        // 1c. Background-layer environmental storytelling props (crystal pillars, berry vines, crystals, bridge trims)
+        renderCrystalPillars(batch);
+        renderDecalList(batch, bgDecals);
+
+        // 2. Render shimmering bright aqua-cyan reflective cave water pools (behind foreground terrain edges)
         renderWaterPools(batch, blockTexture);
 
-        // 3. Render dynamic 3x3 auto-tiled Lush Caves terrain
+        // 3. Render dynamic 3x3 auto-tiled Lush Caves terrain (dual-material grass + aqua-rimmed reflection rock)
         batch.setColor(Color.WHITE);
         for (int gx = 0; gx < gridCols; gx++) {
             float wx = gridMinX + gx * TILE_UNIT;
@@ -1072,19 +1269,8 @@ public class LushCaveStage {
             batch.setColor(Color.WHITE);
         }
 
-        // 5. Render environmental decals
-        batch.setColor(Color.WHITE);
-        for (float[] d : decals) {
-            int type = (int) d[2];
-            switch (type) {
-                case 0 -> batch.draw(ReflectionTileSheets.decalMushroomA, d[0], d[1], 0.7f, 0.7f);
-                case 1 -> batch.draw(ReflectionTileSheets.decalCrystalA, d[0], d[1], 0.7f, 1.25f);
-                case 2 -> batch.draw(ReflectionTileSheets.decalGrassA, d[0], d[1], 0.95f, 0.95f);
-                case 3 -> batch.draw(ReflectionTileSheets.decalAlgaeA, d[0], d[1], 0.95f, 1.05f);
-                case 4 -> batch.draw(ReflectionTileSheets.decalMushroomB, d[0], d[1], 0.75f, 0.75f);
-                default -> batch.draw(ReflectionTileSheets.decalCrystalB, d[0], d[1], 0.8f, 1.0f);
-            }
-        }
+        // 5. Render foreground surface decals (red-flower bushes, grass tufts, mushrooms)
+        renderDecalList(batch, decals);
 
         // 6. Render crisp crystal spikes (R5 Hollows Crossing only)
         batch.setColor(0.95f, 0.42f, 0.48f, 1.0f);
@@ -1099,6 +1285,72 @@ public class LushCaveStage {
         batch.setColor(Color.WHITE);
     }
 
+    private void renderBackgroundFoliage(SpriteBatch batch) {
+        Texture foliage = ReflectionTileSheets.bgFoliageTile;
+        if (foliage == null) return;
+        for (float[] r : bgFoliageRects) {
+            float x = r[0];
+            float y = r[1];
+            float w = r[2];
+            float h = r[3];
+            float light = r[4];
+            batch.setColor(light * 0.88f, light * 0.96f, light * 0.90f, 0.94f);
+            // 16 px/world-unit exact pixel density with Repeat X/Y tiling
+            int srcW = Math.max(1, Math.round(w * 16f));
+            int srcH = Math.max(1, Math.round(h * 16f));
+            batch.draw(foliage, x, y, w, h, 0, 0, srcW, srcH, false, false);
+        }
+        batch.setColor(Color.WHITE);
+    }
+
+    private void renderCrystalPillars(SpriteBatch batch) {
+        Texture pillar = ReflectionTileSheets.decalCrystalPillar;
+        if (pillar == null) return;
+        batch.setColor(Color.WHITE);
+        for (float[] p : crystalPillars) {
+            float x = p[0];
+            float y = p[1];
+            float w = p[2];
+            float totalH = p[3];
+            float segH = 2.0f; // 12x32 @ 16px/u = 0.75u x 2.0u
+            float curY = y;
+            while (curY < y + totalH - 0.05f) {
+                float drawH = Math.min(segH, (y + totalH) - curY);
+                int srcH = Math.max(1, Math.round((drawH / segH) * pillar.getHeight()));
+                batch.draw(pillar, x, curY, w, drawH, 0, pillar.getHeight() - srcH, pillar.getWidth(), srcH, false, false);
+                curY += drawH;
+            }
+        }
+    }
+
+    private void renderDecalList(SpriteBatch batch, List<float[]> list) {
+        batch.setColor(Color.WHITE);
+        for (float[] d : list) {
+            int type = (int) d[2];
+            boolean flipX = d.length > 3 && d[3] > 0.5f;
+            Texture tex;
+            float w;
+            float h;
+            switch (type) {
+                case 0 -> { tex = ReflectionTileSheets.decalMushroomA;         w = 0.7f;   h = 0.7f; }
+                case 1 -> { tex = ReflectionTileSheets.decalCrystalA;          w = 0.7f;   h = 1.25f; }
+                case 2 -> { tex = ReflectionTileSheets.decalGrassA;            w = 0.95f;  h = 0.95f; }
+                case 3 -> { tex = ReflectionTileSheets.decalAlgaeA;            w = 0.95f;  h = 1.05f; }
+                case 4 -> { tex = ReflectionTileSheets.decalMushroomB;         w = 0.75f;  h = 0.75f; }
+                case 5 -> { tex = ReflectionTileSheets.decalCrystalB;          w = 0.8f;   h = 1.0f; }
+                case 6 -> { tex = ReflectionTileSheets.decalBerryVine;         w = 1.5f;   h = 1.5f; }
+                case 7 -> { tex = ReflectionTileSheets.decalRedFlowerBush;     w = 1.25f;  h = 1.0f; }
+                case 8 -> { tex = ReflectionTileSheets.decalEmeraldCrystalBig; w = 1.125f; h = 1.75f; }
+                case 9 -> { tex = ReflectionTileSheets.decalRoseCrystal;       w = 1.0f;   h = 1.625f; }
+                case 10 -> { tex = ReflectionTileSheets.decalGrassTuft;        w = 1.0f;   h = 0.5f; }
+                case 11 -> { tex = ReflectionTileSheets.decalWoodBridge;       w = 1.5f;   h = 0.5f; }
+                default -> { tex = ReflectionTileSheets.decalCrystalB;         w = 0.8f;   h = 1.0f; }
+            }
+            if (tex == null) continue;
+            batch.draw(tex, d[0], d[1], w, h, 0, 0, tex.getWidth(), tex.getHeight(), flipX, false);
+        }
+    }
+
     private void renderTiledGate(SpriteBatch batch, Rectangle b, Color tint) {
         batch.setColor(tint);
         int rows = Math.max(1, Math.round(b.height / Math.max(1.0f, b.width)));
@@ -1111,32 +1363,60 @@ public class LushCaveStage {
 
     private void renderWaterPools(SpriteBatch batch, Texture blockTexture) {
         for (WaterPool pool : waterPools) {
-            // Deep translucent forest-jade water body
-            batch.setColor(0.06f, 0.24f, 0.28f, 0.78f);
+            // Vibrant translucent aqua-cyan reflective water body (matching Celeste Ch. 6 water!)
+            batch.setColor(0.11f, 0.56f, 0.74f, 0.74f);
             batch.draw(blockTexture, pool.x, pool.y, pool.width, pool.height);
 
-            // Soft teal-emerald reflective surface band
+            // Brighter upper aqua water band for crystalline shallow depth
+            float upperH = Math.min(pool.height * 0.55f, 0.85f);
+            batch.setColor(0.26f, 0.80f, 0.92f, 0.48f);
+            batch.draw(blockTexture, pool.x, pool.y + pool.height - upperH, pool.width, upperH);
+
+            // Animated diagonal light caustics sweeping gently across the water body
+            int causticCount = Math.max(3, (int) (pool.width / 2.2f));
+            for (int c = 0; c < causticCount; c++) {
+                float drift = (waterTime * 0.55f + c * 1.37f) % 1.0f;
+                float baseCx = pool.x + ((c + drift * 0.55f) / causticCount) * (pool.width - 0.8f);
+                float shimmer = 0.55f + 0.45f * MathUtils.sin(waterTime * 2.4f + c * 1.9f);
+                int steps = 4;
+                float sliceH = Math.max(0.12f, (pool.height - 0.16f) / steps);
+                for (int s = 0; s < steps; s++) {
+                    float sx = baseCx - s * 0.16f;
+                    float sy = pool.y + pool.height - 0.16f - (s + 1) * sliceH;
+                    if (sx < pool.x + 0.06f || sx + 0.45f > pool.x + pool.width - 0.06f || sy < pool.y + 0.04f) {
+                        continue;
+                    }
+                    float a = (0.28f - s * 0.05f) * shimmer;
+                    batch.setColor(0.72f, 0.98f, 1.0f, Math.max(0.05f, a));
+                    batch.draw(blockTexture, sx, sy, 0.42f + (s % 2) * 0.14f, sliceH);
+                }
+            }
+
+            // Crisp bright foam surface line with subtle aqua-white wave highlights
             float surfaceY = pool.y + pool.height - 0.14f;
-            batch.setColor(0.32f, 0.82f, 0.74f, 0.62f);
+            batch.setColor(0.62f, 0.96f, 1.0f, 0.88f);
             batch.draw(blockTexture, pool.x, surfaceY, pool.width, 0.14f);
+            batch.setColor(0.92f, 1.0f, 1.0f, 0.94f);
+            batch.draw(blockTexture, pool.x, surfaceY + 0.08f, pool.width, 0.06f);
 
             // Animated horizontal Reflection-style shimmer ripples
             int rippleRows = Math.max(2, (int) (pool.height * 2.2f));
             for (int r = 0; r < rippleRows; r++) {
-                float ry = surfaceY - 0.28f - r * 0.36f;
-                if (ry < pool.y + 0.1f) break;
-                float phase = waterTime * (1.4f + r * 0.35f) + pool.x;
-                int segments = Math.max(2, (int) (pool.width / 2.6f));
+                float ry = surfaceY - 0.24f - r * 0.34f;
+                if (ry < pool.y + 0.08f) break;
+                float phase = waterTime * (1.5f + r * 0.35f) + pool.x;
+                int segments = Math.max(2, (int) (pool.width / 2.4f));
                 for (int s = 0; s < segments; s++) {
-                    float segW = 0.75f + 0.45f * MathUtils.sin(phase + s * 1.9f);
+                    float segW = 0.80f + 0.45f * MathUtils.sin(phase + s * 1.9f);
                     float rx = pool.x + ((s + 0.5f) / segments) * (pool.width - segW)
                              + MathUtils.sin(phase * 0.8f + s) * 0.35f;
                     rx = MathUtils.clamp(rx, pool.x + 0.1f, pool.x + pool.width - segW - 0.1f);
-                    float alpha = (0.36f - r * 0.06f) * (0.65f + 0.35f * MathUtils.cos(phase + s * 2.1f));
-                    batch.setColor(0.75f, 0.96f, 0.78f, Math.max(0.06f, alpha));
+                    float alpha = (0.44f - r * 0.08f) * (0.65f + 0.35f * MathUtils.cos(phase + s * 2.1f));
+                    batch.setColor(0.84f, 0.99f, 1.0f, Math.max(0.08f, alpha));
                     batch.draw(blockTexture, rx, ry, segW, 0.07f);
                 }
             }
         }
+        batch.setColor(Color.WHITE);
     }
 }

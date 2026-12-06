@@ -48,10 +48,11 @@ public class CaveAtmosphereRenderer {
     private final Color tmpColor = new Color();
     private final Color tmpColor2 = new Color();
 
-    // Lush Mossy Caverns vine & magma transition colors
-    private final Color vineColor = new Color(0.14f, 0.44f, 0.28f, 0.88f);
-    private final Color vineTipColor = new Color(0.46f, 0.90f, 0.58f, 0.92f);
-    private final Color berryGlow = new Color(0.94f, 0.92f, 0.50f, 0.92f);
+    // Lush Cavern hanging vine & berry colors (crimson + golden cave berries)
+    private final Color vineColor = new Color(0.10f, 0.36f, 0.20f, 0.90f);
+    private final Color vineTipColor = new Color(0.24f, 0.62f, 0.32f, 0.92f);
+    private final Color berryGlow = new Color(0.98f, 0.88f, 0.46f, 0.92f);
+    private final Color berryCrimson = new Color(0.92f, 0.18f, 0.26f, 0.94f);
 
     public void update(float dt) {
         time += dt;
@@ -74,17 +75,25 @@ public class CaveAtmosphereRenderer {
         float plungeBlend = MathUtils.clamp(stage.getPlungeAtmosphereBlend(camX, camY), 0f, 1f);
         float lushFactor = MathUtils.clamp((1f - plungeBlend * 0.90f) * (1f - bossBlend * 0.35f), 0f, 1f);
 
-        // 1. Drifting bioluminescent moss spores (all lush cave rooms, fading in deep magma plunge)
+        // 1. Drifting sunlit amber motes, rose crystal specks & emerald spores (fading in deep magma plunge)
         if (lushFactor > 0.08f) {
             sporeAccum += dt * (15.0f * lushFactor);
             while (sporeAccum >= 1.0f) {
                 sporeAccum -= 1.0f;
                 float sx = MathUtils.random(left, right);
                 float sy = MathUtils.random(bottom, top);
-                boolean teal = MathUtils.randomBoolean(0.65f);
-                Color col = teal
-                        ? new Color(0.28f, 0.94f, 0.70f, MathUtils.random(0.35f, 0.65f) * lushFactor)
-                        : new Color(0.62f, 0.98f, 0.56f, MathUtils.random(0.28f, 0.54f) * lushFactor);
+                float roll = MathUtils.random();
+                Color col;
+                if (roll < 0.48f) {
+                    // Warm golden sunlit cavern dust
+                    col = new Color(1.00f, 0.86f, 0.46f, MathUtils.random(0.32f, 0.60f) * lushFactor);
+                } else if (roll < 0.72f) {
+                    // Delicate rose-pink crystal glint (matches reference floating pink specks)
+                    col = new Color(1.00f, 0.58f, 0.78f, MathUtils.random(0.30f, 0.56f) * lushFactor);
+                } else {
+                    // Cool aqua-emerald cave spore
+                    col = new Color(0.36f, 0.96f, 0.78f, MathUtils.random(0.30f, 0.58f) * lushFactor);
+                }
                 particles.emitSpore(
                         sx, sy,
                         MathUtils.random(-0.35f, 0.35f),
@@ -357,39 +366,39 @@ public class CaveAtmosphereRenderer {
         float bossBlend = (stage != null) ? MathUtils.clamp(stage.getBossAtmosphereBlend(camX, camY), 0f, 1f) : 0f;
         float plungeBlend = (stage != null) ? MathUtils.clamp(stage.getPlungeAtmosphereBlend(camX, camY), 0f, 1f) : 0f;
 
-        // --- Layer 1: bg0 @ 0.02 X/Y parallax (Deep Lush Cenote Atmosphere) ---
+        // --- Layer 1: bg0 @ 0.02 X/Y parallax (Warm Golden-Amber Sunlit Cenote Atmosphere) ---
         computeBackdropTint(tmpColor, bossBlend, plungeBlend, 1.0f);
         batch.setColor(tmpColor);
         drawParallaxLayer(batch, LushCaveParallaxTextures.bg0, camX, camY, left, right, bottom, top,
                 viewW * 1.25f, viewH * 1.45f, 0.02f, 0.02f, 0f, 0f, false);
 
-        // --- Layer 2: bg1 @ 0.10 X/Y parallax (Far Limestone Arches & Karst Columns) ---
-        computeBackdropTint(tmpColor, bossBlend, plungeBlend, 0.84f);
-        // Slightly darken far arches in boss sanctum for crisp foreground silhouette separation
-        tmpColor.r *= (1f - 0.18f * bossBlend);
+        // --- Layer 2: bg1 @ 0.10 X/Y parallax (Cavern Silhouettes & Giant Burgundy Crystal Clusters) ---
+        computeBackdropTint(tmpColor, bossBlend, plungeBlend, 0.94f);
+        // Deepen far crystal silhouettes in boss sanctum for crisp foreground separation
+        tmpColor.r *= (1f - 0.16f * bossBlend);
         tmpColor.g *= (1f - 0.22f * bossBlend);
-        tmpColor.b *= (1f - 0.15f * bossBlend);
+        tmpColor.b *= (1f - 0.12f * bossBlend);
         batch.setColor(tmpColor);
         drawParallaxLayer(batch, LushCaveParallaxTextures.bg1, camX, camY, left, right, bottom, top,
                 viewW * 1.18f, viewH * 1.38f, 0.10f, 0.10f, 0f, 0f, false);
 
-        // --- Layer 3: fx0 far @ 0.30 X/Y parallax (Additive Slow Bioluminescent Mist) ---
+        // --- Layer 3: fx0 far @ 0.30 X/Y parallax (Additive Warm Sunlit Dust & Mist) ---
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
-        computeMistTint(tmpColor, bossBlend, plungeBlend, 0.20f);
+        computeMistTint(tmpColor, bossBlend, plungeBlend, 0.16f);
         batch.setColor(tmpColor);
         drawParallaxLayer(batch, LushCaveParallaxTextures.fx0, camX, camY, left, right, bottom, top,
                 viewW * 1.15f, viewH * 1.15f, 0.30f, 0.30f, time * 0.55f, time * 0.08f, true);
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 
-        // --- Layer 4: bg2 @ 0.20 X/Y parallax (Midground Pillars, Vines & Glow Moss) ---
+        // --- Layer 4: bg2 @ 0.20 X/Y parallax (Deep Forest-Emerald Canopy Arches & Vines) ---
         computeBackdropTint(tmpColor, bossBlend, plungeBlend, 0.98f);
         batch.setColor(tmpColor);
         drawParallaxLayer(batch, LushCaveParallaxTextures.bg2, camX, camY, left, right, bottom, top,
                 viewW * 1.18f, viewH * 1.38f, 0.20f, 0.20f, 0f, 0f, false);
 
-        // --- Layer 5: fx0 near @ 0.30 X/Y parallax (Additive Faster Bioluminescent Mist in front of bg2) ---
+        // --- Layer 5: fx0 near @ 0.30 X/Y parallax (Additive Near Sunlit Mist in front of bg2) ---
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
-        computeMistTint(tmpColor, bossBlend, plungeBlend, 0.28f);
+        computeMistTint(tmpColor, bossBlend, plungeBlend, 0.22f);
         batch.setColor(tmpColor);
         drawParallaxLayer(batch, LushCaveParallaxTextures.fx0, camX, camY, left, right, bottom, top,
                 viewW * 1.15f, viewH * 1.15f, 0.30f, 0.30f, time * 1.15f + 5.2f, time * 0.18f + 2.4f, true);
@@ -513,8 +522,8 @@ public class CaveAtmosphereRenderer {
             if (maxX < left || minX > right || ray.topY < bottom || ray.bottomY > top) continue;
 
             float pulse = (0.075f + 0.03f * MathUtils.sin(time * 0.9f + i * 1.4f)) * rayFade * ray.intensity;
-            Color topCol = new Color(0.84f, 0.97f, 0.76f, pulse * 1.35f);
-            Color botCol = new Color(0.70f, 0.92f, 0.72f, 0.0f);
+            Color topCol = new Color(1.00f, 0.88f, 0.54f, pulse * 1.35f);
+            Color botCol = new Color(0.96f, 0.78f, 0.42f, 0.0f);
 
             float x1 = ray.topX;
             float x2 = ray.topX + ray.width;
@@ -662,10 +671,12 @@ public class CaveAtmosphereRenderer {
                     batch.setColor(base.r, base.g, base.b, base.a * vineAlphaScale);
                     batch.draw(whitePixel, vx + sway, segY, 0.11f, segH + 0.03f);
 
-                    // Occasional glowing lush cave-berry hanging from tip
+                    // Alternating crimson cave berries & golden glow-berries hanging from vine tips
                     if (s == segments - 1 && (Math.abs(i) % 2 == 0)) {
-                        float glowPulse = 0.72f + 0.28f * MathUtils.sin(time * 2.6f + i * 1.3f);
-                        batch.setColor(berryGlow.r, berryGlow.g, berryGlow.b, berryGlow.a * vineAlphaScale * glowPulse);
+                        boolean crimson = (Math.abs(i) % 4 == 0);
+                        Color berryCol = crimson ? berryCrimson : berryGlow;
+                        float glowPulse = crimson ? 0.92f : (0.72f + 0.28f * MathUtils.sin(time * 2.6f + i * 1.3f));
+                        batch.setColor(berryCol.r, berryCol.g, berryCol.b, berryCol.a * vineAlphaScale * glowPulse);
                         batch.draw(whitePixel, vx + sway - 0.05f, segY - 0.08f, 0.21f, 0.21f);
                     }
                 }
@@ -689,8 +700,8 @@ public class CaveAtmosphereRenderer {
             if (maxX < left || minX > right || ray.topY < bottom || ray.bottomY > top) continue;
 
             float pulse = (0.085f + 0.028f * MathUtils.sin(time * 0.95f + i * 1.4f)) * rayFade * ray.intensity;
-            tmpColor.set(0.84f, 0.98f, 0.78f, MathUtils.clamp(pulse * 1.35f, 0f, 0.22f));
-            tmpColor2.set(0.65f, 0.94f, 0.74f, 0.0f);
+            tmpColor.set(1.00f, 0.88f, 0.52f, MathUtils.clamp(pulse * 1.35f, 0f, 0.22f));
+            tmpColor2.set(0.95f, 0.74f, 0.36f, 0.0f);
 
             float x1 = ray.topX;
             float x2 = ray.topX + ray.width;
@@ -699,9 +710,9 @@ public class CaveAtmosphereRenderer {
 
             drawSlantedGradientQuad(batch, whitePixel, x4, ray.bottomY, x3, ray.bottomY, x2, ray.topY, x1, ray.topY, tmpColor2, tmpColor);
 
-            // Narrower brighter inner sunbeam core for crisp cenote depth
+            // Narrower brighter golden-honey inner sunbeam core for crisp cenote depth
             float coreInset = ray.width * 0.26f;
-            tmpColor.set(1.0f, 0.96f, 0.76f, MathUtils.clamp(pulse * 0.85f, 0f, 0.14f));
+            tmpColor.set(1.00f, 0.96f, 0.78f, MathUtils.clamp(pulse * 0.90f, 0f, 0.15f));
             drawSlantedGradientQuad(
                     batch, whitePixel,
                     x4 + coreInset, ray.bottomY,
@@ -736,27 +747,28 @@ public class CaveAtmosphereRenderer {
     }
 
     private void computeBackdropTint(Color out, float bossBlend, float plungeBlend, float alpha) {
-        // Lush Caves baseline -> deepened boss sanctum obsidian-teal -> warm Abyssal Plunge magma ember glow
-        float r = MathUtils.lerp(1.00f, 0.58f, bossBlend);
-        float g = MathUtils.lerp(1.00f, 0.64f, bossBlend);
-        float b = MathUtils.lerp(1.00f, 0.72f, bossBlend);
+        // R1-R5 sunlit warm golden-amber + burgundy + emerald -> R6-R8 cool deepened twilight-indigo boss shadows
+        // -> R9 fiery volcanic magma-orange plunge glow
+        float r = MathUtils.lerp(1.00f, 0.42f, bossBlend);
+        float g = MathUtils.lerp(1.00f, 0.48f, bossBlend);
+        float b = MathUtils.lerp(1.00f, 0.70f, bossBlend);
 
         r = MathUtils.lerp(r, 1.00f, plungeBlend);
-        g = MathUtils.lerp(g, 0.44f, plungeBlend);
-        b = MathUtils.lerp(b, 0.28f, plungeBlend);
+        g = MathUtils.lerp(g, 0.46f, plungeBlend);
+        b = MathUtils.lerp(b, 0.24f, plungeBlend);
 
         out.set(MathUtils.clamp(r, 0f, 1f), MathUtils.clamp(g, 0f, 1f), MathUtils.clamp(b, 0f, 1f), alpha);
     }
 
     private void computeMistTint(Color out, float bossBlend, float plungeBlend, float baseAlpha) {
-        // Emerald-jade spore mist -> subdued cool teal in boss -> glowing amber-crimson heat haze in plunge
-        float r = MathUtils.lerp(0.68f, 0.45f, bossBlend);
-        float g = MathUtils.lerp(1.00f, 0.72f, bossBlend);
-        float b = MathUtils.lerp(0.84f, 0.76f, bossBlend);
+        // Warm golden-honey sunlit dust haze -> cool sapphire-teal boss mist -> volcanic ember heat haze
+        float r = MathUtils.lerp(1.00f, 0.40f, bossBlend);
+        float g = MathUtils.lerp(0.84f, 0.62f, bossBlend);
+        float b = MathUtils.lerp(0.52f, 0.88f, bossBlend);
 
         r = MathUtils.lerp(r, 1.00f, plungeBlend);
-        g = MathUtils.lerp(g, 0.48f, plungeBlend);
-        b = MathUtils.lerp(b, 0.22f, plungeBlend);
+        g = MathUtils.lerp(g, 0.46f, plungeBlend);
+        b = MathUtils.lerp(b, 0.20f, plungeBlend);
 
         out.set(r, g, b, baseAlpha);
     }

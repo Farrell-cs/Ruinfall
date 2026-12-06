@@ -9,9 +9,11 @@ import com.badlogic.gdx.math.MathUtils;
  * Purely programmatic crisp pixel-art textures for Stage 1 (Lush Caves),
  * generated via LibGDX {@link Pixmap} with Nearest-neighbor filtering.
  *
- * Replaces Celeste Chapter 6's fiery orange/burgundy canyon backdrops with a
- * deep subterranean mossy cenote & bioluminescent limestone cavern palette,
- * plus crisp 16x16 Dash Crystal and Tutorial Cave Frog sprites.
+ * Delivers Celeste Chapter 6's iconic high-contrast warm-vs-cool cavern aesthetic:
+ * warm golden-amber / honey-ochre sunlit cenote haze (bg0), layered cavern arches with
+ * giant diagonal burgundy/plum crystal clusters (bg1), deep forest-emerald leafy canopy
+ * silhouettes & hanging vines (bg2), sunlit dust & spore mist (fx0), plus crisp 16x16
+ * Dash Crystal and Tutorial Cave Frog sprites.
  */
 public final class LushCaveParallaxTextures {
 
@@ -82,25 +84,29 @@ public final class LushCaveParallaxTextures {
     public static Texture getFrogHop() { ensureLoaded(); return frogHop; }
 
     // -------------------------------------------------------------------------
-    // 1. BG0: Deep Mossy Cavern Atmosphere + Distant Sunlit Cenote Openings (320x180)
+    // 1. BG0: Warm Golden-Amber / Honey-Ochre Sunlit Cenote Cavern Glow (320x180)
     // -------------------------------------------------------------------------
     private static Texture buildBg0CavernAtmosphere() {
         final int w = 320;
         final int h = 180;
         Pixmap pm = new Pixmap(w, h, Pixmap.Format.RGBA8888);
 
-        // 6-stop Lush Cenote depth palette (top sunlit jade-teal haze -> deep slate-teal abyss)
+        // Rich warm golden-amber / honey-ochre cavern sky transitioning from burnt-sienna
+        // upper vault -> luminous honey-gold sunlit opening -> warm olive-teal subterranean depths
         Color[] stops = {
-                Color.valueOf("21564a"), // y = 0 (upper cenote glow)
-                Color.valueOf("18423c"),
-                Color.valueOf("113031"),
-                Color.valueOf("0c2226"),
-                Color.valueOf("08181c"),
-                Color.valueOf("051013")  // y = 179 (deep wet subterranean abyss)
+                Color.valueOf("542024"), // y = 0   (warm deep sienna-plum ceiling haze)
+                Color.valueOf("9c3c28"), // upper terracotta glow
+                Color.valueOf("d66e2c"), // warm amber sunset canyon
+                Color.valueOf("f0a338"), // rich honey-ochre sunlit heart
+                Color.valueOf("f7c954"), // luminous golden sunlit cavern center
+                Color.valueOf("d4983f"), // lower golden-ochre transition
+                Color.valueOf("736339"), // warm mossy-olive lower haze
+                Color.valueOf("2d423c")  // y = 179 (deep warm olive-teal cavern floor depth)
         };
-        Color cenoteWarm = Color.valueOf("4a9478");
-        Color cenoteBright = Color.valueOf("79c49c");
-        Color ceilingVault = Color.valueOf("061316");
+        Color sunGold = Color.valueOf("fde276");
+        Color sunCream = Color.valueOf("fff3b0");
+        Color ceilingVault = Color.valueOf("36121b");
+        Color warmCloud = Color.valueOf("f5b247");
 
         Color tmp = new Color();
         for (int y = 0; y < h; y++) {
@@ -108,15 +114,22 @@ public final class LushCaveParallaxTextures {
             for (int x = 0; x < w; x++) {
                 float tx = x / (float) w;
 
-                // Subtle cenote skylight domes centered around x=96 and x=240
-                float d1 = Math.abs(x - 96f) / 68f;
-                float d2 = Math.abs(x - 242f) / 56f;
-                float dome = Math.max(
-                        Math.max(0f, 1f - d1 * d1) * Math.max(0f, 1f - ty * 1.45f),
-                        Math.max(0f, 1f - d2 * d2) * Math.max(0f, 1f - ty * 1.65f) * 0.85f
-                );
+                // Two luminous golden sunlit cenote openings (seamless X via wrappedDelta)
+                float dx1 = wrappedDelta(x, 102, w) / 82f;
+                float dy1 = (y - 98f) / 64f;
+                float dome1 = Math.max(0f, 1f - (dx1 * dx1 + dy1 * dy1));
 
-                // Quantized pixel-art ordered dither across stops
+                float dx2 = wrappedDelta(x, 252, w) / 72f;
+                float dy2 = (y - 84f) / 58f;
+                float dome2 = Math.max(0f, 1f - (dx2 * dx2 + dy2 * dy2)) * 0.92f;
+
+                float dome = Math.max(dome1, dome2);
+
+                // Subtle diagonal warm sunlight shafts cutting across the cavern
+                float shaftCoord = tx * MathUtils.PI2 * 2f + ty * 2.1f;
+                float shaft = Math.max(0f, MathUtils.sin(shaftCoord)) * Math.max(0f, 1f - Math.abs(ty - 0.48f) * 1.9f);
+
+                // Quantized pixel-art ordered Bayer dithering across stops
                 float scaled = MathUtils.clamp(ty * (stops.length - 1), 0f, stops.length - 1.001f);
                 int idx = (int) scaled;
                 float frac = scaled - idx;
@@ -124,35 +137,39 @@ public final class LushCaveParallaxTextures {
                 int pick = (frac > bayer && idx < stops.length - 1) ? idx + 1 : idx;
                 tmp.set(stops[pick]);
 
-                // Blend soft diffuse cenote haze into upper opening domes (dithered)
-                if (dome > 0.08f) {
-                    float hazeAmt = MathUtils.clamp(dome * 0.72f, 0f, 0.72f);
-                    if (hazeAmt > bayer * 0.65f) {
-                        tmp.lerp(cenoteWarm, 0.36f * dome);
+                // Warm sunlit cenote bloom (dithered pixel-art transition)
+                if (dome > 0.06f) {
+                    if (dome * 0.85f > bayer * 0.65f) {
+                        tmp.lerp(sunGold, MathUtils.clamp(0.55f * dome, 0f, 0.68f));
                     }
-                    if (dome > 0.52f && (dome - 0.52f) * 2.1f > bayer) {
-                        tmp.lerp(cenoteBright, 0.28f);
+                    if (dome > 0.54f && (dome - 0.54f) * 2.1f > bayer) {
+                        tmp.lerp(sunCream, 0.42f);
                     }
                 }
 
-                // Very distant soft cavern dome ceiling silhouette framing the cenote openings
-                float ceilingEdge = 16f
-                        + 11f * MathUtils.cos(tx * MathUtils.PI2 * 2f + 0.4f)
-                        + 5f * MathUtils.sin(tx * MathUtils.PI2 * 5f)
-                        - dome * 15f;
+                // Soft warm cloud/haze bands drifting through the honey-gold sky
+                float bandWave = MathUtils.sin(tx * MathUtils.PI2 * 3f + ty * 5.2f)
+                        + 0.5f * MathUtils.cos(tx * MathUtils.PI2 * 5f - ty * 3.1f);
+                if (ty > 0.25f && ty < 0.78f && bandWave > 0.75f) {
+                    if ((bandWave - 0.75f) * 0.65f > bayer * 0.75f) {
+                        tmp.lerp(warmCloud, 0.24f);
+                    }
+                }
+
+                // Diagonal sunbeam lift
+                if (shaft > 0.35f && (shaft - 0.35f) * 0.9f > bayer) {
+                    tmp.lerp(sunGold, 0.22f);
+                }
+
+                // Very distant warm-plum cavern ceiling arch framing top edge
+                float ceilingEdge = 15f
+                        + 9f * MathUtils.cos(tx * MathUtils.PI2 * 2f + 0.4f)
+                        + 4f * MathUtils.sin(tx * MathUtils.PI2 * 5f)
+                        - dome * 12f;
                 if (y < ceilingEdge) {
-                    float depth = (ceilingEdge - y) / 6f;
+                    float depth = (ceilingEdge - y) / 5f;
                     if (depth > 1f || depth > bayer) {
                         tmp.set(ceilingVault);
-                    }
-                }
-
-                // Subtle distant horizontal mist shelf near lower third
-                float mistDist = Math.abs(ty - 0.76f) * 7.5f;
-                if (mistDist < 1f) {
-                    float m = (1f - mistDist) * 0.22f * (0.7f + 0.3f * MathUtils.sin(tx * MathUtils.PI2 * 3f));
-                    if (m > bayer * 0.45f) {
-                        tmp.lerp(cenoteWarm, 0.16f);
                     }
                 }
 
@@ -161,13 +178,26 @@ public final class LushCaveParallaxTextures {
             }
         }
 
+        // Tiny warm sunlit dust specks suspended in the amber glow (like Celeste Ch. 6)
+        int seed = 4242;
+        Color speckBright = Color.valueOf("fff4c2");
+        Color speckRose = Color.valueOf("ff9cb8");
+        for (int i = 0; i < 28; i++) {
+            seed = seed * 1664525 + 1013904223;
+            int sx = ((seed >>> 16) & 0x7fff) % w;
+            seed = seed * 1664525 + 1013904223;
+            int sy = 26 + (((seed >>> 16) & 0x7fff) % (h - 56));
+            pm.setColor((i % 4 == 0) ? speckRose : speckBright);
+            pm.drawPixel(sx, sy);
+        }
+
         Texture tex = toNearestTexture(pm, true, false);
         pm.dispose();
         return tex;
     }
 
     // -------------------------------------------------------------------------
-    // 2. BG1: Far Mossy Limestone Cavern Arches & Stalactite Ribs (320x180, tileable X)
+    // 2. BG1: Layered Cavern Silhouettes + Giant Diagonal Burgundy/Plum Crystals (320x180, tileable X)
     // -------------------------------------------------------------------------
     private static Texture buildBg1FarLimestoneArches() {
         final int w = 320;
@@ -176,40 +206,35 @@ public final class LushCaveParallaxTextures {
         pm.setColor(0, 0, 0, 0);
         pm.fill();
 
-        Color rockDark = Color.valueOf("091b1f");
-        Color rockMid = Color.valueOf("0f282b");
-        Color rockLit = Color.valueOf("173a39");
-        Color mossRim = Color.valueOf("215145");
-        Color mistLow = new Color(0.14f, 0.36f, 0.34f, 0.34f);
+        // Warm deep-plum / umber cavern silhouettes so they sit harmoniously in the amber light
+        Color rockDark = Color.valueOf("3a1221");
+        Color rockMid = Color.valueOf("571c2b");
+        Color rockLit = Color.valueOf("7c2d35");
+        Color rimWarm = Color.valueOf("b5523b");
+        Color mistLow = new Color(0.95f, 0.72f, 0.36f, 0.24f);
 
-        // Precompute periodic ceiling arch, floor karst ridge, and 3 distant pillars (seamless X)
+        // Precompute periodic jagged cavern ceiling arches & far terraced canyon floor (seamless X)
         float[] ceilY = new float[w];
         float[] floorY = new float[w];
         for (int x = 0; x < w; x++) {
             float a = (x / (float) w) * MathUtils.PI2;
-            // Vaulted ceiling with hanging stalactite ribs
-            float arch = 28f
-                    + 15f * MathUtils.sin(a * 2f + 0.3f)
-                    + 8f * MathUtils.cos(a * 4f - 0.8f)
+            float arch = 24f
+                    + 16f * MathUtils.sin(a * 2f + 0.35f)
+                    + 9f * MathUtils.cos(a * 4f - 0.7f)
                     + 4f * MathUtils.sin(a * 9f + 1.1f);
-            // Sharp pixel stalactite teeth on high-frequency ridges
-            float tooth = Math.max(0f, MathUtils.sin(a * 17f + 0.5f) * MathUtils.cos(a * 7f)) * 12f;
-            ceilY[x] = MathUtils.clamp(arch + tooth, 10f, 74f);
+            float tooth = Math.max(0f, MathUtils.sin(a * 15f + 0.4f) * MathUtils.cos(a * 6f)) * 14f;
+            ceilY[x] = MathUtils.clamp(arch + tooth, 8f, 68f);
 
-            // Distant terraced mossy limestone floor horizon
-            float terrace = 142f
-                    + 11f * MathUtils.cos(a * 2f - 0.6f)
-                    + 6f * MathUtils.sin(a * 5f + 0.9f)
-                    + 3f * MathUtils.cos(a * 11f);
-            // Slight stepping quantization for limestone strata look
+            float terrace = 148f
+                    + 11f * MathUtils.cos(a * 2f - 0.5f)
+                    + 6f * MathUtils.sin(a * 5f + 0.8f);
             floorY[x] = Math.round(terrace / 3f) * 3f;
         }
 
-        // Far cave column anchors (x center, half-width)
+        // Distant sculpted canyon ribs / stalactite buttresses
         int[][] columns = {
-                {46, 13},
-                {154, 17},
-                {264, 12}
+                {42, 11},
+                {206, 14}
         };
 
         for (int x = 0; x < w; x++) {
@@ -217,16 +242,15 @@ public final class LushCaveParallaxTextures {
             int cEnd = (int) ceilY[x];
             int fStart = (int) floorY[x];
 
-            // Check column membership with organic rock wobble
             boolean inCol = false;
             float colShade = 0f;
             for (int[] col : columns) {
                 int dx = wrappedDelta(x, col[0], w);
-                float wobble = MathUtils.sin((x * 0.12f) + col[0]) * 1.5f;
+                float wobble = MathUtils.sin((x * 0.14f) + col[0]) * 1.6f;
                 int halfW = col[1];
                 if (Math.abs(dx) <= halfW + (int) wobble) {
                     inCol = true;
-                    colShade = (dx + halfW) / (float) Math.max(1, halfW * 2); // 0 left, 1 right
+                    colShade = (dx + halfW) / (float) Math.max(1, halfW * 2);
                     break;
                 }
             }
@@ -234,15 +258,13 @@ public final class LushCaveParallaxTextures {
             for (int y = 0; y < h; y++) {
                 float bayer = (BAYER4[y & 3][x & 3] + 0.5f) / 16f;
                 if (y <= cEnd) {
-                    // Ceiling limestone mass with subtle vertical rib shading
-                    boolean litEdge = (y >= cEnd - 2);
-                    boolean rib = MathUtils.sin(a * 6f + y * 0.04f) > 0.35f;
-                    pm.setColor(litEdge ? rockLit : (rib ? rockMid : rockDark));
+                    boolean rim = (y >= cEnd - 2);
+                    boolean rib = MathUtils.sin(a * 6f + y * 0.05f) > 0.30f;
+                    pm.setColor(rim ? rimWarm : (rib ? rockLit : (y < cEnd - 12 ? rockDark : rockMid)));
                     pm.drawPixel(x, y);
                 } else if (y >= fStart) {
-                    // Distant mossy cavern floor
                     if (y <= fStart + 2) {
-                        pm.setColor(mossRim);
+                        pm.setColor(rimWarm);
                     } else if (y <= fStart + 9) {
                         pm.setColor(((y - fStart) / 9f > bayer) ? rockMid : rockLit);
                     } else {
@@ -250,23 +272,19 @@ public final class LushCaveParallaxTextures {
                     }
                     pm.drawPixel(x, y);
                 } else if (inCol) {
-                    // Distant carved/natural stone column spanning ceiling to floor
-                    // Taper slightly in the middle like karst formations
-                    float midT = Math.abs((y - h * 0.5f) / (h * 0.5f));
-                    int extraPinch = (int) ((1f - midT) * 3f);
-                    boolean carvedBand = (y % 18 == 0 || y % 18 == 1);
-                    if (colShade < 0.18f + extraPinch * 0.02f) {
-                        pm.setColor(carvedBand ? mossRim : rockLit);
-                    } else if (colShade < 0.55f) {
-                        pm.setColor(carvedBand ? rockLit : rockMid);
+                    if (colShade < 0.18f) {
+                        pm.setColor(rimWarm);
+                    } else if (colShade < 0.45f) {
+                        pm.setColor(rockLit);
+                    } else if (colShade < 0.72f) {
+                        pm.setColor(rockMid);
                     } else {
                         pm.setColor(rockDark);
                     }
                     pm.drawPixel(x, y);
-                } else if (y >= fStart - 16) {
-                    // Soft subterranean mist shelf hugging the distant floor
-                    float m = 1f - (fStart - y) / 16f;
-                    if (m * 0.65f > bayer) {
+                } else if (y >= fStart - 14) {
+                    float m = 1f - (fStart - y) / 14f;
+                    if (m * 0.58f > bayer) {
                         pm.setColor(mistLow);
                         pm.drawPixel(x, y);
                     }
@@ -274,13 +292,108 @@ public final class LushCaveParallaxTextures {
             }
         }
 
+        // Iconic Giant Diagonal Burgundy / Deep Plum Crystal Formations jutting out of the
+        // midground cave walls and catching warm amber-rose rim light (matching reference!)
+        Color crysOutline = Color.valueOf("210514");
+        Color crysDark    = Color.valueOf("4a0d2b");
+        Color crysMid     = Color.valueOf("731642");
+        Color crysLit     = Color.valueOf("a3265b");
+        Color crysRim     = Color.valueOf("e36b7c");
+
+        // Primary Hero Burgundy Crystal Cluster (center-left, jutting diagonally down-left & down-right)
+        // Curved mineral root base
+        drawBurgundyCrystalShard(pm, w, h, 114, 52, 86, 106, 10.5f, crysOutline, crysDark, crysMid, crysLit, crysRim);
+        drawBurgundyCrystalShard(pm, w, h, 126, 56, 112, 118, 12.0f, crysOutline, crysDark, crysMid, crysLit, crysRim);
+        drawBurgundyCrystalShard(pm, w, h, 138, 60, 148, 108, 9.0f,  crysOutline, crysDark, crysMid, crysLit, crysRim);
+        drawBurgundyCrystalShard(pm, w, h, 112, 46, 104, 18, 5.5f,   crysOutline, crysDark, crysMid, crysLit, crysRim);
+        drawBurgundyCrystalShard(pm, w, h, 122, 44, 134, 20, 4.5f,   crysOutline, crysDark, crysMid, crysLit, crysRim);
+
+        // Secondary Burgundy Crystal Cluster (right cavern wall, jutting diagonally down-left)
+        drawBurgundyCrystalShard(pm, w, h, 272, 42, 246, 94, 10.0f,  crysOutline, crysDark, crysMid, crysLit, crysRim);
+        drawBurgundyCrystalShard(pm, w, h, 286, 48, 274, 104, 11.5f, crysOutline, crysDark, crysMid, crysLit, crysRim);
+        drawBurgundyCrystalShard(pm, w, h, 298, 54, 306, 92, 8.0f,   crysOutline, crysDark, crysMid, crysLit, crysRim);
+
+        // Lower-left smaller jutting crystal accents peeking out of the cavern wall
+        drawBurgundyCrystalShard(pm, w, h, 14, 138, 34, 108, 6.5f,   crysOutline, crysDark, crysMid, crysLit, crysRim);
+        drawBurgundyCrystalShard(pm, w, h, 24, 144, 48, 122, 5.5f,   crysOutline, crysDark, crysMid, crysLit, crysRim);
+
         Texture tex = toNearestTexture(pm, true, false);
         pm.dispose();
         return tex;
     }
 
+    /**
+     * Draws a crisp faceted pixel-art diagonal crystal prism (wrapping seamlessly along X).
+     */
+    private static void drawBurgundyCrystalShard(
+            Pixmap pm, int w, int h,
+            float bx, float by, float tipX, float tipY, float halfWidth,
+            Color outline, Color dark, Color mid, Color lit, Color rim
+    ) {
+        float dx = tipX - bx;
+        float dy = tipY - by;
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len < 2f) return;
+        float ux = dx / len;
+        float uy = dy / len;
+        // Perpendicular unit vector
+        float px = -uy;
+        float py = ux;
+
+        int minX = (int) Math.floor(Math.min(bx, tipX) - halfWidth - 3);
+        int maxX = (int) Math.ceil(Math.max(bx, tipX) + halfWidth + 3);
+        int minY = Math.max(0, (int) Math.floor(Math.min(by, tipY) - halfWidth - 3));
+        int maxY = Math.min(h - 1, (int) Math.ceil(Math.max(by, tipY) + halfWidth + 3));
+
+        for (int y = minY; y <= maxY; y++) {
+            for (int x = minX; x <= maxX; x++) {
+                float rx = x - bx;
+                float ry = y - by;
+                float along = rx * ux + ry * uy;     // 0 at base, len at tip
+                float across = rx * px + ry * py;    // signed perpendicular distance
+
+                if (along < -2f || along > len + 1.5f) continue;
+
+                // Hexagonal-style crystal taper: full width up to 72% length, then sharp beveled tip
+                float t = along / len;
+                float widthAtT;
+                if (t < 0f) {
+                    widthAtT = halfWidth * (1f + t * 2.5f);
+                } else if (t < 0.72f) {
+                    widthAtT = halfWidth * (0.92f + 0.14f * (t / 0.72f));
+                } else {
+                    widthAtT = halfWidth * 1.06f * Math.max(0f, 1f - (t - 0.72f) / 0.28f);
+                }
+                if (widthAtT <= 0.2f) continue;
+
+                float absA = Math.abs(across);
+                if (absA > widthAtT + 1.2f) continue;
+
+                int wx = ((x % w) + w) % w;
+                if (absA > widthAtT - 0.2f || along > len - 1.1f) {
+                    pm.setColor(outline);
+                    pm.drawPixel(wx, y);
+                } else {
+                    // Faceted 3-plane crystal shading + warm amber-rose rim highlight on lit edge
+                    float normA = across / Math.max(1f, widthAtT); // -1..+1
+                    boolean ridgeLine = Math.abs(normA + 0.18f) < 0.10f || Math.abs(t - 0.72f) < 0.045f;
+                    if (normA < -0.68f) {
+                        pm.setColor(rim);
+                    } else if (normA < -0.18f) {
+                        pm.setColor(ridgeLine ? rim : lit);
+                    } else if (normA < 0.36f) {
+                        pm.setColor(ridgeLine ? lit : mid);
+                    } else {
+                        pm.setColor(dark);
+                    }
+                    pm.drawPixel(wx, y);
+                }
+            }
+        }
+    }
+
     // -------------------------------------------------------------------------
-    // 3. BG2: Midground Pillars, Draped Vines, Glowing Moss & Distant Waterfalls (320x180, tileable X)
+    // 3. BG2: Deep Forest-Emerald Leafy Canopy Arches, Gnarled Vines & Aqua Waterfalls (320x180, tileable X)
     // -------------------------------------------------------------------------
     private static Texture buildBg2MidPillarsAndVines() {
         final int w = 320;
@@ -289,52 +402,57 @@ public final class LushCaveParallaxTextures {
         pm.setColor(0, 0, 0, 0);
         pm.fill();
 
-        Color rockDeep = Color.valueOf("0c2023");
-        Color rockMid = Color.valueOf("132f31");
-        Color rockLit = Color.valueOf("1e4642");
-        Color mossDark = Color.valueOf("1f563e");
-        Color mossBright = Color.valueOf("368c5b");
-        Color glowMoss = Color.valueOf("66e09a");
-        Color vineDark = Color.valueOf("174432");
-        Color vineMid = Color.valueOf("29704c");
-        Color vineGlow = Color.valueOf("5ce096");
-        Color wfBody = new Color(0.26f, 0.72f, 0.72f, 0.24f);
-        Color wfFoam = new Color(0.68f, 0.96f, 0.92f, 0.34f);
+        // Deep forest-emerald foliage silhouette palette (framing the warm amber cavern glow!)
+        Color leafVoid   = Color.valueOf("061a12");
+        Color leafDark   = Color.valueOf("0c2e1d");
+        Color leafMid    = Color.valueOf("154a28");
+        Color leafBright = Color.valueOf("236e34");
+        Color leafRim    = Color.valueOf("3c9942");
+        Color vineDark   = Color.valueOf("0a2617");
+        Color vineMid    = Color.valueOf("1a572f");
+        Color berryRed   = Color.valueOf("d92b3a");
+        Color berryGlow  = Color.valueOf("ff786e");
+        Color wfBody     = new Color(0.24f, 0.78f, 0.86f, 0.28f);
+        Color wfFoam     = new Color(0.76f, 0.98f, 1.00f, 0.42f);
 
-        // Distant faint waterfall ribbons behind the midground rock pillars
+        // Distant shimmering aqua waterfall ribbons peeking behind the leafy canopy arches
         int[] wfCenters = {104, 232};
-        int[] wfWidths = {8, 6};
+        int[] wfWidths = {7, 5};
         for (int k = 0; k < wfCenters.length; k++) {
             int cx = wfCenters[k];
             int half = wfWidths[k] / 2;
-            for (int y = 20; y < 166; y++) {
+            for (int y = 18; y < 168; y++) {
                 for (int dx = -half; dx <= half; dx++) {
                     int px = (cx + dx + w) % w;
-                    boolean streak = ((dx == -1 && (y + 3) % 9 < 5) || (dx == 1 && (y + 7) % 11 < 4));
+                    boolean streak = ((dx == -1 && (y + 3) % 8 < 4) || (dx == 1 && (y + 6) % 10 < 4));
                     pm.setColor(streak ? wfFoam : wfBody);
                     pm.drawPixel(px, y);
                 }
             }
         }
 
-        // Midground sculpted cavern ceiling & floor ledges + organic mossy pillars
+        // Jagged pixel-art leafy canopy ceiling & lower mossy ledges (stepped organic foliage)
         float[] ceilY = new float[w];
         float[] floorY = new float[w];
         for (int x = 0; x < w; x++) {
             float a = (x / (float) w) * MathUtils.PI2;
-            ceilY[x] = 20f
-                    + 12f * MathUtils.cos(a * 2f + 1.4f)
-                    + 7f * MathUtils.sin(a * 3f - 0.4f)
-                    + 4f * MathUtils.cos(a * 8f);
-            floorY[x] = 152f
-                    + 10f * MathUtils.sin(a * 2f + 0.5f)
-                    + 5f * MathUtils.cos(a * 4f + 1.2f);
+            float jaggedCeil = ((x / 4) % 3 == 0 ? 5f : ((x / 4) % 3 == 1 ? -3f : 2f));
+            ceilY[x] = 22f
+                    + 13f * MathUtils.cos(a * 2f + 1.3f)
+                    + 8f * MathUtils.sin(a * 3f - 0.4f)
+                    + jaggedCeil;
+
+            float jaggedFloor = ((x / 5) % 2 == 0 ? 3f : -3f);
+            floorY[x] = 150f
+                    + 11f * MathUtils.sin(a * 2f + 0.5f)
+                    + 6f * MathUtils.cos(a * 4f + 1.1f)
+                    + jaggedFloor;
         }
 
-        // 2 bold midground pillars with overhanging arches (leaving wide airy windows between)
+        // Two bold leafy cavern arch columns (leaving wide open sunlit amber windows between!)
         int[][] pillars = {
-                {24, 19},
-                {186, 22}
+                {22, 18},
+                {184, 21}
         };
 
         for (int x = 0; x < w; x++) {
@@ -342,7 +460,6 @@ public final class LushCaveParallaxTextures {
             int fStart = (int) floorY[x];
 
             for (int y = 0; y < h; y++) {
-                float bayer = (BAYER4[y & 3][x & 3] + 0.5f) / 16f;
                 boolean solid = (y <= cEnd || y >= fStart);
                 boolean isFloor = (y >= fStart);
                 boolean isPillar = false;
@@ -351,11 +468,12 @@ public final class LushCaveParallaxTextures {
                 if (!solid) {
                     for (int[] p : pillars) {
                         int dx = wrappedDelta(x, p[0], w);
-                        // Flared top and bottom like natural cavern columns
                         float yNorm = Math.abs((y - 90f) / 90f);
-                        float flare = yNorm * yNorm * 14f;
-                        float ridge = MathUtils.sin(y * 0.16f + p[0]) * 2.2f;
-                        float halfW = p[1] + flare + ridge;
+                        float flare = yNorm * yNorm * 16f;
+                        // Clustered leaf-bunch silhouette bumpiness
+                        float leafBunch = (((y / 6) + (p[0] % 5)) % 3 == 0 ? 3.5f : -1.5f)
+                                + MathUtils.sin(y * 0.22f + p[0]) * 2.5f;
+                        float halfW = p[1] + flare + leafBunch;
                         if (Math.abs(dx) <= halfW) {
                             solid = true;
                             isPillar = true;
@@ -367,47 +485,47 @@ public final class LushCaveParallaxTextures {
 
                 if (!solid) continue;
 
+                // Leaf-cluster texture hash so solid canopy reads as lush overlapping foliage, not flat rock
+                int leafHash = ((x / 3) * 17 + (y / 3) * 31 + (x + y)) & 7;
+
                 if (isFloor) {
                     int depth = y - fStart;
-                    if (depth == 0) {
-                        pm.setColor(((x * 7 + y) % 11 == 0) ? glowMoss : mossBright);
-                    } else if (depth <= 3) {
-                        pm.setColor(depth == 1 ? mossBright : mossDark);
-                    } else if (depth <= 8) {
-                        pm.setColor((depth / 8f > bayer) ? rockMid : rockLit);
+                    if (depth <= 1) {
+                        pm.setColor(leafHash < 3 ? leafRim : leafBright);
+                    } else if (depth <= 5) {
+                        pm.setColor(leafHash < 2 ? leafBright : leafMid);
+                    } else if (depth <= 12) {
+                        pm.setColor(leafHash < 3 ? leafMid : leafDark);
                     } else {
-                        pm.setColor(rockDeep);
+                        pm.setColor(leafVoid);
                     }
                 } else if (isPillar) {
-                    // Lit left face, shaded right face, mossy strata bands
-                    boolean stratum = (y % 14 == 0) || (y % 14 == 1 && pillarEdge < 0.45f);
-                    if (pillarEdge < 0.14f) {
-                        pm.setColor(stratum ? mossBright : rockLit);
-                    } else if (pillarEdge < 0.42f) {
-                        pm.setColor(stratum ? mossDark : rockMid);
+                    if (pillarEdge < 0.14f || pillarEdge > 0.88f) {
+                        pm.setColor(leafHash < 4 ? leafBright : leafRim);
+                    } else if (pillarEdge < 0.34f || pillarEdge > 0.72f) {
+                        pm.setColor(leafHash < 3 ? leafMid : leafDark);
                     } else {
-                        pm.setColor(rockDeep);
+                        pm.setColor(leafHash < 2 ? leafDark : leafVoid);
                     }
                 } else {
-                    // Ceiling overhang
                     int fromEdge = cEnd - y;
-                    if (fromEdge <= 1) {
-                        pm.setColor(mossDark);
-                    } else if (fromEdge <= 5) {
-                        pm.setColor(rockLit);
-                    } else if (fromEdge <= 12) {
-                        pm.setColor(rockMid);
+                    if (fromEdge <= 2) {
+                        pm.setColor(leafHash < 4 ? leafRim : leafBright);
+                    } else if (fromEdge <= 6) {
+                        pm.setColor(leafHash < 3 ? leafBright : leafMid);
+                    } else if (fromEdge <= 13) {
+                        pm.setColor(leafHash < 3 ? leafMid : leafDark);
                     } else {
-                        pm.setColor(rockDeep);
+                        pm.setColor(leafVoid);
                     }
                 }
                 pm.drawPixel(x, y);
             }
         }
 
-        // Draped vine curtains with leaf clusters and glowing spore berries hanging from ceiling
-        int[] vineX = {58, 74, 86, 124, 138, 152, 224, 248, 266, 286, 302};
-        int[] vineLen = {44, 28, 56, 36, 62, 30, 48, 34, 58, 40, 26};
+        // Gnarled hanging vine curtains with crisp dark-green leaves & occasional crimson cave berries
+        int[] vineX = {56, 72, 86, 126, 140, 154, 224, 246, 264, 286, 304};
+        int[] vineLen = {46, 28, 54, 34, 58, 28, 46, 32, 54, 38, 26};
         for (int i = 0; i < vineX.length; i++) {
             int baseX = vineX[i];
             int startY = Math.max(4, (int) ceilY[baseX] - 2);
@@ -415,42 +533,27 @@ public final class LushCaveParallaxTextures {
             for (int dy = 0; dy < len; dy++) {
                 int y = startY + dy;
                 if (y >= h - 18) break;
-                int sway = Math.round(MathUtils.sin(dy * 0.13f + i * 1.7f) * 1.6f);
+                int sway = Math.round(MathUtils.sin(dy * 0.14f + i * 1.7f) * 1.8f);
                 int px = (baseX + sway + w) % w;
-                pm.setColor((dy % 5 == 0) ? vineMid : vineDark);
+                pm.setColor((dy % 4 == 0) ? vineMid : vineDark);
                 pm.drawPixel(px, y);
-                // Small alternating pixel leaves
-                if (dy > 4 && dy % 6 == 0) {
-                    int side = ((dy / 6 + i) % 2 == 0) ? 1 : -1;
+                if (dy > 4 && dy % 5 == 0) {
+                    int side = ((dy / 5 + i) % 2 == 0) ? 1 : -1;
                     int lx = (px + side + w) % w;
-                    pm.setColor(vineMid);
+                    pm.setColor(leafBright);
                     pm.drawPixel(lx, y);
+                    pm.setColor(vineMid);
                     pm.drawPixel(lx, y + 1);
                 }
-                // Glowing cave-berry tip at bottom of longer vines
-                if (dy == len - 1 || (dy == len / 2 && len >= 44)) {
-                    pm.setColor(vineGlow);
+                // Tiny crimson-red cave berries on select vines
+                if ((i % 2 == 0) && (dy == len - 1 || (dy == len / 2 && len >= 42))) {
+                    pm.setColor(berryRed);
                     pm.drawPixel(px, y);
-                    if (dy == len - 1 && y + 1 < h) {
-                        pm.drawPixel(px, y + 1);
-                    }
+                    if (y + 1 < h) pm.drawPixel(px, y + 1);
+                    pm.setColor(berryGlow);
+                    pm.drawPixel((px - 1 + w) % w, y);
                 }
             }
-        }
-
-        // Scattered bioluminescent moss patches nestled on pillar ledges & floor crevices
-        int[][] glowSpots = {
-                {16, 108}, {32, 72}, {176, 94}, {198, 128}, {68, 156}, {140, 150}, {252, 158}, {296, 149}
-        };
-        for (int[] spot : glowSpots) {
-            int gx = spot[0];
-            int gy = spot[1];
-            pm.setColor(mossBright);
-            pm.drawPixel((gx - 1 + w) % w, gy);
-            pm.drawPixel((gx + 1) % w, gy);
-            pm.setColor(glowMoss);
-            pm.drawPixel(gx, gy);
-            pm.drawPixel(gx, Math.max(0, gy - 1));
         }
 
         Texture tex = toNearestTexture(pm, true, false);
@@ -459,7 +562,7 @@ public final class LushCaveParallaxTextures {
     }
 
     // -------------------------------------------------------------------------
-    // 4. FX0: Additive Bioluminescent Spore-Mist & Light-Dust Band (320x180, tileable X & Y)
+    // 4. FX0: Additive Warm Sunlit Dust-Haze & Multi-Tone Cavern Motes (320x180, tileable X & Y)
     // -------------------------------------------------------------------------
     private static Texture buildFx0BioluminescentMist() {
         final int w = 320;
@@ -468,12 +571,13 @@ public final class LushCaveParallaxTextures {
         pm.setColor(0, 0, 0, 0);
         pm.fill();
 
-        Color mistJade = new Color(0.24f, 0.88f, 0.68f, 0.16f);
-        Color mistGold = new Color(0.76f, 0.98f, 0.64f, 0.18f);
-        Color sporeBright = new Color(0.72f, 1.0f, 0.84f, 0.85f);
-        Color sporeGold = new Color(1.0f, 0.94f, 0.66f, 0.78f);
+        Color mistAmber = new Color(1.00f, 0.78f, 0.36f, 0.16f);
+        Color mistPeach = new Color(1.00f, 0.62f, 0.44f, 0.14f);
+        Color moteGold  = new Color(1.00f, 0.92f, 0.58f, 0.84f);
+        Color moteRose  = new Color(1.00f, 0.64f, 0.80f, 0.74f);
+        Color moteAqua  = new Color(0.56f, 0.96f, 0.92f, 0.72f);
 
-        // Soft seamless diagonal humidity mist ribbons (ordered Bayer dither)
+        // Soft seamless diagonal sunlit humidity haze ribbons (ordered Bayer dither)
         for (int y = 0; y < h; y++) {
             float ay = (y / (float) h) * MathUtils.PI2;
             for (int x = 0; x < w; x++) {
@@ -481,32 +585,29 @@ public final class LushCaveParallaxTextures {
                 float wave1 = MathUtils.sin(ax * 2f + ay * 1f + 0.5f);
                 float wave2 = MathUtils.cos(ax * 3f - ay * 2f + 1.7f);
                 float density = (wave1 * 0.55f + wave2 * 0.45f) * 0.5f + 0.5f;
-                if (density > 0.64f) {
-                    float band = (density - 0.64f) / 0.36f;
+                if (density > 0.66f) {
+                    float band = (density - 0.66f) / 0.34f;
                     float bayer = (BAYER4[y & 3][x & 3] + 0.5f) / 16f;
-                    if (band * 0.65f > bayer) {
-                        pm.setColor(wave1 > 0.25f ? mistGold : mistJade);
+                    if (band * 0.60f > bayer) {
+                        pm.setColor(wave1 > 0.20f ? mistAmber : mistPeach);
                         pm.drawPixel(x, y);
                     }
                 }
             }
         }
 
-        // Deterministic drifting bioluminescent spore motes & tiny 3x3 cross glints
+        // Deterministic drifting sunlit dust, rose crystal motes & aqua sparkles
         int seed = 1337;
-        for (int i = 0; i < 68; i++) {
+        for (int i = 0; i < 64; i++) {
             seed = seed * 1664525 + 1013904223;
             int sx = ((seed >>> 16) & 0x7fff) % w;
             seed = seed * 1664525 + 1013904223;
             int sy = ((seed >>> 16) & 0x7fff) % h;
-            boolean warm = (i % 3 == 0);
-            pm.setColor(warm ? sporeGold : sporeBright);
+            Color c = (i % 5 == 0) ? moteRose : ((i % 4 == 0) ? moteAqua : moteGold);
+            pm.setColor(c);
             pm.drawPixel(sx, sy);
             if (i % 4 == 0) {
-                // Soft 3x3 cross sparkle
-                Color halo = warm
-                        ? new Color(1.0f, 0.92f, 0.60f, 0.32f)
-                        : new Color(0.45f, 1.0f, 0.80f, 0.32f);
+                Color halo = new Color(c.r, c.g, c.b, 0.30f);
                 pm.setColor(halo);
                 pm.drawPixel((sx + 1) % w, sy);
                 pm.drawPixel((sx - 1 + w) % w, sy);
@@ -531,9 +632,9 @@ public final class LushCaveParallaxTextures {
             for (int x = 0; x < size; x++) {
                 float nx = (x / (float) (size - 1)) * 2f - 1f;
                 float dist = (float) Math.sqrt(nx * nx * 0.85f + ny * ny * 1.05f);
-                float edge = MathUtils.clamp((dist - 0.58f) / 0.72f, 0f, 1f);
-                float alpha = edge * edge * 0.78f;
-                pm.setColor(0.015f, 0.045f, 0.055f, alpha);
+                float edge = MathUtils.clamp((dist - 0.62f) / 0.70f, 0f, 1f);
+                float alpha = edge * edge * 0.72f;
+                pm.setColor(0.030f, 0.018f, 0.042f, alpha);
                 pm.drawPixel(x, y);
             }
         }

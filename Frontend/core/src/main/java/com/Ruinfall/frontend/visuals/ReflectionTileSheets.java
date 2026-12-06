@@ -9,11 +9,14 @@ import com.badlogic.gdx.math.MathUtils;
 
 /**
  * Loads and load-time palette-remaps the Celeste Chapter 6 pixel-art PNG assets
- * from Frontend/assets/celeste_ch6/ into a cohesive Lush Caves wet mossy slate-teal
- * and jade limestone palette, with strict Nearest-neighbor filtering.
+ * from Frontend/assets/celeste_ch6/ into Celeste Ch. 6's iconic high-contrast
+ * dual-material palette (vibrant emerald-lime moss grass + bright aqua-cyan rimmed
+ * deep midnight-indigo crystal rock), with strict Nearest-neighbor filtering.
  *
- * Also procedurally generates crisp pixel-art replacements via LibGDX {@link Pixmap}
- * for ceiling-oriented stalactites, mossy cracked boulders, and carved runestone gates.
+ * Also procedurally generates crisp pixel-art sprites & decals via LibGDX {@link Pixmap}
+ * for layered foliage walls, crimson berry vines, red-flower cave bushes, faceted emerald
+ * and rose-magenta crystals, crystal support pillars, grass tufts, wooden bridges,
+ * stalactites, mossy cracked boulders, and carved runestone gates.
  */
 public final class ReflectionTileSheets {
 
@@ -45,23 +48,34 @@ public final class ReflectionTileSheets {
     public static Texture spikeSprite;
     public static Texture gateTile;
 
+    // Rich multi-color botanical, crystal & structural decals (pure Pixmap pixel art)
+    public static Texture bgFoliageTile;          // 24x24 tileable dark-emerald leafy background wall
+    public static Texture decalBerryVine;         // 24x24 curled dark-green vine with hanging crimson berries
+    public static Texture decalRedFlowerBush;     // 20x16 dark-emerald bush with red 4-petal blossoms
+    public static Texture decalEmeraldCrystalBig; // 18x28 faceted glowing emerald-teal crystal shard
+    public static Texture decalRoseCrystal;       // 16x26 faceted translucent rose-magenta crystal shard
+    public static Texture decalCrystalPillar;     // 12x32 stacked emerald crystal support column
+    public static Texture decalGrassTuft;         // 16x8 crisp lush bright-green grass blades
+    public static Texture decalWoodBridge;        // 24x8 warm weathered wooden plank bridge with brackets
+
     private ReflectionTileSheets() {}
 
     public static void ensureLoaded() {
         if (loaded) return;
         loaded = true;
 
-        // Load-time palette remap of tileset_reflection & tileset_reflection_alt into
-        // Lush Caves wet mossy slate-teal & jade limestone so they harmonize with tileset_grass
+        // Restore/enhance Celeste Ch. 6's iconic dual-contrast foreground rock:
+        // crisp bright aqua-cyan / pale-ice beveled rims + deep midnight-indigo interiors
+        // so it pops dramatically next to vibrant tileset_grass AND the warm amber cavern sky!
         reflectionTex = loadRemappedRamp(
                 "celeste_ch6/tileset_reflection.png",
                 new Color[]{
-                        Color.valueOf("061315"), // Deepest crevice shadow
-                        Color.valueOf("0c2224"), // Wet dark slate core
-                        Color.valueOf("153838"), // Mid mossy slate-teal
-                        Color.valueOf("235750"), // Damp jade-limestone face
-                        Color.valueOf("3d826c"), // Lit moss-limestone bevel
-                        Color.valueOf("79c49c")  // Crisp pale-jade rim highlight
+                        Color.valueOf("030824"), // Deep midnight-navy core
+                        Color.valueOf("0a1a52"), // Rich twilight indigo interior
+                        Color.valueOf("184294"), // Cool sapphire crystal facet
+                        Color.valueOf("3ea0e6"), // Electric aqua-cyan bevel
+                        Color.valueOf("8ee8ff"), // Bright ice-cyan rim highlight
+                        Color.valueOf("f0fdff")  // Crisp pale-ice specular edge
                 },
                 false
         );
@@ -69,12 +83,12 @@ public final class ReflectionTileSheets {
         reflectionAltTex = loadRemappedRamp(
                 "celeste_ch6/tileset_reflection_alt.png",
                 new Color[]{
-                        Color.valueOf("061412"),
-                        Color.valueOf("0f2922"),
-                        Color.valueOf("1b4336"),
-                        Color.valueOf("2e664d"),
-                        Color.valueOf("4d966d"),
-                        Color.valueOf("8cd49e")
+                        Color.valueOf("051024"),
+                        Color.valueOf("0c254a"),
+                        Color.valueOf("1b4d7a"),
+                        Color.valueOf("3d90bd"),
+                        Color.valueOf("82d8ed"),
+                        Color.valueOf("d8f9ff")
                 },
                 false
         );
@@ -149,6 +163,16 @@ public final class ReflectionTileSheets {
         gateTile = buildRunestoneGateTile();
 
         grassTopBlades = buildGrassTopBlades();
+
+        // Rich multi-color botanical, crystal & structural decals (pure Pixmap pixel art)
+        bgFoliageTile          = buildBgFoliageTile();
+        decalBerryVine         = buildDecalBerryVine();
+        decalRedFlowerBush     = buildDecalRedFlowerBush();
+        decalEmeraldCrystalBig = buildDecalEmeraldCrystalBig();
+        decalRoseCrystal       = buildDecalRoseCrystal();
+        decalCrystalPillar     = buildDecalCrystalPillar();
+        decalGrassTuft         = buildDecalGrassTuft();
+        decalWoodBridge        = buildDecalWoodBridge();
     }
 
     private static Texture loadNearest(String internalPath) {
@@ -430,6 +454,493 @@ public final class ReflectionTileSheets {
         return t;
     }
 
+    // -------------------------------------------------------------------------
+    // Rich Multi-Color Botanical, Crystal & Structural Decals (Pure Pixmap)
+    // -------------------------------------------------------------------------
+
+    /**
+     * 24x24 seamlessly tileable dark-emerald / olive jagged leafy background wall tile
+     * for framing cavern ceilings, overhangs, and alcoves behind foreground terrain.
+     */
+    private static Texture buildBgFoliageTile() {
+        final int size = 24;
+        Pixmap pm = new Pixmap(size, size, Pixmap.Format.RGBA8888);
+
+        Color deep   = Color.valueOf("061811");
+        Color dark   = Color.valueOf("0c2b1b");
+        Color mid    = Color.valueOf("154526");
+        Color olive  = Color.valueOf("215e2f");
+        Color bright = Color.valueOf("318039");
+
+        // Fill base with deep shadow foliage
+        pm.setColor(deep);
+        pm.fill();
+
+        // Stamp overlapping jagged 5x4 pixel-art leaf clusters with toroidal wrap for seamless tiling
+        int[][] clusters = {
+                {2, 2}, {10, 1}, {18, 3},
+                {6, 7}, {14, 6}, {22, 8},
+                {1, 13}, {9, 12}, {17, 14},
+                {5, 19}, {13, 18}, {21, 20},
+                {0, 6}, {12, 10}, {20, 15}, {4, 23}
+        };
+        int[][] leafOffsets = {
+                {0, 0}, {1, 0}, {2, 0},
+                {-1, 1}, {0, 1}, {1, 1}, {2, 1}, {3, 1},
+                {0, 2}, {1, 2}, {2, 2}, {3, 2},
+                {1, 3}, {2, 3}
+        };
+
+        for (int i = 0; i < clusters.length; i++) {
+            int cx = clusters[i][0];
+            int cy = clusters[i][1];
+            boolean flip = (i % 2 == 1);
+            for (int k = 0; k < leafOffsets.length; k++) {
+                int ox = flip ? -leafOffsets[k][0] : leafOffsets[k][0];
+                int oy = leafOffsets[k][1];
+                int px = ((cx + ox) % size + size) % size;
+                int py = ((cy + oy) % size + size) % size;
+                Color c;
+                if (oy == 0) {
+                    c = (i % 3 == 0) ? bright : olive;
+                } else if (oy == 1) {
+                    c = (k % 2 == 0) ? olive : mid;
+                } else if (oy == 2) {
+                    c = mid;
+                } else {
+                    c = dark;
+                }
+                pm.setColor(c);
+                pm.drawPixel(px, py);
+            }
+        }
+
+        // Subtle pixel highlights on upper leaf tips
+        int[][] tips = {{3, 2}, {11, 1}, {19, 3}, {7, 7}, {15, 6}, {2, 13}, {10, 12}, {18, 14}, {6, 19}, {14, 18}};
+        pm.setColor(bright);
+        for (int[] tip : tips) {
+            pm.drawPixel(tip[0] % size, tip[1] % size);
+        }
+
+        Texture t = new Texture(pm);
+        t.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        t.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
+        pm.dispose();
+        return t;
+    }
+
+    /**
+     * 24x24 curled dark-green vine tendril arching into a spiral with 4 bright crimson-red hanging berries.
+     */
+    private static Texture buildDecalBerryVine() {
+        String[] art = {
+                "........................",
+                "........................",
+                "...........OOOOO........",
+                ".........OOGGGLLOO......",
+                "........OGGLLOOOLLO.....",
+                ".......OGGLO..O.OLLO....",
+                "......OGGO....OO.OGO....",
+                ".....OGGO......OO.OGO...",
+                "....OGGO..O.O.O...OGO...",
+                "...OGGO...O.O.O..OGGO...",
+                "...OGG...ORORORO.OG.....",
+                "..OGG....BRBRBRB........",
+                "..OGG...BHBBHBBHB.......",
+                "..OGG...BRBBRBBRB.......",
+                "..OGGO...B..B..B........",
+                "..OGGGO.................",
+                "...OGGGGO...............",
+                "....OGGGGOO.............",
+                ".....OOGGGGOOO.....OO...",
+                ".......OOGGGGGGOO.OGGO..",
+                ".........OOGGGGGGGGGGO..",
+                "...........OOGGGGGGGGO..",
+                "............OOOOOOOOO...",
+                "........................"
+        };
+
+        int w = 24, h = 24;
+        Pixmap pm = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+        pm.setColor(0, 0, 0, 0);
+        pm.fill();
+
+        Color outline = Color.valueOf("071a10");
+        Color vine    = Color.valueOf("144724");
+        Color vineLit = Color.valueOf("297a38");
+        Color berryDk = Color.valueOf("8a1020");
+        Color berryMd = Color.valueOf("e02434");
+        Color berryHi = Color.valueOf("ff7878");
+
+        for (int y = 0; y < h; y++) {
+            String row = art[y];
+            for (int x = 0; x < w && x < row.length(); x++) {
+                switch (row.charAt(x)) {
+                    case 'O': pm.setColor(outline); pm.drawPixel(x, y); break;
+                    case 'G': pm.setColor(vine);    pm.drawPixel(x, y); break;
+                    case 'L': pm.setColor(vineLit); pm.drawPixel(x, y); break;
+                    case 'B': pm.setColor(berryDk); pm.drawPixel(x, y); break;
+                    case 'R': pm.setColor(berryMd); pm.drawPixel(x, y); break;
+                    case 'H': pm.setColor(berryHi); pm.drawPixel(x, y); break;
+                    default: break;
+                }
+            }
+        }
+
+        Texture t = new Texture(pm);
+        t.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        pm.dispose();
+        return t;
+    }
+
+    /**
+     * 20x16 dark-emerald leafy cave bush dotted with 3 bright crimson-red 4-petal cave blossoms.
+     */
+    private static Texture buildDecalRedFlowerBush() {
+        String[] art = {
+                "....................",
+                "......OO.....OO.....",
+                ".....OGGO...OGGO....",
+                "...OOOGGGOOOGGGOO...",
+                "..OGGLGGGRGGGLGGGO..",
+                ".OGGLGGGRYRGGGLGGGO.",
+                ".OGGGGGGGRGGGGGGGGO.",
+                "OGGGLGGGGGGGGGLGGGGO",
+                "OGGRGGGGGGGGGGGRGGGO",
+                "OGRYRGGGGGGGGGRYRGGO",
+                "OGGRGGDGGGGGGDGRGGGO",
+                ".OGGGDDGGGGGGDDGGGO.",
+                ".OGGDDDDGGGGDDDDGGO.",
+                "..ODDDDDDDDDDDDDDO..",
+                "...OOOOOOOOOOOOOO...",
+                "...................."
+        };
+
+        int w = 20, h = 16;
+        Pixmap pm = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+        pm.setColor(0, 0, 0, 0);
+        pm.fill();
+
+        Color outline = Color.valueOf("06170f");
+        Color dark    = Color.valueOf("0d2e1b");
+        Color leaf    = Color.valueOf("185229");
+        Color leafLit = Color.valueOf("2d823b");
+        Color petal   = Color.valueOf("f02c3c");
+        Color pollen  = Color.valueOf("ffe366");
+
+        for (int y = 0; y < h; y++) {
+            String row = art[y];
+            for (int x = 0; x < w && x < row.length(); x++) {
+                switch (row.charAt(x)) {
+                    case 'O': pm.setColor(outline); pm.drawPixel(x, y); break;
+                    case 'D': pm.setColor(dark);    pm.drawPixel(x, y); break;
+                    case 'G': pm.setColor(leaf);    pm.drawPixel(x, y); break;
+                    case 'L': pm.setColor(leafLit); pm.drawPixel(x, y); break;
+                    case 'R': pm.setColor(petal);   pm.drawPixel(x, y); break;
+                    case 'Y': pm.setColor(pollen);  pm.drawPixel(x, y); break;
+                    default: break;
+                }
+            }
+        }
+
+        Texture t = new Texture(pm);
+        t.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        pm.dispose();
+        return t;
+    }
+
+    /**
+     * 18x28 faceted glowing emerald-teal crystal shard with crisp cyan-mint specular edge.
+     */
+    private static Texture buildDecalEmeraldCrystalBig() {
+        String[] art = {
+                ".........O........",
+                "........OCO.......",
+                ".......OWCCO......",
+                "......OWCCMO......",
+                ".....OWCCMMO......",
+                "....OWCCMMDO......",
+                "...OWCCMMMDO......",
+                "..OWCCMMMMDDO.....",
+                ".OWCCMMMMMDDO.....",
+                ".OWCCMMMMMDDDO....",
+                ".OWCMMMMMMDDDO....",
+                ".OWCMMMCCMMDDDO...",
+                ".OCCMMCCMMDDDDO...",
+                ".OCCMCCMMMDDDDO...",
+                "..OCMMCMMMDDDDO...",
+                "..OCMMMMMMDDDDO...",
+                "..OCMMMMMMDDDDO...",
+                "...OCMMMMMDDDDO...",
+                "...OCMMMMDDDDDO...",
+                "....OMMMMDDDDDO...",
+                "....OMMMMDDDDO....",
+                ".....OMMMDDDDO....",
+                ".....OMMMDDDO.....",
+                "......OMMDDDO.....",
+                "......OMMDDO......",
+                ".......OMDO.......",
+                "........OO........",
+                ".................."
+        };
+
+        int w = 18, h = 28;
+        Pixmap pm = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+        pm.setColor(0, 0, 0, 0);
+        pm.fill();
+
+        Color outline = Color.valueOf("051c18");
+        Color dark    = Color.valueOf("0c473b");
+        Color mid     = Color.valueOf("1b8568");
+        Color bright  = Color.valueOf("54e0b0");
+        Color spec    = Color.valueOf("d8fff2");
+
+        for (int y = 0; y < h; y++) {
+            String row = art[y];
+            for (int x = 0; x < w && x < row.length(); x++) {
+                switch (row.charAt(x)) {
+                    case 'O': pm.setColor(outline); pm.drawPixel(x, y); break;
+                    case 'D': pm.setColor(dark);    pm.drawPixel(x, y); break;
+                    case 'M': pm.setColor(mid);     pm.drawPixel(x, y); break;
+                    case 'C': pm.setColor(bright);  pm.drawPixel(x, y); break;
+                    case 'W': pm.setColor(spec);    pm.drawPixel(x, y); break;
+                    default: break;
+                }
+            }
+        }
+
+        Texture t = new Texture(pm);
+        t.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        pm.dispose();
+        return t;
+    }
+
+    /**
+     * 16x26 faceted translucent rose-magenta / amethyst crystal shard matching the pink crystal accent.
+     */
+    private static Texture buildDecalRoseCrystal() {
+        String[] art = {
+                ".......g........",
+                "......gOg.......",
+                ".....gOWOg......",
+                "....gOWPOg......",
+                "...gOWPPMOg.....",
+                "..gOWPPMMOg.....",
+                "..gOWPPMMDOg....",
+                ".gOWPPMMMDOg....",
+                ".gOWPMMMMDDg....",
+                ".gOWPMMMMDDOg...",
+                ".gOPPMMMMDDOg...",
+                ".gOPPMMPMDDOg...",
+                ".gOPPMMPMDDOg...",
+                ".gOPPMMPMDDOg...",
+                "..gOPMMPMDDOg...",
+                "..gOPMMMMDDOg...",
+                "..gOPMMMMDOg....",
+                "...gOMMMMDOg....",
+                "...gOMMMDDOg....",
+                "....gOMMDDOg....",
+                "....gOMMDOg.....",
+                ".....gOMDOg.....",
+                ".....gODOg......",
+                "......gOg.......",
+                ".......g........",
+                "................"
+        };
+
+        int w = 16, h = 26;
+        Pixmap pm = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+        pm.setColor(0, 0, 0, 0);
+        pm.fill();
+
+        Color glow    = new Color(0.96f, 0.42f, 0.68f, 0.34f);
+        Color outline = new Color(0.28f, 0.06f, 0.18f, 0.90f);
+        Color dark    = new Color(0.55f, 0.12f, 0.34f, 0.84f);
+        Color mid     = new Color(0.84f, 0.24f, 0.52f, 0.84f);
+        Color bright  = new Color(0.98f, 0.54f, 0.76f, 0.88f);
+        Color spec    = new Color(1.00f, 0.88f, 0.95f, 0.94f);
+
+        for (int y = 0; y < h; y++) {
+            String row = art[y];
+            for (int x = 0; x < w && x < row.length(); x++) {
+                switch (row.charAt(x)) {
+                    case 'g': pm.setColor(glow);    pm.drawPixel(x, y); break;
+                    case 'O': pm.setColor(outline); pm.drawPixel(x, y); break;
+                    case 'D': pm.setColor(dark);    pm.drawPixel(x, y); break;
+                    case 'M': pm.setColor(mid);     pm.drawPixel(x, y); break;
+                    case 'P': pm.setColor(bright);  pm.drawPixel(x, y); break;
+                    case 'W': pm.setColor(spec);    pm.drawPixel(x, y); break;
+                    default: break;
+                }
+            }
+        }
+
+        Texture t = new Texture(pm);
+        t.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        pm.dispose();
+        return t;
+    }
+
+    /**
+     * 12x32 stacked emerald crystal support column for framing cavern overhangs & arches.
+     */
+    private static Texture buildDecalCrystalPillar() {
+        String[] art = {
+                "..OOOOOOOO..",
+                ".OWCCMMMMDO.",
+                "OWCCMMMMMDDO",
+                "OWCMMMMMDDDO",
+                "OCCMMMMDDDDO",
+                "OCMMMMMDDDDO",
+                ".OCMMMDDDDO.",
+                "..OCMMMDDO..",
+                "...OOOOOO...",
+                "..OWCCMMDO..",
+                ".OWCCMMMMDO.",
+                "OWCCMMMMMDDO",
+                "OWCMMMMMDDDO",
+                "OCCMMMMDDDDO",
+                "OCCMMMMDDDDO",
+                "OCMMMMMDDDDO",
+                "OCMMMMDDDDDO",
+                ".OCMMMDDDDO.",
+                "..OCMMMDDO..",
+                "...OOOOOO...",
+                "..OWCCMMDO..",
+                ".OWCCMMMMDO.",
+                "OWCCMMMMMDDO",
+                "OWCMMMMMDDDO",
+                "OCCMMMMDDDDO",
+                "OCMMMMMDDDDO",
+                "OCMMMMDDDDDO",
+                "OCMMMMDDDDDO",
+                ".OCMMMDDDDO.",
+                ".OOMMMMDDOO.",
+                "..OOOOOOOO..",
+                "............"
+        };
+
+        int w = 12, h = 32;
+        Pixmap pm = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+        pm.setColor(0, 0, 0, 0);
+        pm.fill();
+
+        Color outline = Color.valueOf("051a16");
+        Color dark    = Color.valueOf("0c4538");
+        Color mid     = Color.valueOf("1b8064");
+        Color bright  = Color.valueOf("50dbab");
+        Color spec    = Color.valueOf("d6fff0");
+
+        for (int y = 0; y < h; y++) {
+            String row = art[y];
+            for (int x = 0; x < w && x < row.length(); x++) {
+                switch (row.charAt(x)) {
+                    case 'O': pm.setColor(outline); pm.drawPixel(x, y); break;
+                    case 'D': pm.setColor(dark);    pm.drawPixel(x, y); break;
+                    case 'M': pm.setColor(mid);     pm.drawPixel(x, y); break;
+                    case 'C': pm.setColor(bright);  pm.drawPixel(x, y); break;
+                    case 'W': pm.setColor(spec);    pm.drawPixel(x, y); break;
+                    default: break;
+                }
+            }
+        }
+
+        Texture t = new Texture(pm);
+        t.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        pm.dispose();
+        return t;
+    }
+
+    /**
+     * 16x8 crisp lush bright-green grass blade tuft for capping mossy ledges.
+     */
+    private static Texture buildDecalGrassTuft() {
+        String[] art = {
+                "................",
+                "....T.....T.....",
+                ".T..L..T..L...T.",
+                ".L..L..L..L.T.L.",
+                ".G..G..L..G.L.G.",
+                "TG.GG.GG.GG.G.GT",
+                "GGGGGGGGGGGGGGGG",
+                "DDDDDDDDDDDDDDDD"
+        };
+
+        int w = 16, h = 8;
+        Pixmap pm = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+        pm.setColor(0, 0, 0, 0);
+        pm.fill();
+
+        Color dark   = Color.valueOf("114a1a");
+        Color mid    = Color.valueOf("28942c");
+        Color bright = Color.valueOf("66db40");
+        Color tip    = Color.valueOf("c2ff68");
+
+        for (int y = 0; y < h; y++) {
+            String row = art[y];
+            for (int x = 0; x < w && x < row.length(); x++) {
+                switch (row.charAt(x)) {
+                    case 'D': pm.setColor(dark);   pm.drawPixel(x, y); break;
+                    case 'G': pm.setColor(mid);    pm.drawPixel(x, y); break;
+                    case 'L': pm.setColor(bright); pm.drawPixel(x, y); break;
+                    case 'T': pm.setColor(tip);    pm.drawPixel(x, y); break;
+                    default: break;
+                }
+            }
+        }
+
+        Texture t = new Texture(pm);
+        t.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        pm.dispose();
+        return t;
+    }
+
+    /**
+     * 24x8 warm weathered wooden plank bridge with iron/wood side support brackets.
+     */
+    private static Texture buildDecalWoodBridge() {
+        String[] art = {
+                "OOOOOOOOOOOOOOOOOOOOOOOO",
+                "OHHHHOHHHHHOHHHHHOHHHHHO",
+                "OWWWWOWWWWWOWWWWWOWWWWWO",
+                "ODDDDODDDDDODDDDDODDDDDO",
+                "OOOOOOOOOOOOOOOOOOOOOOOO",
+                ".OOBO..............OBOO.",
+                "..OO................OO..",
+                "........................"
+        };
+
+        int w = 24, h = 8;
+        Pixmap pm = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+        pm.setColor(0, 0, 0, 0);
+        pm.fill();
+
+        Color outline = Color.valueOf("2b1111");
+        Color dark    = Color.valueOf("6e2b24");
+        Color wood    = Color.valueOf("b04e38");
+        Color lit     = Color.valueOf("e3845b");
+        Color bracket = Color.valueOf("8c382c");
+
+        for (int y = 0; y < h; y++) {
+            String row = art[y];
+            for (int x = 0; x < w && x < row.length(); x++) {
+                switch (row.charAt(x)) {
+                    case 'O': pm.setColor(outline); pm.drawPixel(x, y); break;
+                    case 'D': pm.setColor(dark);    pm.drawPixel(x, y); break;
+                    case 'W': pm.setColor(wood);    pm.drawPixel(x, y); break;
+                    case 'H': pm.setColor(lit);     pm.drawPixel(x, y); break;
+                    case 'B': pm.setColor(bracket); pm.drawPixel(x, y); break;
+                    default: break;
+                }
+            }
+        }
+
+        Texture t = new Texture(pm);
+        t.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        pm.dispose();
+        return t;
+    }
+
     public static void dispose() {
         if (!loaded) return;
         loaded = false;
@@ -438,7 +949,10 @@ public final class ReflectionTileSheets {
                 reflectionTex, reflectionAltTex, grassTex, grassTopBlades,
                 decalMushroomA, decalMushroomB, decalCrystalA, decalCrystalB,
                 decalGrassA, decalGrassB, decalAlgaeA, decalRubbleA,
-                stalactiteSprite, boulderSprite, spikeSprite, gateTile
+                stalactiteSprite, boulderSprite, spikeSprite, gateTile,
+                bgFoliageTile, decalBerryVine, decalRedFlowerBush,
+                decalEmeraldCrystalBig, decalRoseCrystal, decalCrystalPillar,
+                decalGrassTuft, decalWoodBridge
         };
         for (Texture t : owned) {
             if (t != null) t.dispose();
@@ -448,5 +962,8 @@ public final class ReflectionTileSheets {
         decalMushroomA = decalMushroomB = decalCrystalA = decalCrystalB = null;
         decalGrassA = decalGrassB = decalAlgaeA = decalRubbleA = null;
         stalactiteSprite = boulderSprite = spikeSprite = gateTile = null;
+        bgFoliageTile = decalBerryVine = decalRedFlowerBush = null;
+        decalEmeraldCrystalBig = decalRoseCrystal = decalCrystalPillar = null;
+        decalGrassTuft = decalWoodBridge = null;
     }
 }
