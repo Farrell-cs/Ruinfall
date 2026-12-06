@@ -124,7 +124,7 @@ public class WormBossAndProjectileTests {
         testStage2RarerHomingAndDenseLongWalkways();
         testAcidGemSpritesNeighborTilingAndStage3BarrierVfx();
         testHeadNeckOffsetRockPogoSafeDropsAcidFizzleAndCadence();
-        testWebGlBackgroundsPauseBackspaceAndRebindableClimb();
+        testWebGlBackgroundsPausePAndRebindableClimb();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -4432,11 +4432,11 @@ public class WormBossAndProjectileTests {
         fx.clearAll();
     }
 
-    private static void testWebGlBackgroundsPauseBackspaceAndRebindableClimb() {
+    private static void testWebGlBackgroundsPausePAndRebindableClimb() {
         GameSettings settings = GameSettings.getInstance();
         settings.resetToDefaults();
 
-        // 1. Pause defaults to Backspace and formats cleanly as P
+        // 1. Pause defaults to P and formats cleanly as P
         assertEqual(Input.Keys.P, GameSettings.Action.PAUSE.getDefaultKey(),
             "GameSettings.Action.PAUSE default key is Input.Keys.P");
         assertEqual(Input.Keys.P, settings.getKeybind(GameSettings.Action.PAUSE),
@@ -4475,14 +4475,14 @@ public class WormBossAndProjectileTests {
         try {
             PlayerInputHandler input = new PlayerInputHandler();
 
-            // 3. Pause trigger matches PAUSE binding (BACKSPACE) and rejects hardcoded P / ESCAPE
-            justPressedKeys.clear();
-            justPressedKeys.add(Input.Keys.BACKSPACE);
-            assertTrue(input.isPauseJustPressed(), "isPauseJustPressed triggers on default BACKSPACE binding");
-
+            // 3. Pause trigger matches PAUSE binding (P) and rejects hardcoded BACKSPACE / ESCAPE
             justPressedKeys.clear();
             justPressedKeys.add(Input.Keys.P);
-            assertTrue(!input.isPauseJustPressed(), "isPauseJustPressed does not hardcode P");
+            assertTrue(input.isPauseJustPressed(), "isPauseJustPressed triggers on default P binding");
+
+            justPressedKeys.clear();
+            justPressedKeys.add(Input.Keys.BACKSPACE);
+            assertTrue(!input.isPauseJustPressed(), "isPauseJustPressed does not hardcode BACKSPACE");
 
             justPressedKeys.clear();
             justPressedKeys.add(Input.Keys.ESCAPE);
@@ -4512,8 +4512,8 @@ public class WormBossAndProjectileTests {
             settings.resetKeybindsToDefaults();
             assertEqual(Input.Keys.SHIFT_LEFT, settings.getKeybind(GameSettings.Action.CLIMB),
                 "resetKeybindsToDefaults restores CLIMB to SHIFT_LEFT");
-            assertEqual(Input.Keys.BACKSPACE, settings.getKeybind(GameSettings.Action.PAUSE),
-                "resetKeybindsToDefaults restores PAUSE to BACKSPACE");
+            assertEqual(Input.Keys.P, settings.getKeybind(GameSettings.Action.PAUSE),
+                "resetKeybindsToDefaults restores PAUSE to P");
         } finally {
             Gdx.input = prevInput;
             settings.resetKeybindsToDefaults();

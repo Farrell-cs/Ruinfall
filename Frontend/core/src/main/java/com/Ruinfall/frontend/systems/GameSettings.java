@@ -137,7 +137,7 @@ public class GameSettings {
     private static final String PREF_HAS_SHOCKWAVE_ULTIMATE = "hasShockwaveUltimate";
     private static final String PREF_BACKEND_BASE_URL = "backendBaseUrl";
     private static final String PREF_KEYBIND_SCHEMA_VERSION = "keybindSchemaVersion";
-    private static final int CURRENT_KEYBIND_SCHEMA_VERSION = 2;
+    private static final int CURRENT_KEYBIND_SCHEMA_VERSION = 3;
     private static volatile GameSettings instance;
 
     private float masterVolume = 1.0f;
@@ -349,8 +349,8 @@ public class GameSettings {
 
     public String getKeybindName(Action action) {
         int code = getKeybind(action);
-        if (code == Input.Keys.P) {
-            return "P";
+        if (code == Input.Keys.BACKSPACE) {
+            return "BACKSPACE";
         }
         String name = Input.Keys.toString(code);
         return (name != null && !name.isEmpty()) ? name.toUpperCase() : ("KEY " + code);
@@ -414,7 +414,15 @@ public class GameSettings {
         }
         int schemaVersion = prefs.getInteger(PREF_KEYBIND_SCHEMA_VERSION, 1);
         if (schemaVersion < CURRENT_KEYBIND_SCHEMA_VERSION) {
-            if (getKeybind(Action.PAUSE) == Input.Keys.ESCAPE) {
+            int savedPause = getKeybind(Action.PAUSE);
+            if (savedPause == Input.Keys.ESCAPE || savedPause == Input.Keys.BACKSPACE) {
+                for (Action other : Action.values()) {
+                    if (other != Action.PAUSE && getKeybind(other) == Input.Keys.P) {
+                        keybinds.put(other, savedPause);
+                        prefs.putInteger("key_" + other.name(), savedPause);
+                        break;
+                    }
+                }
                 keybinds.put(Action.PAUSE, Input.Keys.P);
             }
             prefs.putInteger("key_" + Action.PAUSE.name(), getKeybind(Action.PAUSE));

@@ -258,7 +258,6 @@ public class Main extends ApplicationAdapter {
         apiClient = new BackendApiClient();
         menuRenderer.configureOnlineServices(apiClient, playerSession);
         if (Gdx.input != null) {
-            Gdx.input.setCatchKey(Input.Keys.P, true);
             Gdx.input.setInputProcessor(new InputAdapter() {
                 @Override
                 public boolean keyTyped(char character) {

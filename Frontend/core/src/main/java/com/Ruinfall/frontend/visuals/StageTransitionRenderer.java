@@ -40,7 +40,7 @@ public class StageTransitionRenderer {
     private static final String SUBTITLE_TEXT = "DESCENDING INTO THE ABYSS...";
     private static final String TITLE_TEXT = "STAGE 2: CRYSTAL CAVERN";
     private String cachedPauseKeyLabel = null;
-    private String cachedFooterText = "[P] SKIP";
+    private String cachedFooterText = "[SPACE / P] SKIP";
 
     private static final Color CURTAIN_EMERALD = new Color(0.035f, 0.085f, 0.082f, 1f);
     private static final Color CURTAIN_ABYSS   = new Color(0.045f, 0.065f, 0.115f, 1f);
