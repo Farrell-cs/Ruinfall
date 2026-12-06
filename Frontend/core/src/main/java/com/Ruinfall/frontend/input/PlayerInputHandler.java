@@ -39,21 +39,32 @@ public class PlayerInputHandler {
         moveY = (up ? 1 : 0) - (down ? 1 : 0);
         rawMove.set(moveX, moveY);
 
-        boolean jumpPressed = Gdx.input.isKeyJustPressed(Input.Keys.W) ||
-                              Gdx.input.isKeyJustPressed(Input.Keys.SPACE) ||
-                              Gdx.input.isKeyJustPressed(Input.Keys.K);
+        grabActive = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||
+                     Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT) ||
+                     Gdx.input.isKeyPressed(Input.Keys.J) ||
+                     Gdx.input.isKeyPressed(Input.Keys.L);
 
-        jumpHeld = Gdx.input.isKeyPressed(Input.Keys.C) ||
-                   Gdx.input.isKeyPressed(Input.Keys.SPACE) ||
-                   Gdx.input.isKeyPressed(Input.Keys.K);
+        boolean dedicatedJumpPressed = Gdx.input.isKeyJustPressed(Input.Keys.SPACE) ||
+                                       Gdx.input.isKeyJustPressed(Input.Keys.K) ||
+                                       Gdx.input.isKeyJustPressed(Input.Keys.C);
+        boolean upKeyJumpPressed = !grabActive &&
+                                   (Gdx.input.isKeyJustPressed(Input.Keys.W) ||
+                                    Gdx.input.isKeyJustPressed(Input.Keys.UP));
+        boolean jumpPressed = dedicatedJumpPressed || upKeyJumpPressed;
+
+        jumpHeld = Gdx.input.isKeyPressed(Input.Keys.SPACE) ||
+                   Gdx.input.isKeyPressed(Input.Keys.W) ||
+                   Gdx.input.isKeyPressed(Input.Keys.UP) ||
+                   Gdx.input.isKeyPressed(Input.Keys.K) ||
+                   Gdx.input.isKeyPressed(Input.Keys.C);
 
         if (jumpPressed) {
             jumpBufferTimer = jumpBufferDuration;
         }
 
         boolean normalDash = Gdx.input.isKeyJustPressed(Input.Keys.X) ||
-                            Gdx.input.isKeyJustPressed(Input.Keys.SHIFT_LEFT) ||
-                            Gdx.input.isKeyJustPressed(Input.Keys.J);
+                            Gdx.input.isKeyJustPressed(Input.Keys.U) ||
+                            Gdx.input.isButtonJustPressed(Input.Buttons.RIGHT);
 
         boolean crouchDash = Gdx.input.isKeyJustPressed(Input.Keys.V) ||
                             Gdx.input.isKeyJustPressed(Input.Keys.CONTROL_LEFT);
@@ -63,13 +74,8 @@ public class PlayerInputHandler {
             crouchDashBuffered = crouchDash;
         }
 
-        grabActive = Gdx.input.isKeyPressed(Input.Keys.Z) ||
-                     Gdx.input.isKeyPressed(Input.Keys.L) ||
-                     Gdx.input.isKeyPressed(Input.Keys.E);
-
         grapplePressed = Gdx.input.isKeyJustPressed(Input.Keys.E) ||
-                         Gdx.input.isKeyJustPressed(Input.Keys.C) ||
-                         Gdx.input.isKeyJustPressed(Input.Keys.F);
+                         Gdx.input.isKeyJustPressed(Input.Keys.C);
 
         swingPressed = Gdx.input.isKeyJustPressed(Input.Keys.F) ||
                        Gdx.input.isKeyJustPressed(Input.Keys.Z) ||

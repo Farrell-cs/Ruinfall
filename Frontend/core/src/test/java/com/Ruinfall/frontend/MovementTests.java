@@ -3,6 +3,7 @@ package com.Ruinfall.frontend;
 import com.Ruinfall.frontend.core.MovementMath;
 import com.Ruinfall.frontend.data.PlayerMovementStats;
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
+import com.Ruinfall.frontend.objects.Interactables.DashCrystal;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
@@ -32,12 +33,13 @@ public class MovementTests {
         testStaminaDrainOnClimbJumps();
         testDashManagerWavedashRefillWindow();
         testStage1CriticalPathReachAndSafety();
-        testRoom3GrappleTrajectories60Hz();
+        testRoom4GrappleTrajectories60Hz();
         testCameraFollowDeadzoneLookAheadSingleScreenAndSnap();
         testRoomResetAndBossArenaRetry();
         testParticleSystemPoolLifecycle();
+        Stage1ReflectionFlowTests.runAll();
 
-        System.out.println("ALL 10 LIBGDX MOVEMENT & STAGE 1 TESTS PASSED!");
+        System.out.println("ALL 14 LIBGDX MOVEMENT & STAGE 1 REFLECTION-FLOW TESTS PASSED!");
     }
 
     private static void testHorizontalAcceleration() {
@@ -162,138 +164,89 @@ public class MovementTests {
 
         LushCaveStage stage = new LushCaveStage();
 
-        // 1. Room 1 opening jump over water pool [6.0, 14.0] must be 100% spike-free
-        Rectangle room1OpeningZone = new Rectangle(5.5f, -3.5f, 9.0f, 6.0f);
+        // 1. R1 Cenote Lake (x: [0, 36)) is 100% spike-free and jumps <= 0.70x real reach
+        LushCaveStage.Room r1 = stage.getRooms().get(0);
+        Rectangle r1Bounds = new Rectangle(r1.minX, r1.minY, r1.maxX - r1.minX, r1.maxY - r1.minY);
         for (LushCaveStage.SpikeHazard spike : stage.getSpikes()) {
-            assertTrue(!spike.bounds.overlaps(room1OpeningZone), "Room 1 opening jump must have no spikes");
+            assertTrue(!spike.bounds.overlaps(r1Bounds), "R1 Cenote Lake must have zero spikes");
         }
+        assertTrue(1.5f <= 0.70f * realVertReach, "R1 stepping island (+1.5u V) <= 0.70x vertical reach");
+        assertTrue(2.5f <= 0.70f * realHorizReach, "R1 stepping island (2.5u H) <= 0.70x horizontal reach");
 
-        // 2. Room 1 stepping stone (top 2.0 vs floor 0.0) & basin rim (0.0 vs -1.8) <= 0.7x vertical reach
-        assertTrue(2.0f <= 0.70f * realVertReach, "Room 1 stepping stone <= 0.7x vertical reach");
-        assertTrue(1.8f <= 0.70f * realVertReach, "Room 1 water basin exit <= 0.7x vertical reach");
-        assertTrue(2.0f <= 0.70f * realHorizReach, "Room 1 stepping stone gap <= 0.7x horizontal reach");
+        // 2. R2 Limestone Chimney climb heights (5.5, 3.3, 2.8, 4.0) <= 0.70x climb reach; shaft spacing 4.5u <= 0.70x horiz
+        assertTrue(5.5f <= 0.70f * realClimbReach, "R2 Tier 1 climb (5.5u) <= 0.70x climb reach");
+        assertTrue(4.0f <= 0.70f * realClimbReach, "R2 final overlook climb (4.0u) <= 0.70x climb reach");
+        assertTrue(4.5f <= 0.70f * realHorizReach, "R2 shaft wall-kick width (4.5u) <= 0.70x horizontal reach");
 
-        // 3. Room 2 wall climb (7.2) & alcove (4.5) <= 0.7x climb reach, horizontal gaps <= 0.7x
-        assertTrue(7.2f <= 0.70f * realClimbReach, "Room 2 climb wall <= 0.7x climb reach");
-        assertTrue(4.5f <= 0.70f * realClimbReach, "Room 2 alcove <= 0.7x climb reach");
-        assertTrue(2.6f <= 0.70f * realHorizReach, "Room 2 top gap <= 0.7x horizontal reach");
-        assertTrue(1.9f <= 0.70f * realHorizReach, "Room 2->3 entry gap <= 0.7x horizontal reach");
+        // 3. R3 Hollows Plunge & Basin: Dash gap (7.5u) exceeds basic jump safely and sits inside Jump+Dash reach;
+        //    First DashCrystal (93.5, 11.2) inside R3 bounds
+        LushCaveStage.Room r3 = stage.getRooms().get(2);
+        DashCrystal r3Crystal = stage.getDashCrystals().get(0);
+        assertTrue(r3.contains(r3Crystal.getX(), r3Crystal.getY()), "R3 DashCrystal lies inside R3 bounds");
+        assertTrue(7.5f <= 0.70f * (realHorizReach + 4.66f), "R3 guided Dash gap (7.5u) <= 0.70x Jump+Dash reach");
 
-        // 4. Room 3 spawn inside [38.0, 58.0) and grapple points inside viewport & within 5.5f reach
-        LushCaveStage.Room room3 = stage.getRooms().get(2);
-        assertTrue(room3.spawnX >= room3.minX && room3.spawnX < room3.maxX,
-                "Room 3 spawnX must be inside Room 3 bounds");
+        // 4. R4 Vine Canopy: GP #1..#3 & DashCrystal inside R4 bounds and directly reachable from banks
+        LushCaveStage.Room r4 = stage.getRooms().get(3);
+        assertTrue(r4.contains(r4.spawnX, r4.spawnY), "R4 spawn inside R4 bounds");
         GrapplePoint gp1 = stage.getGrapplePoints().get(0);
         GrapplePoint gp2 = stage.getGrapplePoints().get(1);
-        assertTrue(gp1.getY() >= room3.minY && gp1.getY() + gp1.getHeight() <= room3.maxY,
-                "GP1 must lie inside Room 3 vertical viewport");
-        assertTrue(gp2.getY() >= room3.minY && gp2.getY() + gp2.getHeight() <= room3.maxY,
-                "GP2 must lie inside Room 3 vertical viewport");
-        float playerHalfH = stats.normalColliderSize.y * 0.5f;
-        float distEntry386ToGp1 = (float) Math.hypot(38.6f - gp1.getCenter().x, (7.3f + playerHalfH) - gp1.getCenter().y);
-        float distEntry393ToGp1 = (float) Math.hypot(39.3f - gp1.getCenter().x, (7.3f + playerHalfH) - gp1.getCenter().y);
-        assertTrue(distEntry386ToGp1 <= gp1.getGrappleRadius(), "GP1 reachable directly from Room 3 spawn (38.6, 7.3): " + distEntry386ToGp1);
-        assertTrue(distEntry393ToGp1 <= gp1.getGrappleRadius(), "GP1 reachable directly from Room 3 perch edge (39.3, 7.3): " + distEntry393ToGp1);
-        for (float islandX : new float[]{47.5f, 47.9f, 48.5f, 48.8f, 49.2f, 49.5f, 49.8f}) {
-            float distToGp2 = (float) Math.hypot(islandX - gp2.getCenter().x, (3.2f + playerHalfH) - gp2.getCenter().y);
-            assertTrue(distToGp2 <= gp2.getGrappleRadius(),
-                    "GP2 reachable directly from central island (" + islandX + ", 3.2): " + distToGp2 + " > " + gp2.getGrappleRadius());
-        }
+        GrapplePoint gp3 = stage.getGrapplePoints().get(2);
+        assertTrue(r4.contains(gp1.getCenter().x, gp1.getCenter().y), "GP1 inside R4 bounds");
+        assertTrue(r4.contains(gp2.getCenter().x, gp2.getCenter().y), "GP2 inside R4 bounds");
+        assertTrue(r4.contains(gp3.getCenter().x, gp3.getCenter().y), "GP3 inside R4 bounds");
 
-        // 5. Room 4 step back (2.2) <= 0.7x vertical reach
-        assertTrue(2.2f <= 0.70f * realVertReach, "Room 4 ledge step <= 0.7x vertical reach");
+        float playerHalfH = stats.normalColliderSize.y * 0.5f;
+        float distWestEdgeToGp1 = (float) Math.hypot(113.5f - gp1.getCenter().x, (9.5f + playerHalfH) - gp1.getCenter().y);
+        assertTrue(distWestEdgeToGp1 <= gp1.getGrappleRadius(),
+                "GP1 directly reachable from R4 west bank edge (113.5, 9.5): " + distWestEdgeToGp1 + " <= " + gp1.getGrappleRadius());
+        float distMidIslandToGp2 = (float) Math.hypot(128.0f - gp2.getCenter().x, (9.5f + playerHalfH) - gp2.getCenter().y);
+        assertTrue(distMidIslandToGp2 <= gp2.getGrappleRadius(),
+                "GP2 directly reachable from R4 mid island edge (128.0, 9.5): " + distMidIslandToGp2 + " <= " + gp2.getGrappleRadius());
+
+        // 5. R5 Hollows Crossing Path B stepping stones <= 0.75x reach
+        assertTrue(3.5f <= 0.70f * realHorizReach, "R5 Path B flat gap (3.5u) <= 0.70x horizontal reach");
+        assertTrue(2.0f <= 0.70f * realVertReach, "R5 Path B step up (+2.0u V) <= 0.70x vertical reach");
 
         System.out.println("[PASS] testStage1CriticalPathReachAndSafety (vert=" + realVertReach + ", horiz=" + realHorizReach + ")");
     }
 
-    private static void testRoom3GrappleTrajectories60Hz() {
-        // 1a. Direct E + holding D from entry perch (39.3, 7.3) and (38.6, 7.3) onto GP1 -> lands on central island [46.0, 49.8]
-        Vector2 landGp1From393 = simulateRoom3Grapple(39.3f, 7.3f, 0, 0, false);
-        assertTrue(landGp1From393.x >= 45.65f && landGp1From393.x <= 50.15f && Math.abs(landGp1From393.y - 3.2f) < 0.05f,
-                "GP1 direct E+D from (39.3, 7.3) must land on central island [46.0, 49.8], got " + landGp1From393);
+    private static void testRoom4GrappleTrajectories60Hz() {
+        // 1a. Direct E + D from R4 west bank edge (113.5, 9.5) onto GP1 (118.5, 13.5) -> lands on Mid Island [123.5, 128.5]
+        Vector2 landGp1Direct = simulateRoom4Grapple(113.5f, 9.5f, 0, 0, false);
+        assertTrue(landGp1Direct.x >= 123.1f && landGp1Direct.x <= 128.9f && Math.abs(landGp1Direct.y - 9.5f) < 0.06f,
+                "GP1 direct E+D from (113.5, 9.5) must land on R4 Mid Island [123.5, 128.5], got " + landGp1Direct);
 
-        Vector2 landGp1From386 = simulateRoom3Grapple(38.6f, 7.3f, 0, 0, false);
-        assertTrue(landGp1From386.x >= 45.65f && landGp1From386.x <= 50.15f && Math.abs(landGp1From386.y - 3.2f) < 0.05f,
-                "GP1 direct E+D from (38.6, 7.3) must land on central island [46.0, 49.8], got " + landGp1From386);
+        // 1b. Neutral E (no D) from (113.5, 9.5) onto GP1 -> settles cleanly on Mid Island
+        Vector2 landGp1Neutral = simulateRoom4GrappleEx(113.5f, 9.5f, 0, 0, false, 999, false, -1, false);
+        assertTrue(landGp1Neutral.x >= 123.1f && landGp1Neutral.x <= 128.9f && Math.abs(landGp1Neutral.y - 9.5f) < 0.06f,
+                "GP1 neutral E from (113.5, 9.5) must settle on R4 Mid Island, got " + landGp1Neutral);
 
-        // 1b. Neutral E without D from entry perch (38.6, 7.3) and (39.3, 7.3) onto GP1 -> settles grounded on central island
-        for (float startX : new float[]{38.6f, 39.3f}) {
-            Vector2 neutralGp1 = simulateRoom3GrappleEx(startX, 7.3f, 0, 0, false, 999, false, -1, false);
-            assertTrue(neutralGp1.x >= 45.65f && neutralGp1.x <= 50.15f && Math.abs(neutralGp1.y - 3.2f) < 0.06f,
-                    "GP1 neutral E (no D) from (" + startX + ", 7.3) must settle on central island, got " + neutralGp1);
-        }
+        // 1c. Jump -> E from (113.5, 9.5) onto GP1 -> lands cleanly on Mid Island
+        Vector2 landGp1JumpE = simulateRoom4Grapple(113.5f, 9.5f, 5, 5, false);
+        assertTrue(landGp1JumpE.x >= 123.1f && landGp1JumpE.x <= 128.9f && Math.abs(landGp1JumpE.y - 9.5f) < 0.06f,
+                "GP1 Jump->E from (113.5, 9.5) must land on R4 Mid Island, got " + landGp1JumpE);
 
-        // 2a. Direct E + D from across central island (47.9, 48.5, 48.8, 49.2, 49.5, 49.8) onto GP2 -> lands cleanly past 58.0 on Room 4
-        Vector2 landGp2From493 = simulateRoom3Grapple(49.3f, 3.2f, 0, 0, false);
-        assertTrue(landGp2From493.x >= 58.0f && landGp2From493.x <= 64.8f && Math.abs(landGp2From493.y - 2.2f) < 0.05f,
-                "GP2 direct E+D from (49.3, 3.2) must land solidly on Room 4 [58.0, 64.5], got " + landGp2From493);
-        for (float islandX : new float[]{47.9f, 48.5f, 48.8f, 49.2f, 49.5f, 49.8f}) {
-            Vector2 landGp2 = simulateRoom3GrappleEx(islandX, 3.2f, 0, 0, true, -3, false, -1, false);
-            assertTrue(landGp2.x >= 58.0f && landGp2.x <= 64.8f && Math.abs(landGp2.y - 2.2f) < 0.05f,
-                    "GP2 direct E+D from (" + islandX + ", 3.2) must land solidly on Room 4 [58.0, 64.5], got " + landGp2);
-        }
+        // 2. Mid Island (128.0, 9.5) -> GP2 (132.5, 13.5) -> X Dash -> lands cleanly on East Shore [144.0, 152.0]
+        Vector2 landGp2Dash = simulateRoom4Grapple(128.0f, 9.5f, 0, 0, true);
+        assertTrue(landGp2Dash.x >= 141.5f && landGp2Dash.y >= 6.9f,
+                "GP2 + X Dash from (128.0, 9.5) must reach East Shore / step-out cleanly, got " + landGp2Dash);
 
-        // 2b. Neutral E without D & early D-release (release on end & f15..f30) on GP2 -> lands cleanly on Room 4 [58.0, 64.5]
-        for (float islandX : new float[]{47.9f, 48.8f, 49.3f, 49.8f}) {
-            Vector2 neutralGp2 = simulateRoom3GrappleEx(islandX, 3.2f, 0, 0, false, 999, false, -1, false);
-            assertTrue(neutralGp2.x >= 58.0f && neutralGp2.x <= 64.8f && Math.abs(neutralGp2.y - 2.2f) < 0.05f,
-                    "GP2 neutral E (no D) from (" + islandX + ", 3.2) must settle on Room 4 [58.0, 64.5], got " + neutralGp2);
-        }
-        for (int relFrame : new int[]{-2, 15, 20, 25, 30}) {
-            Vector2 earlyRelGp2 = simulateRoom3GrappleEx(49.3f, 3.2f, 0, 0, true, relFrame, false, -1, false);
-            assertTrue(earlyRelGp2.x >= 58.0f && earlyRelGp2.x <= 64.8f && Math.abs(earlyRelGp2.y - 2.2f) < 0.05f,
-                    "GP2 early D-release (" + relFrame + ") from (49.3, 3.2) must land on Room 4, got " + earlyRelGp2);
-        }
-
-        // 3a. Jump -> E from entry perch (39.3, 7.3) onto GP1 -> clears onto central island without spike hit
-        Vector2 landGp1JumpE = simulateRoom3Grapple(39.3f, 7.3f, 5, 5, false);
-        assertTrue(landGp1JumpE.x >= 45.605f && landGp1JumpE.x <= 50.15f && Math.abs(landGp1JumpE.y - 3.2f) < 0.05f,
-                "GP1 Jump->E from (39.3, 7.3) must land on central island, got " + landGp1JumpE);
-
-        // 3b. Jump -> E from central island (49.3, 3.2) onto GP2 -> clears onto Room 4 ledge without spike hit
-        Vector2 landGp2JumpE = simulateRoom3Grapple(49.3f, 3.2f, 8, 8, false);
-        assertTrue(landGp2JumpE.x >= 57.605f && landGp2JumpE.x <= 64.8f && Math.abs(landGp2JumpE.y - 2.2f) < 0.05f,
-                "GP2 Jump->E from (49.3, 3.2) must land on Room 4 ledge, got " + landGp2JumpE);
-
-        // 3c. JumpCancel (Space during grapple) on GP1 (f2..f6) & GP2 (f7..f13) -> lands safely without spike hits
-        for (int cancelFrame = 2; cancelFrame <= 6; cancelFrame++) {
-            Vector2 gp1Cancel = simulateRoom3GrappleEx(39.3f, 7.3f, 0, 0, true, -3, false, cancelFrame, false);
-            assertTrue(gp1Cancel.x >= 45.65f && gp1Cancel.x <= 50.15f && Math.abs(gp1Cancel.y - 3.2f) < 0.05f,
-                    "GP1 JumpCancel@f" + cancelFrame + " must land on central island, got " + gp1Cancel);
-        }
-        for (int cancelFrame = 7; cancelFrame <= 13; cancelFrame++) {
-            Vector2 gp2Cancel = simulateRoom3GrappleEx(49.3f, 3.2f, 0, 0, true, -3, false, cancelFrame, false);
-            assertTrue(gp2Cancel.x >= 57.65f && gp2Cancel.x <= 64.8f && Math.abs(gp2Cancel.y - 2.2f) < 0.05f,
-                    "GP2 JumpCancel@f" + cancelFrame + " from 49.3 must land on Room 4, got " + gp2Cancel);
-        }
-
-        // 4a. Grapple -> Dash from central island (49.3, 3.2) onto GP2 -> clears onto Room 4 without spike hit
-        Vector2 landGp2Dash = simulateRoom3Grapple(49.3f, 3.2f, 0, 0, true);
-        assertTrue(landGp2Dash.x >= 57.605f && landGp2Dash.y >= 0.0f,
-                "GP2 Grapple->Dash from (49.3, 3.2) must clear onto Room 4 cleanly, got " + landGp2Dash);
-
-        // 4b. Grapple -> Dash from entry perch (39.3, 7.3) onto GP1 -> clears onto central island cleanly
-        Vector2 landGp1DashIsland = simulateRoom3Grapple(39.3f, 7.3f, 0, 0, true, true);
-        assertTrue(landGp1DashIsland.x >= 45.605f && landGp1DashIsland.x <= 50.15f && Math.abs(landGp1DashIsland.y - 3.2f) < 0.05f,
-                "GP1 Grapple->DownRightDash from (39.3, 7.3) must land on central island, got " + landGp1DashIsland);
-
-        System.out.println("[PASS] testRoom3GrappleTrajectories60Hz (GP1@39.3=" + landGp1From393
-                + ", GP1@38.6=" + landGp1From386 + ", GP2@49.3=" + landGp2From493
-                + ", GP1_JumpE=" + landGp1JumpE + ", GP2_JumpE=" + landGp2JumpE
-                + ", GP2_Dash=" + landGp2Dash + ", GP1_Dash=" + landGp1DashIsland + ")");
+        System.out.println("[PASS] testRoom4GrappleTrajectories60Hz (GP1_E+D=" + landGp1Direct
+                + ", GP1_Neutral=" + landGp1Neutral + ", GP1_JumpE=" + landGp1JumpE
+                + ", GP2_XDash=" + landGp2Dash + ")");
     }
 
-    private static Vector2 simulateRoom3Grapple(float startX, float startY, int jumpFrames, int grappleAtFrame, boolean dashAfterRelease) {
-        return simulateRoom3Grapple(startX, startY, jumpFrames, grappleAtFrame, dashAfterRelease, false);
+    private static Vector2 simulateRoom4Grapple(float startX, float startY, int jumpFrames, int grappleAtFrame, boolean dashAfterRelease) {
+        return simulateRoom4Grapple(startX, startY, jumpFrames, grappleAtFrame, dashAfterRelease, false);
     }
 
-    private static Vector2 simulateRoom3Grapple(float startX, float startY, int jumpFrames, int grappleAtFrame,
+    private static Vector2 simulateRoom4Grapple(float startX, float startY, int jumpFrames, int grappleAtFrame,
                                                 boolean dashAfterRelease, boolean dashDownRight) {
-        return simulateRoom3GrappleEx(startX, startY, jumpFrames, grappleAtFrame, true, -3, dashAfterRelease, -1, dashDownRight);
+        return simulateRoom4GrappleEx(startX, startY, jumpFrames, grappleAtFrame, true, -3, dashAfterRelease, -1, dashDownRight);
     }
 
     // releaseDFrame: 999=never, -2=onGrappleEnd, -3=onFirstLand, >=0=at frame
-    private static Vector2 simulateRoom3GrappleEx(float startX, float startY, int jumpFrames, int grappleAtFrame,
+    private static Vector2 simulateRoom4GrappleEx(float startX, float startY, int jumpFrames, int grappleAtFrame,
                                                   boolean holdD, int releaseDFrame, boolean dashAfterRelease,
                                                   int jumpCancelFrame, boolean dashDownRight) {
         LushCaveStage stage = new LushCaveStage();
@@ -357,7 +310,7 @@ public class MovementTests {
                     justPressedKeys.add(Input.Keys.SPACE);
                 }
                 if (dashAfterRelease && grappleFinished && dashFrame < 0) {
-                    justPressedKeys.add(Input.Keys.SHIFT_LEFT);
+                    justPressedKeys.add(Input.Keys.X);
                     dashFrame = frame;
                 }
                 if (dashDownRight && dashFrame >= 0 && frame <= dashFrame + 5) {
@@ -388,6 +341,12 @@ public class MovementTests {
 
                 player.updateInput();
                 player.stepPhysics(dt);
+
+                // Collect any DashCrystal overlapped mid-air (mirrors Main.checkCollisions)
+                for (DashCrystal dc : stage.getDashCrystals()) {
+                    dc.update(dt);
+                    dc.tryCollect(player);
+                }
 
                 boolean inGrapple = player.getStateMachine().getCurrentState() == player.getGrappleState();
                 if (inGrapple && !grappleStarted) {
@@ -423,8 +382,8 @@ public class MovementTests {
     private static void testCameraFollowDeadzoneLookAheadSingleScreenAndSnap() {
         LushCaveStage stage = new LushCaveStage();
         PlayerController player = new PlayerController();
-        LushCaveStage.Room room1 = stage.getRooms().get(0);
-        player.getMotor().getPosition().set(0.0f, 0.0f);
+        LushCaveStage.Room room1 = stage.getStartRoom();
+        player.getMotor().getPosition().set(room1.spawnX, room1.spawnY);
         player.setFacing(1);
 
         CameraFollow cf = new CameraFollow(24.89f, 14.0f, player);
@@ -432,7 +391,7 @@ public class MovementTests {
 
         // 1. Calm Deadzone: small movement within deadzone does not move deadzoneFocus
         Vector2 startFocus = new Vector2(cf.getDeadzoneFocus());
-        player.getMotor().getPosition().set(0.9f, 0.6f);
+        player.getMotor().getPosition().set(room1.spawnX + 0.9f, room1.spawnY + 0.6f);
         cf.update(1.0f / 60.0f);
         assertEqual(startFocus.x, cf.getDeadzoneFocus().x, 0.001f, "Deadzone holds X on small movement");
         assertEqual(startFocus.y, cf.getDeadzoneFocus().y, 0.001f, "Deadzone holds Y on small movement");
@@ -465,40 +424,40 @@ public class MovementTests {
         }
         assertTrue(cf.getCurrentLookAheadX() < -1.25f, "Sustained left hold reaches negative lookAhead");
 
-        // 3. Single-screen rooms (Rooms 2, 3, 4) lock strictly centered on both X and Y
-        for (int rIdx = 1; rIdx <= 3; rIdx++) {
-            LushCaveStage.Room r = stage.getRooms().get(rIdx);
-            assertTrue(r.singleScreen, "Room " + (rIdx + 1) + " should be singleScreen");
-            assertEqual(14.0f, r.maxY - r.minY, 0.01f, "Single-screen room height matches 14-unit viewport");
-            cf.setInitialRoom(r);
-            player.getMotor().getPosition().set(r.minX + 1.0f, r.minY + 1.0f);
-            cf.update(0.5f);
-            float expectedX = (r.minX + r.maxX) * 0.5f;
-            float expectedY = (r.minY + r.maxY) * 0.5f;
-            assertEqual(expectedX, cf.getCameraPos().x, 0.001f, "Single-screen X locked centered");
-            assertEqual(expectedY, cf.getCameraPos().y, 0.001f, "Single-screen Y locked centered");
-
-            player.getMotor().getPosition().set(r.maxX - 1.0f, r.maxY - 1.0f);
-            cf.update(0.5f);
-            assertEqual(expectedX, cf.getCameraPos().x, 0.001f, "Single-screen X zero drift");
-            assertEqual(expectedY, cf.getCameraPos().y, 0.001f, "Single-screen Y zero drift");
+        // 3. Vertical velocity look-ahead (Ch. 6 plunge & climb lead)
+        player.getVelocity().set(0f, -20.0f);
+        for (int i = 0; i < 45; i++) {
+            cf.update(1.0f / 60.0f);
         }
+        assertTrue(cf.getCurrentLookAheadY() < -2.2f,
+                "Plunging eases vertical lookAheadY smoothly downward: " + cf.getCurrentLookAheadY());
 
-        // Room 4 tutorial stalactite fits inside Room 4 locked viewport
-        LushCaveStage.Room room4 = stage.getRooms().get(3);
-        Stalactite room4Stal = stage.getStalactites().get(0);
-        assertTrue(room4Stal.getY() >= room4.minY && room4Stal.getY() + room4Stal.getHeight() <= room4.maxY,
-                "Room 4 tutorial stalactite fits inside locked viewport");
+        player.getVelocity().set(0f, 12.0f);
+        for (int i = 0; i < 60; i++) {
+            cf.update(1.0f / 60.0f);
+        }
+        assertTrue(cf.getCurrentLookAheadY() > 0.8f,
+                "Climbing/rising eases vertical lookAheadY smoothly upward: " + cf.getCurrentLookAheadY());
+        player.getVelocity().setZero();
 
-        // 4. Zero slingshot on snapToTarget()
-        LushCaveStage.Room room5 = stage.getRooms().get(4);
-        cf.transitionToRoom(room5);
+        // 4. Single-screen room locking check + R1..R9 clamping
+        LushCaveStage.Room single = new LushCaveStage.Room("TestSingle", 0f, 24.89f, 0f, 14.0f, 4f, 4f, true);
+        cf.setInitialRoom(single);
+        player.getMotor().getPosition().set(1.0f, 1.0f);
+        cf.update(0.5f);
+        assertEqual(12.445f, cf.getCameraPos().x, 0.01f, "Single-screen X locked centered");
+        assertEqual(7.0f, cf.getCameraPos().y, 0.01f, "Single-screen Y locked centered");
+
+        // 5. Zero slingshot on snapToTarget()
+        LushCaveStage.Room arenaRoom = stage.getArenaRoom();
+        cf.transitionToRoom(arenaRoom);
         cf.addTrauma(0.9f);
         assertTrue(cf.isTransitioning(), "Transition started");
-        player.getMotor().getPosition().set(room5.spawnX, room5.spawnY);
+        player.getMotor().getPosition().set(arenaRoom.spawnX, arenaRoom.spawnY);
         cf.snapToTarget();
         assertTrue(!cf.isTransitioning(), "snapToTarget clears transitioning");
         assertEqual(0.0f, cf.getCurrentLookAheadX(), 0.001f, "snapToTarget resets lookAheadX");
+        assertEqual(0.0f, cf.getCurrentLookAheadY(), 0.001f, "snapToTarget resets lookAheadY");
         assertEqual(cf.getBaseCamPos().x, cf.getCameraPos().x, 0.001f, "snapToTarget clears shake offset X");
 
         System.out.println("[PASS] testCameraFollowDeadzoneLookAheadSingleScreenAndSnap");
@@ -512,26 +471,39 @@ public class MovementTests {
         player.getDashes().tryConsumeDash();
         player.getStamina().drainClimbJump();
         player.getStateMachine().changeState(player.getDashState());
-        player.respawnAt(38.6f, 7.6f);
+        player.respawnAt(stage.getStartSpawnX(), stage.getStartSpawnY());
         assertEqual(1, player.getDashes().getCurrentDashes(), 0.0f, "respawnAt refills dash");
         assertEqual(110.0f, player.getStamina().getCurrentStamina(), 0.01f, "respawnAt refills stamina");
         assertTrue(player.getStateMachine().getCurrentState() == player.getNormalState(), "respawnAt restores NormalState");
-        assertEqual(38.6f, player.getMotor().getPosition().x, 0.001f, "respawnAt sets X");
+        assertEqual(stage.getStartSpawnX(), player.getMotor().getPosition().x, 0.001f, "respawnAt sets X");
 
-        // 2. Room 4 breakables & stalactites reset
-        LushCaveStage.Room room4 = stage.getRooms().get(3);
-        Rock rock = stage.getBreakables().get(0);
-        Barrels barrel = (Barrels) stage.getBreakables().get(1);
-        Stalactite room4Stal = stage.getStalactites().get(0);
-        rock.takeHit(5);
-        barrel.takeHit(5);
-        room4Stal.trigger();
-        room4Stal.onGroundHit();
-        assertTrue(!rock.isActive() && !barrel.isActive() && !room4Stal.isActive(), "Room 4 interactables destroyed");
-        stage.resetRoomInteractables(room4);
-        assertTrue(rock.isActive() && barrel.isActive() && room4Stal.isActive(), "resetRoomInteractables restores Room 4");
-        assertEqual(2, rock.getHealth(), 0.0f, "Rock health restored");
-        assertEqual(3, barrel.getHealth(), 0.0f, "Barrel health restored");
+        // 2. R6 & R7 breakables + stalactites reset via resetRoomInteractables
+        LushCaveStage.Room r6 = stage.getRooms().get(5);
+        LushCaveStage.Room r7 = stage.getRooms().get(6);
+        Rock r6Barrier = null;
+        Barrels r6Barrel = null;
+        for (Rock r : stage.getBreakables()) {
+            if (r.getInitialX() >= r6.minX && r.getInitialX() < r6.maxX) {
+                if (r instanceof Barrels b) r6Barrel = b;
+                else r6Barrier = r;
+            }
+        }
+        Stalactite r7Stal = stage.getStalactites().get(0);
+        assertTrue(r6Barrier != null && r6Barrel != null, "R6 contains both Barrels and exit Rock");
+        r6Barrier.takeHit(5);
+        r6Barrel.takeHit(5);
+        stage.update(1.0f / 60.0f);
+        assertTrue(stage.consumeSolidsDirty(), "Shattering R6 exit rock flags solidsDirty");
+        r7Stal.trigger();
+        r7Stal.onGroundHit();
+        assertTrue(!r6Barrier.isActive() && !r6Barrel.isActive() && !r7Stal.isActive(), "R6/R7 interactables destroyed");
+
+        stage.resetRoomInteractables(r6);
+        stage.resetRoomInteractables(r7);
+        assertTrue(stage.consumeSolidsDirty(), "Resetting R6 restores barrier solid and flags solidsDirty");
+        assertTrue(r6Barrier.isActive() && r6Barrel.isActive() && r7Stal.isActive(), "resetRoomInteractables restores R6/R7");
+        assertEqual(1, r6Barrier.getHealth(), 0.0f, "R6 cracked rock health restored");
+        assertEqual(3, r6Barrel.getHealth(), 0.0f, "R6 barrel health restored");
 
         // 3. Player HP + LIFE item heal
         assertEqual(5, player.getHp(), 0.0f, "Player starts with 5 HP");
@@ -543,14 +515,15 @@ public class MovementTests {
         player.resetHealth();
         assertEqual(5, player.getHp(), 0.0f, "resetHealth restores max HP");
 
-        // 4. WaveMantis parry -> daze -> stalactite crush & reset
-        WaveMantis boss = new WaveMantis(92.0f, 0.0f);
+        // 4. WaveMantis parry -> daze -> stalactite crush & reset using stage getters
+        WaveMantis boss = new WaveMantis(stage.getBossSpawnX(), stage.getBossSpawnY());
+        boss.setArenaBounds(stage.getArenaMinX(), stage.getArenaMaxX());
         stage.lockArena();
         assertTrue(stage.isArenaLocked(), "Arena locked");
         boss.activate();
         // Advance until DASH_ATTACK
         for (int i = 0; i < 160 && boss.getState() != WaveMantis.State.DASH_ATTACK; i++) {
-            boss.updateBoss(1.0f / 60.0f, 78.0f, 0.0f);
+            boss.updateBoss(1.0f / 60.0f, stage.getArenaTriggerX(), stage.getArenaFloorY());
         }
         assertTrue(boss.getState() == WaveMantis.State.DASH_ATTACK, "Boss enters DASH_ATTACK");
         boolean parried = boss.tryParry(boss.getCoreHitbox());
@@ -565,7 +538,7 @@ public class MovementTests {
         assertTrue(boss.isAlive(), "Boss alive after reset");
         assertEqual(100, boss.getHp(), 0.0f, "Boss HP restored after reset");
         assertTrue(boss.getState() == WaveMantis.State.SLEEPING, "Boss back to SLEEPING");
-        assertEqual(92.0f, boss.getX(), 0.001f, "Boss X restored");
+        assertEqual(stage.getBossSpawnX(), boss.getX(), 0.001f, "Boss X restored");
         assertTrue(!stage.isArenaLocked(), "Arena gate unlocked on resetArena");
 
         System.out.println("[PASS] testRoomResetAndBossArenaRetry");

@@ -1,12 +1,16 @@
 package com.Ruinfall.frontend.objects.Interactables;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Rectangle;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
 import com.Ruinfall.frontend.objects.patterns.FallBehavior;
 import com.Ruinfall.frontend.objects.patterns.StandardFallBehavior;
 import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.world.SolidBlock;
+
+import java.util.List;
 
 /**
  * Stalactite (Abstract): Base ceiling hazard that detaches and falls downward
@@ -21,6 +25,7 @@ public abstract class Stalactite extends GameObject {
     protected float shakeDuration = 0.4f;
     protected float initialX;
     protected float initialY;
+    private float floorY = 0f;
 
     protected FallBehavior fallBehavior;
 
@@ -42,6 +47,10 @@ public abstract class Stalactite extends GameObject {
 
     @Override
     public void update(float delta) {
+        update(delta, null);
+    }
+
+    public void update(float delta, List<SolidBlock> solids) {
         super.update(delta);
 
         if (!active) return;
@@ -55,17 +64,51 @@ public abstract class Stalactite extends GameObject {
                 x = initialX; // Reset to original x
             }
         } else if (falling) {
+            float prevY = y;
             if (fallBehavior != null) {
                 fallBehavior.onFall(this, delta);
             } else {
                 applyStandardGravity(delta);
             }
 
-            // Ground impact check
-            if (y <= 0f) {
+            if (solids != null && !solids.isEmpty()) {
+                float hitTopY = Float.NEGATIVE_INFINITY;
+                for (SolidBlock solid : solids) {
+                    if (solid == null) continue;
+                    Rectangle b = solid.getBounds();
+                    if (x + width <= b.x || x >= b.x + b.width) {
+                        continue;
+                    }
+                    float blockTop = b.y + b.height;
+                    // Ignore ceiling solids anchored above the stalactite's starting bottom
+                    if (blockTop > initialY + 0.05f) {
+                        continue;
+                    }
+                    boolean crossedTop = prevY >= blockTop - 0.05f && y <= blockTop;
+                    boolean overlapsSolid = y <= blockTop && (y + height) > b.y;
+                    if ((crossedTop || overlapsSolid) && blockTop > hitTopY) {
+                        hitTopY = blockTop;
+                    }
+                }
+                if (hitTopY != Float.NEGATIVE_INFINITY) {
+                    y = hitTopY;
+                    onGroundHit();
+                } else if (y < initialY - 60f) {
+                    onGroundHit();
+                }
+            } else if (y <= floorY) {
+                y = floorY;
                 onGroundHit();
             }
         }
+    }
+
+    public void setFloorY(float floorY) {
+        this.floorY = floorY;
+    }
+
+    public float getFloorY() {
+        return floorY;
     }
 
     public void applyStandardGravity(float delta) {

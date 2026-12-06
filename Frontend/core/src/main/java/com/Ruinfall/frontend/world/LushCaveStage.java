@@ -1,6 +1,7 @@
 package com.Ruinfall.frontend.world;
 
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
+import com.Ruinfall.frontend.objects.Interactables.DashCrystal;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
@@ -17,36 +18,89 @@ import com.badlogic.gdx.math.Rectangle;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Stage 1: Lush Mossy Caverns (Celeste Reflection-inspired alcoves, vertical drops,
- * shimmering reflective cave water pools -> Wave Mantis Arena -> Lava Shaft Drop).
- * Built purely procedurally with zero external assets.
+ * Stage 1: Lush Mossy Caverns — designed directly from Celeste Chapter 6 (Reflection)
+ * gameplay pacing and Celeste's 4-Step Tutorial Cadence:
+ *
+ * R1: Cenote Lake             (Safe opening, Move & Jump, 0 spikes)
+ * R2: Limestone Chimney       (Vertical Climb & Wall-Jump ascent, 0 spikes)
+ * R3: Hollows Plunge & Basin  (17.5u waterfall plunge into safe water + Dash & DashCrystal sandbox, 0 spikes)
+ * R4: Vine Canopy             (Grapple & Grapple+DashCrystal chain over safe water, 0 spikes)
+ * R5: Hollows Crossing        (Ch. 6 braided High Canopy A / Low Mossy B escalation — first spikes)
+ * R6: Whispering Grotto       (Ch. 6 b-00 quiet mirror-pond breather + Melee Slash breakable arch, 0 spikes)
+ * R7: Dripstone Antechamber   (Tension shift + Stalactite drop tutorial + stepped descent)
+ * R8: Wave Mantis Sanctum     (Boss arena w/ 3 grapples, 3 stalactites, 1 DashCrystal, Eastern Crystal Waterfall Seal)
+ * R9: Abyssal Chasm Plunge    (28u dramatic vertical plunge transitioning to magma glow -> Stage 2)
  */
 public class LushCaveStage {
 
     public static class HintZone {
         public final float x;
         public final float y;
+        public final float promptX;
+        public final float promptY;
         public final float triggerRadius;
         public final String key1;
         public final String label1;
         public final String key2;
         public final String label2;
 
+        // Tutorial Frog fields (Celeste tutorial crow equivalent)
+        public final boolean hasFrog;
+        public final float frogX;
+        public final float frogY;
+        public final boolean facingRight;
+        public final boolean frogFacingRight;
+        public final float dismissX;
+        public final float dismissY;
+
         public HintZone(float x, float y, float triggerRadius, String key1, String label1) {
-            this(x, y, triggerRadius, key1, label1, null, null);
+            this(x, y, triggerRadius, key1, label1, null, null, false, x, y, true, Float.NaN, Float.NaN);
         }
 
         public HintZone(float x, float y, float triggerRadius, String key1, String label1, String key2, String label2) {
-            this.x = x;
-            this.y = y;
+            this(x, y, triggerRadius, key1, label1, key2, label2, false, x, y, true, Float.NaN, Float.NaN);
+        }
+
+        public HintZone(float promptX, float promptY, float triggerRadius,
+                        String key1, String label1, String key2, String label2,
+                        boolean hasFrog, float frogX, float frogY, boolean facingRight,
+                        float dismissX, float dismissY) {
+            this.x = promptX;
+            this.y = promptY;
+            this.promptX = promptX;
+            this.promptY = promptY;
             this.triggerRadius = triggerRadius;
             this.key1 = key1;
             this.label1 = label1;
             this.key2 = key2;
             this.label2 = label2;
+            this.hasFrog = hasFrog;
+            this.frogX = frogX;
+            this.frogY = frogY;
+            this.facingRight = facingRight;
+            this.frogFacingRight = facingRight;
+            this.dismissX = dismissX;
+            this.dismissY = dismissY;
+        }
+
+        /**
+         * Returns true once the player has crossed past the frog's dismiss threshold.
+         */
+        public boolean isDismissedBy(float playerX, float playerY) {
+            boolean hasX = !Float.isNaN(dismissX);
+            boolean hasY = !Float.isNaN(dismissY);
+            if (!hasX && !hasY) return false;
+            boolean xCrossed = hasX && (facingRight ? (playerX >= dismissX) : (playerX <= dismissX));
+            boolean yCrossed = hasY && (playerY >= dismissY);
+            if (hasX && hasY) {
+                return xCrossed || yCrossed;
+            }
+            return xCrossed || yCrossed;
         }
     }
 
@@ -69,17 +123,68 @@ public class LushCaveStage {
         }
     }
 
+    public static class Waterfall {
+        public final float x;
+        public final float bottomY;
+        public final float topY;
+        public final float width;
+        public final boolean foreground;
+
+        public Waterfall(float x, float bottomY, float topY, float width) {
+            this(x, bottomY, topY, width, false);
+        }
+
+        public Waterfall(float x, float bottomY, float topY, float width, boolean foreground) {
+            this.x = x;
+            this.bottomY = bottomY;
+            this.topY = topY;
+            this.width = width;
+            this.foreground = foreground;
+        }
+    }
+
+    public static class Skylight {
+        public final float topX;
+        public final float x;
+        public final float topY;
+        public final float bottomY;
+        public final float width;
+        public final float slant;
+        public final float slantX;
+        public final float intensity;
+
+        public Skylight(float topX, float topY, float bottomY, float width, float slant, float intensity) {
+            this.topX = topX;
+            this.x = topX;
+            this.topY = topY;
+            this.bottomY = bottomY;
+            this.width = width;
+            this.slant = slant;
+            this.slantX = slant;
+            this.intensity = intensity;
+        }
+    }
+
     public static class Room {
         public final String name;
         public final float minX, maxX, minY, maxY;
         public final float spawnX, spawnY;
         public final boolean singleScreen;
+        public final float cameraBiasX;
+        public final float cameraBiasY;
 
         public Room(String name, float minX, float maxX, float minY, float maxY, float spawnX, float spawnY) {
-            this(name, minX, maxX, minY, maxY, spawnX, spawnY, false);
+            this(name, minX, maxX, minY, maxY, spawnX, spawnY, false, 0f, 0f);
         }
 
-        public Room(String name, float minX, float maxX, float minY, float maxY, float spawnX, float spawnY, boolean singleScreen) {
+        public Room(String name, float minX, float maxX, float minY, float maxY,
+                    float spawnX, float spawnY, boolean singleScreen) {
+            this(name, minX, maxX, minY, maxY, spawnX, spawnY, singleScreen, 0f, 0f);
+        }
+
+        public Room(String name, float minX, float maxX, float minY, float maxY,
+                    float spawnX, float spawnY, boolean singleScreen,
+                    float cameraBiasX, float cameraBiasY) {
             this.name = name;
             this.minX = minX;
             this.maxX = maxX;
@@ -88,201 +193,506 @@ public class LushCaveStage {
             this.spawnX = spawnX;
             this.spawnY = spawnY;
             this.singleScreen = singleScreen;
+            this.cameraBiasX = cameraBiasX;
+            this.cameraBiasY = cameraBiasY;
         }
 
+        /**
+         * Exact half-open containment [minX, maxX) x [minY, maxY) — safe for vertically stacked rooms.
+         */
         public boolean contains(float x, float y) {
-            return x >= minX && x < maxX && y >= minY - 4.0f && y <= maxY + 4.0f;
+            return x >= minX && x < maxX && y >= minY && y < maxY;
         }
     }
 
-    // Arena coordinates
-    public static final float ARENA_MIN_X = 74.0f;
-    public static final float ARENA_MAX_X = 104.0f;
-    public static final float ARENA_TRIGGER_X = 76.5f;
-    public static final float LAVA_SHAFT_X = 98.0f;
-    public static final float LAVA_SHAFT_WIDTH = 6.0f;
+    // Core public arena & chasm coordinates (kept in sync for WaveMantis, Main, and Atmosphere)
+    public static final float START_SPAWN_X = 4.0f;
+    public static final float START_SPAWN_Y = 4.5f;
+
+    public static final float ARENA_MIN_X = 270.0f;
+    public static final float ARENA_MAX_X = 304.0f;
+    public static final float ARENA_TRIGGER_X = 273.5f;
+    public static final float ARENA_FLOOR_Y = 0.0f;
+    public static final float BOSS_SPAWN_X = 294.0f;
+    public static final float BOSS_SPAWN_Y = ARENA_FLOOR_Y;
+
+    // Redesigned Stage 2 Exit: R9 Abyssal Chasm Plunge (east of shattered Crystal Waterfall Seal)
+    public static final float LAVA_SHAFT_X = 311.0f;
+    public static final float LAVA_SHAFT_WIDTH = 12.0f;
+    public static final float CHASM_MIN_X = LAVA_SHAFT_X;
+    public static final float CHASM_MAX_X = LAVA_SHAFT_X + LAVA_SHAFT_WIDTH;
+    public static final float CHASM_BOTTOM_Y = -32.0f;
+    public static final float STAGE2_TRIGGER_Y = -26.5f;
 
     private final List<SolidBlock> blocks = new ArrayList<>();
+    private final Set<SolidBlock> ceilingBlocks = new HashSet<>();
+    private final Set<SolidBlock> grassIslandBlocks = new HashSet<>();
+    private final Set<SolidBlock> bareStoneBlocks = new HashSet<>();
     private final List<SpikeHazard> spikes = new ArrayList<>();
     private final List<WaterPool> waterPools = new ArrayList<>();
+    private final List<Waterfall> waterfalls = new ArrayList<>();
+    private final List<Skylight> skylights = new ArrayList<>();
     private final List<GrapplePoint> grapplePoints = new ArrayList<>();
+    private final List<DashCrystal> dashCrystals = new ArrayList<>();
     private final List<Stalactite> stalactites = new ArrayList<>();
     private final List<Rock> breakables = new ArrayList<>();
     private final List<HintZone> hints = new ArrayList<>();
     private final List<Room> rooms = new ArrayList<>();
 
     private SolidBlock arenaLeftGate;
-    private SolidBlock lavaShaftSeal;
+    private SolidBlock chasmSealGate;
+    private SolidBlock r6BarrierBlock;
+    private Rock r6BarrierRock;
     private boolean arenaLocked = false;
     private boolean lavaShaftOpen = false;
+    private boolean solidsDirty = false;
     private float waterTime = 0f;
 
-    // 0.5-world-unit Celeste 3x3 autotile grid (x in [-16..108], y in [-10..17])
+    // Dynamic 0.5-world-unit Celeste 3x3 autotile grid (computed from actual stage bounds)
     private static final float TILE_UNIT = 0.5f;
-    private static final float GRID_ORIGIN_X = -16.0f;
-    private static final float GRID_ORIGIN_Y = -10.0f;
-    private static final int GRID_W = 248;
-    private static final int GRID_H = 54;
-    private final byte[][] tileGrid = new byte[GRID_W][GRID_H];
-    private final int[][] resolvedTiles = new int[GRID_W][GRID_H];
-    private final boolean[][] grassOverlay = new boolean[GRID_W][GRID_H];
-    private final List<float[]> decals = new ArrayList<>(); // {x, y, type(0=mush,1=crystal)}
+    private float gridMinX;
+    private float gridMinY;
+    private int gridCols;
+    private int gridRows;
+    private byte[][] tileGrid;
+    private int[][] resolvedTiles;
+    private boolean[][] grassOverlay;
+    private float worldMinX, worldMaxX, worldMinY, worldMaxY;
+    private final List<float[]> decals = new ArrayList<>(); // {x, y, type(0=mushA,1=crysA,2=grassA,3=algaeA,4=mushB,5=crysB)}
 
-    // Lush Mossy Caverns palette (deep forest teal stone + bright jade moss + warm amber hints)
+    // Lush Mossy Caverns palette
     private final Color stoneDeep = new Color(0.08f, 0.17f, 0.19f, 1.0f);
     private final Color stoneMid = new Color(0.12f, 0.24f, 0.26f, 1.0f);
-    private final Color stoneHighlight = new Color(0.18f, 0.34f, 0.35f, 1.0f);
-    private final Color jadeMoss = new Color(0.22f, 0.66f, 0.42f, 1.0f);
-    private final Color jadeMossBright = new Color(0.38f, 0.84f, 0.54f, 1.0f);
     private final Color gateColor = new Color(0.32f, 0.56f, 0.46f, 1.0f);
+    private final Color crystalSealColor = new Color(0.32f, 0.88f, 0.82f, 0.92f);
     private final Color lavaGlowColor = new Color(0.95f, 0.36f, 0.12f, 0.88f);
-    private final Color spikeColor = new Color(0.86f, 0.28f, 0.28f, 1.0f);
 
     public LushCaveStage() {
         buildRooms();
         buildGeometry();
         buildInteractables();
+        buildWaterfallsAndSkylights();
         buildHints();
         buildAutotileGrid();
+        buildDecals();
     }
 
     private void buildRooms() {
-        rooms.add(new Room("Mossy Alcove", -14.0f, 16.0f, -3.0f, 14.0f, -10.5f, 5.2f, false));
-        rooms.add(new Room("Sunken Moss Shaft", 16.0f, 38.0f, -2.0f, 12.0f, 17.5f, 1.2f, true));
-        rooms.add(new Room("Reflection Lake", 38.0f, 58.0f, -2.5f, 11.5f, 38.6f, 7.6f, true));
-        rooms.add(new Room("Stalactite Grotto", 58.0f, 74.0f, -1.8f, 12.2f, 59.5f, 2.5f, true));
-        rooms.add(new Room("Wave Mantis Lair", 74.0f, 106.0f, -2.0f, 14.0f, 76.0f, 1.2f, false));
+        // R1..R9 partition [0, 330) with exact non-overlapping half-open bounds [minX, maxX) x [minY, maxY)
+        rooms.add(new Room("Cenote Lake",            0.0f,  36.0f,   0.0f, 16.0f,   4.0f,  4.5f, false, 0.5f,  0.0f));
+        rooms.add(new Room("Limestone Chimney",     36.0f,  58.0f,   0.0f, 34.0f,  38.0f,  2.5f, false, 0.0f,  1.0f));
+        rooms.add(new Room("Hollows Plunge & Basin",58.0f, 108.0f,   4.0f, 34.0f,  59.5f, 24.0f, false, 0.4f, -0.4f));
+        rooms.add(new Room("Vine Canopy",          108.0f, 152.0f,   4.0f, 22.0f, 110.0f,  9.5f, false, 0.5f,  0.0f));
+        rooms.add(new Room("Hollows Crossing",     152.0f, 206.0f,   4.0f, 24.0f, 154.0f,  9.5f, false, 0.5f,  0.0f));
+        rooms.add(new Room("Whispering Grotto",    206.0f, 238.0f,   2.0f, 18.0f, 208.0f,  9.5f, false, 0.3f,  0.0f));
+        rooms.add(new Room("Dripstone Antechamber",238.0f, 270.0f,  -2.0f, 16.0f, 239.5f,  4.5f, false, 0.4f,  0.0f));
+        rooms.add(new Room("Wave Mantis Sanctum",  270.0f, 306.0f,  -2.0f, 16.0f, 272.0f,  0.0f, false, 0.0f,  0.2f));
+        rooms.add(new Room("Abyssal Chasm Plunge", 306.0f, 330.0f, -32.0f, 14.0f, 308.0f,  0.0f, false, 0.0f, -2.2f));
     }
 
-    public Room findRoomAt(float x, float y) {
-        for (Room r : rooms) {
-            if (r.contains(x, y)) return r;
-        }
-        for (Room r : rooms) {
-            if (x >= r.minX && x < r.maxX) return r;
-        }
-        return rooms.get(0);
+    private SolidBlock addTerrain(float x, float y, float w, float h) {
+        SolidBlock b = new SolidBlock(x, y, w, h, stoneMid);
+        blocks.add(b);
+        return b;
     }
 
-    public List<Room> getRooms() {
-        return Collections.unmodifiableList(rooms);
+    private SolidBlock addBareStone(float x, float y, float w, float h) {
+        SolidBlock b = new SolidBlock(x, y, w, h, stoneDeep);
+        blocks.add(b);
+        bareStoneBlocks.add(b);
+        return b;
+    }
+
+    private SolidBlock addCeiling(float x, float y, float w, float h) {
+        SolidBlock b = new SolidBlock(x, y, w, h, stoneDeep);
+        blocks.add(b);
+        ceilingBlocks.add(b);
+        return b;
+    }
+
+    private SolidBlock addIsland(float x, float y, float w, float h) {
+        SolidBlock b = new SolidBlock(x, y, w, h, stoneMid);
+        blocks.add(b);
+        grassIslandBlocks.add(b);
+        return b;
     }
 
     private void buildGeometry() {
-        // --- Outer Ceiling & Left Boundary (with sculpted cavern ceiling steps) ---
-        blocks.add(new SolidBlock(-16.0f, 13.5f, 124.0f, 3.0f, stoneDeep));
-        blocks.add(new SolidBlock(-16.0f, -4.0f, 2.0f, 20.0f, stoneDeep));
-        // Cozy ceiling overhang above Room 1 entry alcove
-        blocks.add(new SolidBlock(-14.0f, 10.5f, 7.0f, 3.0f, stoneDeep));
+        // =========================================================================
+        // R1: CENOTE LAKE (x: [0, 36), y: [0, 16) — Safe Opening, Move & Jump, 0 spikes)
+        // =========================================================================
+        // Outer west cavern boundary wall
+        addCeiling(-2.0f, -2.0f, 2.0f, 20.0f);
+        // Sculpted ceiling with central sunlit sinkhole skylight opening (x: 10..24)
+        addCeiling(0.0f, 13.0f, 10.0f, 3.0f);
+        addCeiling(10.0f, 15.5f, 14.0f, 2.0f);
+        addCeiling(24.0f, 12.5f, 12.0f, 3.5f);
 
-        // --- Room 1: Reflection Lake Entry (Ch. 6 lvl_00 inspired multi-tier crystal cave & lake, -14 to 16) ---
-        // Stepped crystal entry cliff descending toward the lake
-        blocks.add(new SolidBlock(-14.0f, 0.0f, 7.5f, 4.5f, stoneMid));
-        blocks.add(new SolidBlock(-6.5f, 0.0f, 2.5f, 2.5f, stoneMid));
-        blocks.add(new SolidBlock(-4.0f, 0.0f, 2.0f, 1.0f, stoneMid));
-        // Overhanging crystal ceiling arches framing the cavern opening
-        blocks.add(new SolidBlock(-7.0f, 11.5f, 5.0f, 2.0f, stoneDeep));
-        blocks.add(new SolidBlock(10.0f, 11.0f, 6.0f, 2.5f, stoneDeep));
-        // Upper floating grass sanctuary shelf (Ch. 6 Reflection overhanging grass platform)
-        blocks.add(new SolidBlock(-2.0f, 6.5f, 5.0f, 1.0f, stoneMid));
-        blocks.add(new SolidBlock(-1.0f, 5.5f, 3.0f, 1.0f, stoneDeep));
-        // Lower cavern floor under the drop
-        blocks.add(new SolidBlock(-14.0f, -3.5f, 20.0f, 3.5f, stoneMid));
-        // Recessed shimmering reflective water basin (x = 6 to 14, bed top = -1.8, safe 0.54x jump-out)
-        blocks.add(new SolidBlock(6.0f, -4.5f, 8.0f, 2.7f, stoneDeep));
-        waterPools.add(new WaterPool(6.0f, -1.8f, 8.0f, 1.2f));
-        // Floating grass-topped Reflection island over the lake (top = 2.0)
-        blocks.add(new SolidBlock(8.0f, 1.0f, 4.2f, 1.0f, stoneMid));
-        // Exit shore into Room 2
-        blocks.add(new SolidBlock(14.0f, -3.5f, 10.0f, 3.5f, stoneMid));
+        // West spawn bank & gentle stepped mossy shore into reflective cenote pool
+        addTerrain(0.0f, -2.0f, 9.0f, 6.5f);    // top = 4.5 (spawn bank)
+        addTerrain(9.0f, -2.0f, 2.5f, 5.0f);    // top = 3.0 (-1.5u step)
+        addTerrain(11.5f, -2.0f, 2.0f, 4.0f);   // top = 2.0 (-1.0u shore lip)
+        // Cozy decorative mossy overhang above west bank (3.5u headroom above spawn)
+        addIsland(1.5f, 8.0f, 4.5f, 1.0f);
 
-        // --- Room 2: Crystal Hollows Shaft (Ch. 6 lvl_01 / lvl_02 staggered vertical hollow, 16 to 38) ---
-        // Multi-tier sculpted ceiling arch creating a dramatic vertical shaft opening
-        blocks.add(new SolidBlock(16.0f, 11.2f, 6.5f, 2.3f, stoneDeep));
-        blocks.add(new SolidBlock(22.5f, 12.0f, 4.0f, 1.5f, stoneDeep));
-        blocks.add(new SolidBlock(31.5f, 11.5f, 6.5f, 2.0f, stoneDeep));
-        // Main climbable crystal-and-grass pillar with stepped base outcrop
-        blocks.add(new SolidBlock(24.0f, 0.0f, 2.6f, 7.2f, stoneMid));
-        blocks.add(new SolidBlock(22.5f, 0.0f, 1.5f, 1.5f, stoneMid));
-        // Staggered left grass alcove + upper hanging crystal outcrop
-        blocks.add(new SolidBlock(19.0f, 3.6f, 3.2f, 0.9f, stoneMid));
-        blocks.add(new SolidBlock(16.0f, 7.2f, 2.5f, 1.0f, stoneMid));
-        // Sunken floor under upper ledge with shallow reflective pool + spikes
-        blocks.add(new SolidBlock(24.0f, -3.5f, 14.0f, 2.5f, stoneMid));
-        waterPools.add(new WaterPool(26.6f, -1.0f, 11.4f, 1.1f));
-        spikes.add(new SpikeHazard(27.2f, -1.0f, 8.8f, 0.55f));
-        // Multi-tier Reflection cliff landing overlooking the Waterfall Chasm
-        blocks.add(new SolidBlock(29.2f, 6.2f, 6.5f, 1.1f, stoneMid));
-        blocks.add(new SolidBlock(30.2f, 5.2f, 4.5f, 1.0f, stoneDeep));
-        blocks.add(new SolidBlock(31.2f, 4.2f, 2.5f, 1.0f, stoneDeep));
-        // Safe Room 3 entry perch inside [38.0, 58.0)
-        blocks.add(new SolidBlock(37.6f, 6.2f, 2.2f, 1.1f, stoneMid));
+        // Wide shallow reflective cenote pool (bed = 1.0, surface = 2.3, 1.0u hop out!)
+        addBareStone(13.5f, -2.0f, 16.5f, 3.0f); // top = 1.0
+        waterPools.add(new WaterPool(13.5f, 1.0f, 16.5f, 1.3f));
 
-        // --- Room 3: The Waterfall Chasm (Ch. 6 lvl_03 / lvl_04b lake chasm, 38 to 58) ---
-        blocks.add(new SolidBlock(38.0f, -4.2f, 20.0f, 2.0f, stoneDeep));
-        waterPools.add(new WaterPool(38.0f, -2.2f, 20.0f, 2.1f));
-        spikes.add(new SpikeHazard(38.5f, -2.2f, 19.0f, 0.55f));
-        // Two-tier floating grass-and-crystal sanctuary island in the lake
-        blocks.add(new SolidBlock(46.0f, 2.0f, 3.8f, 1.2f, stoneMid));
-        blocks.add(new SolidBlock(46.8f, 1.0f, 2.2f, 1.0f, stoneDeep));
-        // Sculpted stepped crystal ceiling arch above the lake
-        blocks.add(new SolidBlock(44.5f, 11.5f, 7.0f, 2.0f, stoneDeep));
-        blocks.add(new SolidBlock(46.0f, 10.5f, 4.0f, 1.0f, stoneDeep));
+        // Stepped mossy islands across pool (2.5u H / 1.5u V -> <=64% safe jump)
+        addIsland(16.0f, 2.5f, 4.0f, 1.0f);     // top = 3.5
+        addIsland(22.5f, 3.5f, 4.5f, 1.0f);     // top = 4.5
+        // Water step-out stone on east side of pool
+        addTerrain(27.5f, 1.0f, 2.5f, 1.5f);    // top = 2.5
+        // East shore leading smoothly into R2
+        addTerrain(30.0f, -2.0f, 6.0f, 4.5f);   // top = 2.5
 
-        // --- Room 4: Dripstone Hollow (Stepped crystal descent into Boss Sanctum, 58 to 74) ---
-        blocks.add(new SolidBlock(58.0f, -2.0f, 6.5f, 4.2f, stoneMid));
-        blocks.add(new SolidBlock(64.5f, -2.5f, 9.5f, 2.5f, stoneMid));
-        waterPools.add(new WaterPool(65.0f, -0.3f, 5.5f, 0.45f));
-        blocks.add(new SolidBlock(65.5f, 11.4f, 6.0f, 2.1f, stoneDeep));
-        blocks.add(new SolidBlock(60.0f, 11.8f, 4.5f, 1.7f, stoneDeep));
-        blocks.add(new SolidBlock(71.5f, 8.2f, 2.5f, 5.3f, stoneDeep));
+        // =========================================================================
+        // R2: LIMESTONE CHIMNEY (x: [36, 58), y: [0, 34) — Climb & Wall-Jump, 0 spikes)
+        // =========================================================================
+        // Left vertical divider wall above R1 doorway (y: 12.5..35.0)
+        addCeiling(34.0f, 12.5f, 2.0f, 22.5f);
+        // High chimney ceiling (8.0u headroom above y=24 overlook)
+        addCeiling(34.0f, 32.0f, 24.0f, 3.0f);
 
-        // --- Room 5: Wave Mantis Sanctum (74 to 104) ---
-        blocks.add(new SolidBlock(74.0f, -2.0f, 24.0f, 2.0f, stoneMid));
-        blocks.add(new SolidBlock(74.5f, 4.6f, 2.6f, 0.85f, stoneMid));
-        blocks.add(new SolidBlock(100.8f, 4.6f, 3.0f, 0.85f, stoneMid));
-        blocks.add(new SolidBlock(74.0f, 11.5f, 5.5f, 2.0f, stoneDeep));
-        blocks.add(new SolidBlock(98.5f, 11.5f, 5.5f, 2.0f, stoneDeep));
-        blocks.add(new SolidBlock(104.0f, -10.0f, 2.5f, 26.0f, stoneDeep));
-        blocks.add(new SolidBlock(95.5f, -10.0f, 2.5f, 8.0f, stoneDeep));
+        // Safe chimney base entry & shallow reflective water catch-net
+        addTerrain(36.0f, -2.0f, 6.0f, 4.5f);   // top = 2.5 (entry floor)
+        addBareStone(42.0f, -2.0f, 12.0f, 3.0f);// top = 1.0 (pool bed)
+        waterPools.add(new WaterPool(42.0f, 1.0f, 12.0f, 1.3f));
 
-        // Sealed floor over the Lava Shaft (removed when Wave Mantis is defeated)
-        lavaShaftSeal = new SolidBlock(LAVA_SHAFT_X, -2.0f, LAVA_SHAFT_WIDTH, 2.0f, gateColor);
-        blocks.add(lavaShaftSeal);
+        // Tier 1: Footing step + 5.5u climb wall -> broad mossy terrace (40% stamina!)
+        addTerrain(43.5f, 1.0f, 3.0f, 2.0f);    // top = 3.0 (Frog #2 perch)
+        addTerrain(46.5f, 1.0f, 7.5f, 7.5f);    // left climb face x=46.5, top = 8.5
 
-        // Arena left gate (added when player enters arena, removed when boss is defeated)
-        arenaLeftGate = new SolidBlock(72.5f, 0.0f, 1.5f, 8.2f, gateColor);
+        // Tier 2: Staggered left climb wall & rest alcove (4.5u gap across shaft, 3.3u climb)
+        addTerrain(36.0f, 9.0f, 6.0f, 5.5f);    // right face x=42.0, top = 14.5 (6.5u clearance over R2 entry)
+
+        // Tier 3: Staggered right climb wall & rest terrace (4.5u gap, 2.8u climb)
+        addTerrain(46.5f, 15.0f, 7.5f, 5.0f);   // left face x=46.5, top = 20.0
+
+        // Tier 4: Left wall-kick rebound face + final 4.0u climb onto sunlit overlook cliff!
+        addBareStone(36.0f, 20.5f, 6.0f, 7.0f); // right kick face x=42.0, y=20.5..27.5
+        addBareStone(54.0f, -2.0f, 4.0f, 22.0f);// east cliff body beneath rim
+        addTerrain(50.5f, 20.0f, 7.5f, 4.0f);   // left face x=50.5 (4.0u climb), top = 24.0 overlook!
+
+        // =========================================================================
+        // R3: HOLLOWS PLUNGE & BASIN (x: [58, 108), y: [4, 34) — 17.5u Plunge + Dash + DashCrystal, 0 spikes)
+        // =========================================================================
+        // High plunge skylight ceiling & sculpted basin ceiling (y: 18..34 east of plunge shaft)
+        addCeiling(58.0f, 32.0f, 12.0f, 3.0f);
+        addCeiling(70.0f, 18.0f, 38.0f, 16.0f);
+
+        // West plunge shaft wall & cliff lip (10.0u-wide waterfall plunge shaft x=60..70!)
+        addBareStone(58.0f, 2.0f, 2.0f, 20.0f);
+        addTerrain(58.0f, 22.0f, 2.5f, 2.0f);   // top = 24.0 (plunge lip)
+
+        // Continuous wide safe reflective water basin (bed = 5.0, surface = 6.5, 0 spikes!)
+        addBareStone(58.0f, 2.0f, 50.0f, 3.0f); // top = 5.0
+        waterPools.add(new WaterPool(60.0f, 5.0f, 38.5f, 1.5f));
+
+        // West climb-out step & mossy Dash Launch Dock
+        addTerrain(67.5f, 5.0f, 2.5f, 1.5f);    // top = 6.5 (+1.5u from bed)
+        addTerrain(70.0f, 5.0f, 5.0f, 3.0f);    // top = 8.0 (Frog #3 perch & Dash runway)
+
+        // Obstacle 1: Guided Dash Gap (7.5u H, +1.5u V -> needs Dash, 61% of Jump+Dash)
+        addIsland(82.5f, 8.5f, 5.0f, 1.0f);     // top = 9.5 (Middle Mossy Isle)
+        addBareStone(84.0f, 5.0f, 2.0f, 3.5f);  // climbable water recovery pillar under island
+
+        // Obstacle 2: First DashCrystal Gap (11.0u span: 6.0u to Crystal @ 93.5, 5.0u to East Shore)
+        addTerrain(98.5f, 5.0f, 9.5f, 4.5f);    // top = 9.5 (East Shore into R4)
+
+        // =========================================================================
+        // R4: VINE CANOPY (x: [108, 152), y: [4, 22) — Grapple Sandbox & Chain, 0 spikes)
+        // =========================================================================
+        // Airy canopy ceiling with sculpted limestone arches
+        addCeiling(108.0f, 19.5f, 44.0f, 2.5f);
+        addCeiling(124.0f, 18.0f, 6.0f, 1.5f);
+        addCeiling(139.0f, 18.0f, 5.0f, 1.5f);
+
+        // Continuous safe reflective water pool beneath all grapple points
+        addBareStone(108.0f, 2.0f, 44.0f, 3.0f); // top = 5.0
+        waterPools.add(new WaterPool(114.0f, 5.0f, 30.0f, 1.5f));
+
+        // West launch bank + water step-out
+        addTerrain(108.0f, 5.0f, 6.0f, 4.5f);   // top = 9.5 (Frog #4 perch)
+        addTerrain(114.0f, 5.0f, 2.0f, 2.0f);   // top = 7.0 (step-out from water)
+
+        // Mid Sanctuary Island (landing from GP #1, launch for GP #2 -> Crystal -> GP #3)
+        addIsland(123.5f, 8.5f, 5.0f, 1.0f);    // top = 9.5
+        addBareStone(125.0f, 5.0f, 2.0f, 3.5f); // climbable water recovery pillar
+
+        // East exit shore + water step-out
+        addTerrain(142.0f, 5.0f, 2.0f, 2.0f);   // top = 7.0 (step-out)
+        addTerrain(144.0f, 5.0f, 8.0f, 4.5f);   // top = 9.5 (into R5)
+
+        // =========================================================================
+        // R5: HOLLOWS CROSSING (x: [152, 206), y: [4, 24) — Ch. 6 Braided A/B Escalation, FIRST SPIKES)
+        // =========================================================================
+        addCeiling(152.0f, 21.5f, 54.0f, 2.5f);
+
+        // West entry, Mid Sanctuary breather island, East exit threshold
+        addTerrain(152.0f, 3.5f, 6.0f, 6.0f);   // top = 9.5
+        addTerrain(176.5f, 3.5f, 6.0f, 6.0f);   // top = 9.5 (Mid Sanctuary Island)
+        addTerrain(199.0f, 3.5f, 7.0f, 6.0f);   // top = 9.5 (East Exit into R6)
+
+        // Recessed spike pit beds with shallow cave runoff
+        addBareStone(158.0f, 3.5f, 18.5f, 2.0f);// top = 5.5
+        addBareStone(182.5f, 3.5f, 16.5f, 2.0f);// top = 5.5
+        waterPools.add(new WaterPool(158.0f, 5.5f, 18.5f, 0.7f));
+        waterPools.add(new WaterPool(182.5f, 5.5f, 16.5f, 0.7f));
+        spikes.add(new SpikeHazard(158.5f, 5.5f, 7.0f, 0.55f));
+        spikes.add(new SpikeHazard(168.5f, 5.5f, 7.5f, 0.55f));
+        spikes.add(new SpikeHazard(183.0f, 5.5f, 15.5f, 0.55f));
+
+        // --- PATH B (Low Mossy — Deliberate climb/wall-kick/stepping stones) ---
+        addIsland(161.5f, 8.0f, 2.0f, 1.0f);    // B1 top = 9.0 (3.5u from west)
+        addTerrain(165.5f, 5.5f, 3.0f, 5.5f);   // B2 climb pillar top = 11.0 (2.0u H, +2.0u V)
+        addIsland(171.5f, 8.0f, 2.5f, 1.0f);    // B3 top = 9.0 (3.0u from B2, 2.5u to Mid)
+        addTerrain(188.0f, 7.5f, 2.0f, 4.5f);   // B4 climb/kick pillar top = 12.0 (5.5u from Mid)
+        addIsland(193.5f, 8.5f, 2.5f, 1.0f);    // B5 top = 9.5 (3.5u from B4, 3.0u to East)
+
+        // --- PATH A (High Canopy — Faster aerial DashCrystal/Grapple chain + bonus Rock) ---
+        addIsland(160.0f, 14.0f, 4.0f, 1.0f);   // A1 launch arch top = 15.0
+        addIsland(178.0f, 15.0f, 5.0f, 1.0f);   // A2 high reward arch top = 16.0 (5.5u clearance over Mid)
+
+        // =========================================================================
+        // R6: WHISPERING GROTTO (x: [206, 238), y: [2, 18) — Quiet Breather + Melee Slash Arch, 0 spikes)
+        // =========================================================================
+        addCeiling(206.0f, 16.0f, 32.0f, 2.0f);
+        // Low mossy exit archway (ceiling at y = 6.5 -> 2.0u doorway blocked by breakable Rock!)
+        addCeiling(230.5f, 6.5f, 7.5f, 9.5f);
+
+        // Gentle stepped descent from 9.5 -> 7.5 -> 6.0 into quiet mirror pond
+        addTerrain(206.0f, 1.5f, 4.5f, 8.0f);   // top = 9.5
+        addTerrain(210.5f, 1.5f, 2.5f, 6.0f);   // top = 7.5
+        addTerrain(213.0f, 1.5f, 2.5f, 4.5f);   // top = 6.0
+
+        // Serene reflective mirror pond + mossy Barrels nook island
+        addBareStone(215.5f, 1.5f, 9.5f, 2.0f); // bed top = 3.5
+        waterPools.add(new WaterPool(215.5f, 3.5f, 9.5f, 1.1f));
+        addTerrain(217.5f, 3.5f, 3.5f, 1.5f);   // top = 5.0 (Barrels cache nook)
+
+        // East grotto shore & exit arch floor
+        addTerrain(225.0f, 1.5f, 13.0f, 3.0f);  // top = 4.5 (Frog #5 perch & exit doorway)
+
+        // Dynamic solid backing inside R6 cracked boulder (removed the moment r6BarrierRock shatters!)
+        r6BarrierBlock = new SolidBlock(231.7f, 4.5f, 1.0f, 2.0f, gateColor);
+        blocks.add(r6BarrierBlock);
+
+        // =========================================================================
+        // R7: DRIPSTONE ANTECHAMBER (x: [238, 270), y: [-2, 16) — Dark Shift + Stalactite Tutorial)
+        // =========================================================================
+        addCeiling(238.0f, 13.5f, 32.0f, 2.5f);
+        // Dripstone tooth anchoring tutorial stalactite cleanly at y = 10.5
+        addCeiling(246.5f, 10.5f, 5.5f, 3.0f);
+        // Boss sanctum entrance lintel (doorway height 9.0u)
+        addCeiling(267.5f, 9.0f, 2.5f, 4.5f);
+
+        // Flat safe corridor + stepped descent overlooking Wave Mantis Sanctum
+        addTerrain(238.0f, 1.5f, 22.0f, 3.0f);  // top = 4.5 (Frog #6 & stalactite drop zone)
+        addTerrain(260.0f, -2.0f, 3.5f, 5.0f);  // top = 3.0
+        addTerrain(263.5f, -2.0f, 3.5f, 3.5f);  // top = 1.5
+        addBareStone(267.0f, -2.0f, 3.0f, 2.0f);// top = 0.0 (sanctum threshold)
+
+        // =========================================================================
+        // R8: WAVE MANTIS SANCTUM (x: [270, 306), y: [-2, 16) — Boss Arena)
+        // =========================================================================
+        addCeiling(270.0f, 14.0f, 36.0f, 2.0f);
+        addCeiling(270.0f, 12.0f, 5.0f, 2.0f);
+        addCeiling(299.0f, 12.0f, 5.0f, 2.0f);
+        // Upper stone above tall eastern Crystal Waterfall Seal (y: 10.5..16.0)
+        addCeiling(304.0f, 10.5f, 2.0f, 5.5f);
+
+        // Clean flat dark stone arena floor (high silhouette contrast for Wave Mantis & shockwaves)
+        addBareStone(270.0f, -2.0f, 36.0f, 2.0f); // top = 0.0
+
+        // 2 elevated mossy wall-climb side perches for dodging / breathing room
+        addIsland(271.0f, 4.5f, 3.0f, 1.0f);    // top = 5.5
+        addIsland(300.0f, 4.5f, 3.0f, 1.0f);    // top = 5.5
+
+        // Left entrance gate (added when boss activates, removed on defeat or reset)
+        arenaLeftGate = new SolidBlock(268.5f, 0.0f, 1.5f, 9.0f, gateColor);
+
+        // Tall Eastern Crystal Waterfall Seal (shatters when Wave Mantis is defeated!)
+        chasmSealGate = new SolidBlock(304.0f, 0.0f, 2.0f, 10.5f, crystalSealColor);
+        blocks.add(chasmSealGate);
+
+        // =========================================================================
+        // R9: ABYSSAL CHASM PLUNGE (x: [306, 330), y: [-32, 14) — Dramatic 28u Stage 2 Plunge)
+        // =========================================================================
+        addCeiling(306.0f, 12.0f, 24.0f, 2.0f);
+        // West plunge cliff lip (top y=0.0) & deep vertical cliff face down to y=-32
+        addTerrain(306.0f, -3.0f, 5.0f, 3.0f);    // top = 0.0 (lush mossy plunge lip)
+        addBareStone(306.0f, -32.0f, 5.0f, 29.0f);// deep cavern west wall
+        // East sheer chasm wall (12.0u open plunge width x=311..323!)
+        addBareStone(323.0f, -32.0f, 7.0f, 44.0f);
+        // Safety bottom floor below Stage 2 trigger (y = -26.5 trigger, floor at -32.0)
+        addBareStone(306.0f, -34.0f, 24.0f, 2.0f);
+
+        // 2 optional sculpted side wall perches (leaving >=9.5u clear freefall lane)
+        addIsland(311.0f, -9.0f, 2.5f, 1.0f);     // upper mossy shelf
+        addBareStone(320.5f, -18.0f, 2.5f, 1.0f); // deep basalt shelf
     }
 
     private void buildInteractables() {
-        // Grapple points across the Reflection Lake chasm
-        grapplePoints.add(new GrapplePoint(42.0f, 8.5f, 0.55f, 0.55f, 5.5f));
-        grapplePoints.add(new GrapplePoint(53.8f, 7.2f, 0.55f, 0.55f, 7.5f));
+        // --- R3: First DashCrystal (Zero-Punishment Sandbox over safe water basin) ---
+        dashCrystals.add(new DashCrystal(93.5f, 11.2f));
 
-        // Breakables in Room 4 grotto (elevated alcove + lower floor)
-        breakables.add(new Rock(61.0f, 2.2f, ItemType.LIFE));
-        breakables.add(new Barrels(66.5f, 0.0f));
+        // --- R4: Vine Canopy Grapple Sandbox + Guided Grapple/Crystal Chain (0 spikes) ---
+        // Single forgiving grapple across water (dist 6.13u from standing edge, radius 6.5u)
+        grapplePoints.add(new GrapplePoint(118.5f, 13.5f, 0.55f, 0.55f, 6.5f));
+        // Guided two-point Grapple + DashCrystal chain over safe water
+        grapplePoints.add(new GrapplePoint(132.5f, 13.5f, 0.55f, 0.55f, 6.5f));
+        dashCrystals.add(new DashCrystal(136.25f, 13.2f));
+        grapplePoints.add(new GrapplePoint(139.5f, 13.5f, 0.55f, 0.55f, 6.5f));
 
-        // Tutorial stalactite in Room 4 (anchored to sculpted ceiling overhang at y = 11.4)
-        stalactites.add(StalactiteFactory.createRock(69.5f, 10.2f));
+        // --- R5: Hollows Crossing High Canopy Path A (Aerial Chain + Bonus LIFE Rock) ---
+        dashCrystals.add(new DashCrystal(158.5f, 12.5f));
+        dashCrystals.add(new DashCrystal(169.0f, 16.5f));
+        grapplePoints.add(new GrapplePoint(174.0f, 17.5f, 0.55f, 0.55f, 6.5f));
+        breakables.add(new Rock(180.0f, 16.0f, ItemType.LIFE));
+        dashCrystals.add(new DashCrystal(187.5f, 16.5f));
+        grapplePoints.add(new GrapplePoint(192.5f, 17.5f, 0.55f, 0.55f, 6.5f));
+        dashCrystals.add(new DashCrystal(196.5f, 15.5f));
 
-        // Boss arena stalactites (3 ceiling stalactites that can be dropped on dazed Wave Mantis)
-        stalactites.add(StalactiteFactory.createRock(80.5f, 12.6f));
-        stalactites.add(StalactiteFactory.createRock(88.5f, 12.6f));
-        stalactites.add(StalactiteFactory.createRock(95.5f, 12.6f));
+        // --- R6: Whispering Grotto (Optional Barrels Cache + Exit Cracked Boulder) ---
+        breakables.add(new Barrels(218.5f, 5.0f));
+        r6BarrierRock = new Rock(231.5f, 4.5f, 1.4f, 1.9f, 1, ItemType.LIFE, new Color(0.42f, 0.50f, 0.44f, 1f));
+        breakables.add(r6BarrierRock);
+
+        // --- R7: Dripstone Antechamber (Stalactite Drop Tutorial directly over anchored Barrel) ---
+        breakables.add(new Barrels(248.7f, 4.5f));
+        Stalactite r7TutStal = StalactiteFactory.createRock(249.0f, 9.0f);  // anchored to tooth at y=10.5
+        r7TutStal.setFloorY(4.5f);
+        stalactites.add(r7TutStal);
+        Stalactite r7ExtraStal = StalactiteFactory.createRock(256.5f, 12.0f); // anchored to ceiling at y=13.5
+        r7ExtraStal.setFloorY(4.5f);
+        stalactites.add(r7ExtraStal);
+
+        // --- R8: Wave Mantis Sanctum (3 Overhead Grapples, 3 Stalactites, 1 Mid-Arena DashCrystal) ---
+        grapplePoints.add(new GrapplePoint(278.5f, 9.0f, 0.55f, 0.55f, 6.5f));
+        grapplePoints.add(new GrapplePoint(287.0f, 9.5f, 0.55f, 0.55f, 6.5f));
+        grapplePoints.add(new GrapplePoint(295.5f, 9.0f, 0.55f, 0.55f, 6.5f));
+
+        float[] arenaStalXs = {279.0f, 287.0f, 295.0f};
+        for (float sx : arenaStalXs) {
+            Stalactite s = StalactiteFactory.createRock(sx, 12.5f);
+            s.setFloorY(ARENA_FLOOR_Y);
+            stalactites.add(s);
+        }
+
+        dashCrystals.add(new DashCrystal(287.0f, 6.2f));
+
+        // --- R9: Abyssal Chasm Plunge (Mid-Plunge DashCrystal for aerial style) ---
+        dashCrystals.add(new DashCrystal(317.0f, -13.0f));
+    }
+
+    private void buildWaterfallsAndSkylights() {
+        // R1: Cenote Lake sinkhole cascades & sunbeams
+        waterfalls.add(new Waterfall(14.5f, 2.2f, 15.5f, 1.8f, false));
+        waterfalls.add(new Waterfall(26.0f, 2.2f, 12.5f, 1.2f, false));
+        skylights.add(new Skylight(12.0f, 15.5f, 1.5f, 5.5f, 3.5f, 1.0f));
+        skylights.add(new Skylight(18.5f, 15.5f, 1.5f, 4.5f, 3.0f, 0.85f));
+
+        // R2: Limestone Chimney vertical cascade & dappled sunbeam
+        waterfalls.add(new Waterfall(44.0f, 2.2f, 32.0f, 1.2f, false));
+        skylights.add(new Skylight(42.5f, 32.0f, 3.0f, 5.0f, 1.5f, 0.90f));
+
+        // R3: Dramatic Plunge Waterfall + Basin Crystal Spotlight
+        waterfalls.add(new Waterfall(62.5f, 6.4f, 32.0f, 3.6f, false));
+        waterfalls.add(new Waterfall(63.5f, 6.4f, 32.0f, 1.4f, true));
+        waterfalls.add(new Waterfall(91.5f, 6.4f, 18.0f, 1.8f, false));
+        skylights.add(new Skylight(61.0f, 32.0f, 6.5f, 6.5f, 2.5f, 1.0f));
+        skylights.add(new Skylight(88.0f, 18.0f, 6.5f, 5.0f, 3.0f, 0.85f));
+
+        // R4: Vine Canopy twin cascades & sunbeams
+        waterfalls.add(new Waterfall(119.5f, 6.4f, 19.5f, 1.6f, false));
+        waterfalls.add(new Waterfall(136.0f, 6.4f, 19.5f, 2.0f, false));
+        skylights.add(new Skylight(116.0f, 19.5f, 6.5f, 5.0f, 3.0f, 0.90f));
+        skylights.add(new Skylight(133.5f, 19.5f, 6.5f, 5.5f, 3.0f, 0.85f));
+
+        // R5: Hollows Crossing dual cascades & filtered rays
+        waterfalls.add(new Waterfall(166.5f, 6.2f, 21.5f, 1.8f, false));
+        waterfalls.add(new Waterfall(191.0f, 6.2f, 21.5f, 2.0f, false));
+        skylights.add(new Skylight(163.0f, 21.5f, 6.0f, 5.5f, 3.5f, 0.80f));
+        skylights.add(new Skylight(185.0f, 21.5f, 6.0f, 5.0f, 3.5f, 0.70f));
+
+        // R6: Whispering Grotto calm mirror-pond cascade & softening farewell ray
+        waterfalls.add(new Waterfall(216.0f, 4.5f, 16.0f, 1.5f, false));
+        skylights.add(new Skylight(215.5f, 16.0f, 4.5f, 4.0f, 2.5f, 0.45f));
+
+        // R7: Dripstone Antechamber — zero skylights (god-rays gone), faint seepage cascade
+        waterfalls.add(new Waterfall(244.0f, 4.5f, 13.5f, 0.8f, false));
+
+        // R8: Eastern Crystal Waterfall Seal cascade
+        waterfalls.add(new Waterfall(304.2f, 0.0f, 14.0f, 1.8f, false));
+
+        // R9: Abyssal Chasm Plunge dramatic descending waterfall mist
+        waterfalls.add(new Waterfall(311.2f, -26.0f, 12.0f, 2.4f, false));
+        waterfalls.add(new Waterfall(312.0f, -24.0f, 10.0f, 1.0f, true));
     }
 
     private void buildHints() {
-        hints.add(new HintZone(-9.5f, 7.6f, 7.5f, "A / D", "Move", "SPACE", "Jump"));
-        hints.add(new HintZone(21.0f, 5.4f, 7.5f, "HOLD Z", "Wall Climb", "W / S", "Up / Down"));
-        hints.add(new HintZone(38.6f, 9.2f, 8.5f, "SHIFT", "Dash", "E", "Grapple"));
-        hints.add(new HintZone(61.5f, 5.4f, 7.5f, "LMB / F", "Swing", "S + F", "Pogo"));
-        hints.add(new HintZone(69.5f, 6.2f, 6.2f, "LMB / F", "Drop Stalactite"));
-        hints.add(new HintZone(89.0f, 10.0f, 16.0f, "LMB / F", "Parry Dash", "STALACTITE", "Crush Dazed Boss"));
+        // 6 Tutorial Frogs (1 new verb per tutorial room, clean keycap labels matching PlayerInputHandler)
+        // Frog #1 (R1): Move & Jump
+        hints.add(new HintZone(
+                9.8f, 7.2f, 8.5f,
+                "A/D", "MOVE", "SPACE", "JUMP",
+                true, 8.2f, 4.5f, true, 18.0f, Float.NaN
+        ));
+        // Frog #2 (R2): Wall Climb & Wall Jump
+        hints.add(new HintZone(
+                44.8f, 6.2f, 8.0f,
+                "SHIFT", "CLIMB", "SPACE", "WALL JUMP",
+                true, 44.8f, 3.0f, true, Float.NaN, 14.0f
+        ));
+        // Frog #3 (R3): Dash (right before guided Dash gap over safe water)
+        hints.add(new HintZone(
+                76.5f, 11.4f, 8.0f,
+                "X", "DASH", null, null,
+                true, 74.0f, 8.0f, true, 84.0f, Float.NaN
+        ));
+        // Frog #4 (R4): Grapple (right before forgiving single GrapplePoint over safe water)
+        hints.add(new HintZone(
+                116.5f, 12.2f, 8.0f,
+                "E", "GRAPPLE", null, null,
+                true, 113.0f, 9.5f, true, 124.5f, Float.NaN
+        ));
+        // Frog #5 (R6): Melee Slash (right before cracked breakable boulder in exit arch)
+        hints.add(new HintZone(
+                230.0f, 7.6f, 7.5f,
+                "F", "SLASH", null, null,
+                true, 228.5f, 4.5f, true, 234.5f, Float.NaN
+        ));
+        // Frog #6 (R7): Strike / Drop Stalactite
+        hints.add(new HintZone(
+                248.0f, 8.2f, 7.5f,
+                "F", "STRIKE", null, null,
+                true, 244.5f, 4.5f, true, 254.0f, Float.NaN
+        ));
+        // Non-frog minimalist boss reminder in R8 Wave Mantis Sanctum
+        hints.add(new HintZone(287.0f, 11.2f, 16.0f, "F", "PARRY", "STALACTITE", "CRUSH"));
     }
 
     public void update(float dt) {
         waterTime += dt;
+        for (DashCrystal dc : dashCrystals) {
+            dc.update(dt);
+        }
+        // Remove the invisible backing solid block the instant R6's breakable boulder shatters
+        if (r6BarrierRock != null && !r6BarrierRock.isActive() && blocks.remove(r6BarrierBlock)) {
+            solidsDirty = true;
+        }
+    }
+
+    /**
+     * Returns true once whenever dynamic stage solids (gates, seals, R6 boulder) were added or removed,
+     * so Main.java can refresh player.getMotor().setSolids(stage.getBlocks()).
+     */
+    public boolean consumeSolidsDirty() {
+        if (!solidsDirty) return false;
+        solidsDirty = false;
+        return true;
     }
 
     public void lockArena() {
@@ -290,167 +700,351 @@ public class LushCaveStage {
             arenaLocked = true;
             if (!blocks.contains(arenaLeftGate)) {
                 blocks.add(arenaLeftGate);
+                solidsDirty = true;
             }
         }
     }
 
     public void unlockArenaAndOpenLavaShaft() {
         arenaLocked = false;
-        blocks.remove(arenaLeftGate);
+        if (blocks.remove(arenaLeftGate)) {
+            solidsDirty = true;
+        }
         if (!lavaShaftOpen) {
             lavaShaftOpen = true;
-            blocks.remove(lavaShaftSeal);
-            hints.add(new HintZone(LAVA_SHAFT_X + 3.0f, 2.5f, 12.0f, "DROP", "Enter Lava Shaft"));
+            if (blocks.remove(chasmSealGate)) {
+                solidsDirty = true;
+            }
+            hints.add(new HintZone(306.5f, 4.5f, 14.0f, "PLUNGE", "ABYSSAL CHASM"));
         }
     }
 
     public void resetRoomInteractables(Room room) {
         if (room == null) return;
         for (Stalactite s : stalactites) {
-            if (s.getInitialX() >= room.minX && s.getInitialX() < room.maxX) {
+            if (room.contains(s.getInitialX(), s.getInitialY())
+                    || (s.getInitialX() >= room.minX && s.getInitialX() < room.maxX)) {
                 s.reset();
             }
         }
         for (Rock r : breakables) {
-            if (r.getInitialX() >= room.minX && r.getInitialX() < room.maxX) {
+            if (room.contains(r.getInitialX(), r.getInitialY())
+                    || (r.getInitialX() >= room.minX && r.getInitialX() < room.maxX)) {
                 r.reset();
+                if (r == r6BarrierRock && !blocks.contains(r6BarrierBlock)) {
+                    blocks.add(r6BarrierBlock);
+                    solidsDirty = true;
+                }
+            }
+        }
+        for (DashCrystal dc : dashCrystals) {
+            if (room.contains(dc.getX(), dc.getY())
+                    || (dc.getX() >= room.minX && dc.getX() < room.maxX)) {
+                dc.reset();
             }
         }
     }
 
     public void resetArena() {
         arenaLocked = false;
-        blocks.remove(arenaLeftGate);
+        if (blocks.remove(arenaLeftGate)) {
+            solidsDirty = true;
+        }
         for (Stalactite s : stalactites) {
-            if (s.getInitialX() >= ARENA_MIN_X) {
+            if (s.getInitialX() >= ARENA_MIN_X && s.getInitialX() <= ARENA_MAX_X + 2.0f) {
                 s.reset();
             }
         }
+        for (DashCrystal dc : dashCrystals) {
+            if (dc.getX() >= ARENA_MIN_X && dc.getX() <= ARENA_MAX_X) {
+                dc.reset();
+            }
+        }
     }
 
-    public List<SolidBlock> getBlocks() {
-        return Collections.unmodifiableList(blocks);
+    public Room findRoomAt(float x, float y) {
+        // 1. Exact containment pass (handles horizontally and vertically stacked rooms cleanly)
+        for (Room r : rooms) {
+            if (r.contains(x, y)) return r;
+        }
+        // 2. Fallback: nearest room by Euclidean distance to clamped room rectangle
+        Room nearest = rooms.get(0);
+        float bestDistSq = Float.MAX_VALUE;
+        for (Room r : rooms) {
+            float cx = MathUtils.clamp(x, r.minX, r.maxX);
+            float cy = MathUtils.clamp(y, r.minY, r.maxY);
+            float dx = x - cx;
+            float dy = y - cy;
+            float distSq = dx * dx + dy * dy;
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                nearest = r;
+            }
+        }
+        return nearest;
     }
 
-    public List<SpikeHazard> getSpikes() {
-        return Collections.unmodifiableList(spikes);
+    // --- Stage & Room Queries (Zero Hardcoded Coordinates in Main / Atmosphere) ---
+
+    public List<Room> getRooms() { return Collections.unmodifiableList(rooms); }
+    public Room getStartRoom() { return rooms.get(0); }
+    public Room getArenaRoom() { return rooms.get(7); }
+    public Room getPlungeRoom() { return rooms.get(8); }
+
+    public float getStartSpawnX() { return START_SPAWN_X; }
+    public float getStartSpawnY() { return START_SPAWN_Y; }
+    public float getBossSpawnX() { return BOSS_SPAWN_X; }
+    public float getBossSpawnY() { return BOSS_SPAWN_Y; }
+    public float getArenaFloorY() { return ARENA_FLOOR_Y; }
+    public float getArenaTriggerX() { return ARENA_TRIGGER_X; }
+    public float getArenaMinX() { return ARENA_MIN_X; }
+    public float getArenaMaxX() { return ARENA_MAX_X; }
+    public float getChasmMinX() { return CHASM_MIN_X; }
+    public float getChasmMaxX() { return CHASM_MAX_X; }
+    public float getChasmBottomY() { return CHASM_BOTTOM_Y; }
+    public float getStage2TriggerY() { return STAGE2_TRIGGER_Y; }
+
+    public boolean isInArena(float x, float y) {
+        return getArenaRoom().contains(x, y);
     }
 
-    public List<WaterPool> getWaterPools() {
-        return Collections.unmodifiableList(waterPools);
+    public boolean isInStage2Trigger(float x, float y) {
+        return lavaShaftOpen && x >= CHASM_MIN_X - 2.0f && x <= CHASM_MAX_X + 2.0f && y <= STAGE2_TRIGGER_Y;
     }
 
-    public List<GrapplePoint> getGrapplePoints() {
-        return grapplePoints;
+    /**
+     * Smooth 0..1 atmosphere blend: 0.0 in sunlit cenote/hollows (R1–R5),
+     * softens across R6 Whispering Grotto (0.0 -> 0.45) and R7 Dripstone Antechamber (0.45 -> 0.92),
+     * reaching 1.0 in R8 Wave Mantis Sanctum (disables god-rays & deepens cave shadows).
+     */
+    public float getBossAtmosphereBlend(float camX, float camY) {
+        if (camX <= 206.0f) return 0.0f;
+        if (camX < 238.0f) {
+            float t = smoothstep((camX - 206.0f) / 32.0f);
+            return 0.45f * t;
+        }
+        if (camX < 270.0f) {
+            float t = smoothstep((camX - 238.0f) / 32.0f);
+            return 0.45f + 0.47f * t;
+        }
+        if (camX < 278.0f) {
+            float t = smoothstep((camX - 270.0f) / 8.0f);
+            return 0.92f + 0.08f * t;
+        }
+        return 1.0f;
     }
 
-    public List<Stalactite> getStalactites() {
-        return stalactites;
+    /**
+     * Smooth 0..1 plunge magma-glow blend: 0.0 above the Sanctum, gently warming once
+     * the eastern seal opens and ramping smoothly from 0 -> 1 as camera plunges down R9.
+     */
+    public float getPlungeAtmosphereBlend(float camX, float camY) {
+        if (camX < 300.0f) return 0.0f;
+        float horizWeight = smoothstep((camX - 300.0f) / 8.0f);
+        float depthWeight = smoothstep((2.0f - camY) / 26.0f);
+        float baseGlow = lavaShaftOpen ? 0.12f : 0.0f;
+        return MathUtils.clamp(horizWeight * Math.max(baseGlow, depthWeight), 0.0f, 1.0f);
     }
 
-    public List<Rock> getBreakables() {
-        return breakables;
+    private static float smoothstep(float x) {
+        float t = MathUtils.clamp(x, 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
     }
 
-    public List<HintZone> getHints() {
-        return hints;
-    }
+    public float getWorldMinX() { return worldMinX; }
+    public float getWorldMaxX() { return worldMaxX; }
+    public float getWorldMinY() { return worldMinY; }
+    public float getWorldMaxY() { return worldMaxY; }
 
-    public boolean isArenaLocked() {
-        return arenaLocked;
-    }
+    public List<SolidBlock> getBlocks() { return Collections.unmodifiableList(blocks); }
+    public List<SpikeHazard> getSpikes() { return Collections.unmodifiableList(spikes); }
+    public List<WaterPool> getWaterPools() { return Collections.unmodifiableList(waterPools); }
+    public List<Waterfall> getWaterfalls() { return Collections.unmodifiableList(waterfalls); }
+    public List<Skylight> getSkylights() { return Collections.unmodifiableList(skylights); }
+    public List<GrapplePoint> getGrapplePoints() { return grapplePoints; }
+    public List<DashCrystal> getDashCrystals() { return dashCrystals; }
+    public List<Stalactite> getStalactites() { return stalactites; }
+    public List<Rock> getBreakables() { return breakables; }
+    public List<HintZone> getHints() { return hints; }
 
-    public boolean isLavaShaftOpen() {
-        return lavaShaftOpen;
+    public boolean isArenaLocked() { return arenaLocked; }
+    public boolean isLavaShaftOpen() { return lavaShaftOpen; }
+    public boolean isChasmOpen() { return lavaShaftOpen; }
+
+    private boolean isDynamicBlock(SolidBlock block) {
+        return block == arenaLeftGate || block == chasmSealGate || block == r6BarrierBlock;
     }
 
     private void buildAutotileGrid() {
-        for (int x = 0; x < GRID_W; x++) {
-            for (int y = 0; y < GRID_H; y++) {
+        // 1. Compute dynamic world & grid bounds across all static blocks and rooms
+        float minX = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        float minY = Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+
+        for (Room r : rooms) {
+            minX = Math.min(minX, r.minX);
+            maxX = Math.max(maxX, r.maxX);
+            minY = Math.min(minY, r.minY);
+            maxY = Math.max(maxY, r.maxY);
+        }
+        for (SolidBlock block : blocks) {
+            if (isDynamicBlock(block)) continue;
+            Rectangle b = block.getBounds();
+            minX = Math.min(minX, b.x);
+            maxX = Math.max(maxX, b.x + b.width);
+            minY = Math.min(minY, b.y);
+            maxY = Math.max(maxY, b.y + b.height);
+        }
+
+        worldMinX = minX;
+        worldMaxX = maxX;
+        worldMinY = minY;
+        worldMaxY = maxY;
+
+        // Add 1.0u (2-tile) padding snapped cleanly to TILE_UNIT
+        gridMinX = (float) Math.floor((minX - 1.0f) / TILE_UNIT) * TILE_UNIT;
+        gridMinY = (float) Math.floor((minY - 1.0f) / TILE_UNIT) * TILE_UNIT;
+        float gridMaxX = (float) Math.ceil((maxX + 1.0f) / TILE_UNIT) * TILE_UNIT;
+        float gridMaxY = (float) Math.ceil((maxY + 1.0f) / TILE_UNIT) * TILE_UNIT;
+
+        gridCols = Math.max(1, Math.round((gridMaxX - gridMinX) / TILE_UNIT));
+        gridRows = Math.max(1, Math.round((gridMaxY - gridMinY) / TILE_UNIT));
+
+        tileGrid = new byte[gridCols][gridRows];
+        resolvedTiles = new int[gridCols][gridRows];
+        grassOverlay = new boolean[gridCols][gridRows];
+        boolean[][] allowGrassCrust = new boolean[gridCols][gridRows];
+
+        for (int x = 0; x < gridCols; x++) {
+            for (int y = 0; y < gridRows; y++) {
                 tileGrid[x][y] = CelesteAutotiler.EMPTY;
                 resolvedTiles[x][y] = -1;
                 grassOverlay[x][y] = false;
+                allowGrassCrust[x][y] = false;
             }
         }
 
-        // Rasterize static SolidBlocks: floating mossy islands & top ledges use GRASS (id="h"),
-        // cavern walls/ceilings/deep rock use REFLECTION crystal rock (id="g")
+        // 2. Rasterize static SolidBlocks: floating mossy islands use GRASS, terrain/ceilings use REFLECTION
         for (SolidBlock block : blocks) {
-            if (block == arenaLeftGate || block == lavaShaftSeal) continue;
+            if (isDynamicBlock(block)) continue;
             Rectangle b = block.getBounds();
-            boolean isGrassIsland = (b.y + b.height < 11.5f && b.height <= 2.2f && b.width >= 1.8f);
-            boolean hasGrassCrust = (!isGrassIsland && b.y + b.height < 11.5f && b.y + b.height >= -0.5f && b.width >= 2.0f);
+            boolean isIsland = grassIslandBlocks.contains(block);
+            boolean canGrowMoss = !ceilingBlocks.contains(block) && !bareStoneBlocks.contains(block);
 
-            int x0 = Math.max(0, Math.round((b.x - GRID_ORIGIN_X) / TILE_UNIT));
-            int x1 = Math.min(GRID_W, Math.round((b.x + b.width - GRID_ORIGIN_X) / TILE_UNIT));
-            int y0 = Math.max(0, Math.round((b.y - GRID_ORIGIN_Y) / TILE_UNIT));
-            int y1 = Math.min(GRID_H, Math.round((b.y + b.height - GRID_ORIGIN_Y) / TILE_UNIT));
+            int x0 = Math.max(0, Math.round((b.x - gridMinX) / TILE_UNIT));
+            int x1 = Math.min(gridCols, Math.round((b.x + b.width - gridMinX) / TILE_UNIT));
+            int y0 = Math.max(0, Math.round((b.y - gridMinY) / TILE_UNIT));
+            int y1 = Math.min(gridRows, Math.round((b.y + b.height - gridMinY) / TILE_UNIT));
 
             for (int gx = x0; gx < x1; gx++) {
                 for (int gy = y0; gy < y1; gy++) {
-                    if (isGrassIsland) {
+                    if (isIsland) {
                         tileGrid[gx][gy] = CelesteAutotiler.GRASS;
-                    } else if (hasGrassCrust && gy >= y1 - 2) {
-                        tileGrid[gx][gy] = CelesteAutotiler.GRASS;
-                    } else {
+                    } else if (tileGrid[gx][gy] != CelesteAutotiler.GRASS) {
                         tileGrid[gx][gy] = CelesteAutotiler.REFLECTION;
+                    }
+                    if (canGrowMoss) {
+                        allowGrassCrust[gx][gy] = true;
                     }
                 }
             }
         }
 
-        // Run exact Celeste ForegroundTiles.xml 3x3 autotiler pass
-        for (int x = 0; x < GRID_W; x++) {
-            for (int y = 0; y < GRID_H; y++) {
-                if (tileGrid[x][y] != CelesteAutotiler.EMPTY) {
-                    resolvedTiles[x][y] = CelesteAutotiler.resolveTile(tileGrid, GRID_W, GRID_H, x, y);
-                    grassOverlay[x][y] = CelesteAutotiler.needsGrassOverlay(tileGrid, GRID_W, GRID_H, x, y);
+        // 3. Elevation-agnostic top-exposed lush moss crust pass (2 tiles thick on walkable surfaces)
+        for (int gx = 0; gx < gridCols; gx++) {
+            for (int gy = 0; gy < gridRows - 1; gy++) {
+                if (tileGrid[gx][gy] == CelesteAutotiler.REFLECTION
+                        && allowGrassCrust[gx][gy]
+                        && tileGrid[gx][gy + 1] == CelesteAutotiler.EMPTY) {
+                    tileGrid[gx][gy] = CelesteAutotiler.GRASS;
+                    if (gy > 0 && tileGrid[gx][gy - 1] == CelesteAutotiler.REFLECTION && allowGrassCrust[gx][gy - 1]) {
+                        tileGrid[gx][gy - 1] = CelesteAutotiler.GRASS;
+                    }
                 }
             }
         }
 
-        // Place real extracted Chapter 6 environmental decals along walkable shores & islands
+        // 4. Run exact Celeste ForegroundTiles.xml 3x3 autotiler pass
+        for (int x = 0; x < gridCols; x++) {
+            for (int y = 0; y < gridRows; y++) {
+                if (tileGrid[x][y] != CelesteAutotiler.EMPTY) {
+                    resolvedTiles[x][y] = CelesteAutotiler.resolveTile(tileGrid, gridCols, gridRows, x, y);
+                    grassOverlay[x][y] = CelesteAutotiler.needsGrassOverlay(tileGrid, gridCols, gridRows, x, y);
+                }
+            }
+        }
+    }
+
+    private void buildDecals() {
         // types: 0=mushA, 1=crystalA, 2=grassA, 3=algaeA, 4=mushB, 5=crystalB
         decals.clear();
-        decals.add(new float[]{-12.0f, 4.5f, 0f});
-        decals.add(new float[]{-9.0f, 4.5f, 2f});
-        decals.add(new float[]{-7.5f, 4.5f, 1f});
-        decals.add(new float[]{-0.5f, 7.5f, 4f});
-        decals.add(new float[]{1.5f, 0.0f, 2f});
-        decals.add(new float[]{4.5f, 0.0f, 3f});
-        decals.add(new float[]{9.5f, 2.0f, 5f});
-        decals.add(new float[]{15.5f, 0.0f, 0f});
-        decals.add(new float[]{20.0f, 4.5f, 1f});
-        decals.add(new float[]{31.0f, 7.3f, 2f});
-        decals.add(new float[]{33.5f, 7.3f, 4f});
-        decals.add(new float[]{47.2f, 3.2f, 1f});
-        decals.add(new float[]{48.4f, 3.2f, 2f});
-        decals.add(new float[]{59.5f, 2.2f, 0f});
-        decals.add(new float[]{68.0f, 0.0f, 3f});
-        decals.add(new float[]{75.2f, 5.45f, 5f});
-        decals.add(new float[]{101.6f, 5.45f, 1f});
+        // R1: Cenote Lake
+        decals.add(new float[]{1.8f, 4.5f, 0f});
+        decals.add(new float[]{5.8f, 4.5f, 2f});
+        decals.add(new float[]{10.0f, 3.0f, 4f});
+        decals.add(new float[]{17.4f, 3.5f, 2f});
+        decals.add(new float[]{24.0f, 4.5f, 5f});
+        decals.add(new float[]{31.8f, 2.5f, 3f});
+        // R2: Limestone Chimney
+        decals.add(new float[]{39.5f, 2.5f, 0f});
+        decals.add(new float[]{48.5f, 8.5f, 2f});
+        decals.add(new float[]{38.2f, 14.5f, 4f});
+        decals.add(new float[]{48.5f, 20.0f, 1f});
+        decals.add(new float[]{53.5f, 24.0f, 2f});
+        // R3: Hollows Plunge & Basin
+        decals.add(new float[]{71.2f, 8.0f, 3f});
+        decals.add(new float[]{84.5f, 9.5f, 5f});
+        decals.add(new float[]{101.5f, 9.5f, 2f});
+        decals.add(new float[]{104.5f, 9.5f, 0f});
+        // R4: Vine Canopy
+        decals.add(new float[]{109.5f, 9.5f, 4f});
+        decals.add(new float[]{125.5f, 9.5f, 2f});
+        decals.add(new float[]{146.0f, 9.5f, 1f});
+        decals.add(new float[]{148.5f, 9.5f, 3f});
+        // R5: Hollows Crossing
+        decals.add(new float[]{155.0f, 9.5f, 2f});
+        decals.add(new float[]{161.2f, 15.0f, 5f});
+        decals.add(new float[]{178.5f, 9.5f, 0f});
+        decals.add(new float[]{180.8f, 9.5f, 2f});
+        decals.add(new float[]{201.5f, 9.5f, 4f});
+        // R6: Whispering Grotto
+        decals.add(new float[]{208.5f, 9.5f, 3f});
+        decals.add(new float[]{218.0f, 5.0f, 0f});
+        decals.add(new float[]{226.2f, 4.5f, 4f});
+        // R7: Dripstone Antechamber
+        decals.add(new float[]{241.0f, 4.5f, 1f});
+        decals.add(new float[]{253.5f, 4.5f, 5f});
+        // R8: Wave Mantis Sanctum perches
+        decals.add(new float[]{271.8f, 5.5f, 5f});
+        decals.add(new float[]{301.2f, 5.5f, 1f});
+        // R9: Abyssal Chasm plunge lip
+        decals.add(new float[]{307.5f, 0.0f, 2f});
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
         ReflectionTileSheets.ensureLoaded();
 
-        // Render warm lava glow at the bottom of the shaft
-        batch.setColor(lavaGlowColor);
-        batch.draw(blockTexture, LAVA_SHAFT_X, -10.0f, LAVA_SHAFT_WIDTH, 2.8f);
-        batch.setColor(1.0f, 0.72f, 0.25f, 0.35f);
-        batch.draw(blockTexture, LAVA_SHAFT_X + 0.4f, -7.2f, LAVA_SHAFT_WIDTH - 0.8f, 2.5f);
+        // 1. Render deep magma glow at the bottom of R9 Abyssal Chasm Plunge
+        float magmaPulse = 0.85f + 0.15f * MathUtils.sin(waterTime * 2.4f);
+        batch.setColor(lavaGlowColor.r, lavaGlowColor.g, lavaGlowColor.b, 0.90f * magmaPulse);
+        batch.draw(blockTexture, CHASM_MIN_X, CHASM_BOTTOM_Y, LAVA_SHAFT_WIDTH, 5.5f);
+        batch.setColor(1.0f, 0.62f, 0.18f, 0.42f * magmaPulse);
+        batch.draw(blockTexture, CHASM_MIN_X + 0.4f, CHASM_BOTTOM_Y + 5.5f, LAVA_SHAFT_WIDTH - 0.8f, 5.5f);
+        batch.setColor(0.95f, 0.32f, 0.10f, 0.16f * magmaPulse);
+        batch.draw(blockTexture, CHASM_MIN_X + 0.8f, CHASM_BOTTOM_Y + 11.0f, LAVA_SHAFT_WIDTH - 1.6f, 6.0f);
 
-        // Render shimmering reflective cave water pools (behind terrain edges)
+        // 2. Render shimmering reflective cave water pools (behind terrain edges)
         renderWaterPools(batch, blockTexture);
 
-        // Render 3x3 auto-tiled Celeste Chapter 6 Reflection & Grass terrain
+        // 3. Render dynamic 3x3 auto-tiled Lush Caves terrain
         batch.setColor(Color.WHITE);
-        for (int gx = 0; gx < GRID_W; gx++) {
-            float wx = GRID_ORIGIN_X + gx * TILE_UNIT;
-            for (int gy = 0; gy < GRID_H; gy++) {
+        for (int gx = 0; gx < gridCols; gx++) {
+            float wx = gridMinX + gx * TILE_UNIT;
+            for (int gy = 0; gy < gridRows; gy++) {
                 int packed = resolvedTiles[gx][gy];
                 if (packed < 0) continue;
-                float wy = GRID_ORIGIN_Y + gy * TILE_UNIT;
+                float wy = gridMinY + gy * TILE_UNIT;
                 int col = CelesteAutotiler.unpackCol(packed);
                 int row = CelesteAutotiler.unpackRow(packed);
                 TextureRegion reg = (tileGrid[gx][gy] == CelesteAutotiler.GRASS)
@@ -458,22 +1052,28 @@ public class LushCaveStage {
                         : ReflectionTileSheets.reflectionTiles[col][row];
                 batch.draw(reg, wx, wy, TILE_UNIT, TILE_UNIT);
 
-                // Overlay grass_top_a blades sticking above top-exposed grass tiles
                 if (grassOverlay[gx][gy]) {
                     batch.draw(ReflectionTileSheets.grassTopBlades, wx, wy + TILE_UNIT, TILE_UNIT, TILE_UNIT * 0.625f);
                 }
             }
         }
 
-        // Render dynamic gates/seals
-        for (SolidBlock block : blocks) {
-            if (block == arenaLeftGate || block == lavaShaftSeal) {
-                Rectangle b = block.getBounds();
-                batch.draw(ReflectionTileSheets.gateTile, b.x, b.y, b.width, b.height);
-            }
+        // 4. Render dynamic gates & Eastern Crystal Waterfall Seal
+        if (blocks.contains(arenaLeftGate)) {
+            renderTiledGate(batch, arenaLeftGate.getBounds(), Color.WHITE);
+        }
+        if (blocks.contains(chasmSealGate)) {
+            Rectangle b = chasmSealGate.getBounds();
+            float shimmer = 0.78f + 0.22f * MathUtils.sin(waterTime * 3.6f);
+            renderTiledGate(batch, b, new Color(0.55f, 0.96f, 0.92f, 0.92f));
+            batch.setColor(0.65f, 1.0f, 0.95f, 0.35f * shimmer);
+            batch.draw(blockTexture, b.x + b.width * 0.28f, b.y + 0.3f, b.width * 0.16f, b.height - 0.6f);
+            batch.draw(blockTexture, b.x + b.width * 0.60f, b.y + 0.6f, b.width * 0.12f, b.height - 1.2f);
+            batch.setColor(Color.WHITE);
         }
 
-        // Render extracted Chapter 6 environmental decals
+        // 5. Render environmental decals
+        batch.setColor(Color.WHITE);
         for (float[] d : decals) {
             int type = (int) d[2];
             switch (type) {
@@ -486,14 +1086,25 @@ public class LushCaveStage {
             }
         }
 
-        // Render crisp pixel-art crimson-magenta crystal spikes
+        // 6. Render crisp crystal spikes (R5 Hollows Crossing only)
+        batch.setColor(0.95f, 0.42f, 0.48f, 1.0f);
         for (SpikeHazard spike : spikes) {
             Rectangle r = spike.bounds;
-            int count = Math.max(1, (int) Math.round(r.width));
+            int count = Math.max(1, Math.round(r.width));
             float tw = r.width / count;
             for (int i = 0; i < count; i++) {
                 batch.draw(ReflectionTileSheets.spikeSprite, r.x + i * tw, r.y, tw, Math.max(0.75f, r.height));
             }
+        }
+        batch.setColor(Color.WHITE);
+    }
+
+    private void renderTiledGate(SpriteBatch batch, Rectangle b, Color tint) {
+        batch.setColor(tint);
+        int rows = Math.max(1, Math.round(b.height / Math.max(1.0f, b.width)));
+        float segH = b.height / rows;
+        for (int i = 0; i < rows; i++) {
+            batch.draw(ReflectionTileSheets.gateTile, b.x, b.y + i * segH, b.width, segH);
         }
         batch.setColor(Color.WHITE);
     }
@@ -522,7 +1133,6 @@ public class LushCaveStage {
                              + MathUtils.sin(phase * 0.8f + s) * 0.35f;
                     rx = MathUtils.clamp(rx, pool.x + 0.1f, pool.x + pool.width - segW - 0.1f);
                     float alpha = (0.36f - r * 0.06f) * (0.65f + 0.35f * MathUtils.cos(phase + s * 2.1f));
-                    // Warm golden-jade reflection glint
                     batch.setColor(0.75f, 0.96f, 0.78f, Math.max(0.06f, alpha));
                     batch.draw(blockTexture, rx, ry, segW, 0.07f);
                 }

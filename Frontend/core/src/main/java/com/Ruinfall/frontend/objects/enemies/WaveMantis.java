@@ -51,6 +51,9 @@ public class WaveMantis extends Boss {
 
     private final float initialX;
     private final float initialY;
+    private final float arenaFloorY;
+    private float arenaMinX = LushCaveStage.ARENA_MIN_X;
+    private float arenaMaxX = LushCaveStage.ARENA_MAX_X;
 
     private State state = State.SLEEPING;
     private float stateTimer = 0f;
@@ -74,6 +77,7 @@ public class WaveMantis extends Boss {
         super(x, y, "Wave Mantis", 100);
         this.initialX = x;
         this.initialY = y;
+        this.arenaFloorY = y;
         this.width = 2.1f;
         this.height = 2.7f;
         this.color = bodyNormal;
@@ -81,7 +85,7 @@ public class WaveMantis extends Boss {
 
     public void reset() {
         this.x = initialX;
-        this.y = initialY;
+        this.y = arenaFloorY;
         this.hp = maxHP;
         this.active = true;
         this.state = State.SLEEPING;
@@ -138,9 +142,9 @@ public class WaveMantis extends Boss {
             case SHOCKWAVE_WINDUP -> {
                 facing = (playerX >= centerX) ? 1 : -1;
                 if (stateTimer <= 0f) {
-                    // Spawn dual ground shockwaves
-                    shockwaves.add(new Shockwave(centerX - 0.7f, 0.0f, -13.5f));
-                    shockwaves.add(new Shockwave(centerX - 0.7f, 0.0f, 13.5f));
+                    // Spawn dual ground shockwaves at arena floor elevation
+                    shockwaves.add(new Shockwave(centerX - 0.7f, arenaFloorY, -13.5f));
+                    shockwaves.add(new Shockwave(centerX - 0.7f, arenaFloorY, 13.5f));
                     GameEventBus.getInstance().publish(GameEventBus.GameEvent.BOSS_SHOCKWAVE, this);
                     state = State.SHOCKWAVE_RECOVER;
                     stateTimer = 0.9f;
@@ -162,7 +166,7 @@ public class WaveMantis extends Boss {
             case DASH_ATTACK -> {
                 x += facing * dashSpeed * dt;
                 // Check wall crash -> dazes Wave Mantis!
-                if (x <= LushCaveStage.ARENA_MIN_X + 0.2f || x + width >= LushCaveStage.ARENA_MAX_X - 0.2f) {
+                if (x <= arenaMinX + 0.2f || x + width >= arenaMaxX - 0.2f) {
                     clampToArena();
                     enterDazed(3.5f);
                 } else if (stateTimer <= 0f) {
@@ -186,7 +190,7 @@ public class WaveMantis extends Boss {
             Shockwave sw = it.next();
             sw.x += sw.vx * dt;
             sw.life -= dt;
-            if (sw.life <= 0f || sw.x < LushCaveStage.ARENA_MIN_X - 2f || sw.x > LushCaveStage.ARENA_MAX_X + 2f) {
+            if (sw.life <= 0f || sw.x < arenaMinX - 2f || sw.x > arenaMaxX + 2f) {
                 sw.active = false;
                 it.remove();
             }
@@ -194,7 +198,10 @@ public class WaveMantis extends Boss {
     }
 
     private void clampToArena() {
-        x = MathUtils.clamp(x, LushCaveStage.ARENA_MIN_X + 0.1f, LushCaveStage.ARENA_MAX_X - width - 0.1f);
+        x = MathUtils.clamp(x, arenaMinX + 0.1f, arenaMaxX - width - 0.1f);
+        if (y < arenaFloorY) {
+            y = arenaFloorY;
+        }
     }
 
     private void enterDazed(float duration) {
@@ -255,6 +262,11 @@ public class WaveMantis extends Boss {
     public List<Shockwave> getShockwaves() { return shockwaves; }
     public float getCenterX() { return x + width * 0.5f; }
     public float getCenterY() { return y + height * 0.5f; }
+    public float getArenaFloorY() { return arenaFloorY; }
+    public void setArenaBounds(float minX, float maxX) {
+        this.arenaMinX = minX;
+        this.arenaMaxX = maxX;
+    }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
         // Render active shockwaves

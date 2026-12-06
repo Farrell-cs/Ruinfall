@@ -1,6 +1,7 @@
 package com.Ruinfall.frontend;
 
 import com.Ruinfall.frontend.objects.Interactables.Barrels;
+import com.Ruinfall.frontend.objects.Interactables.DashCrystal;
 import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.RegeneratingStalactite;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
@@ -17,11 +18,13 @@ import com.Ruinfall.frontend.systems.BulletManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.CameraFollow;
 import com.Ruinfall.frontend.visuals.CaveAtmosphereRenderer;
-import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
 import com.Ruinfall.frontend.visuals.EffectManager;
+import com.Ruinfall.frontend.visuals.LushCaveParallaxTextures;
 import com.Ruinfall.frontend.visuals.ParticleSystem;
 import com.Ruinfall.frontend.visuals.PlayerVisuals;
 import com.Ruinfall.frontend.visuals.ProceduralTextures;
+import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
+import com.Ruinfall.frontend.visuals.TutorialFrogRenderer;
 import com.Ruinfall.frontend.visuals.VfxManager;
 import com.Ruinfall.frontend.visuals.WorldHintRenderer;
 import com.Ruinfall.frontend.world.BoxRoom;
@@ -29,6 +32,7 @@ import com.Ruinfall.frontend.world.LushCaveStage;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -63,6 +67,8 @@ public class Main extends ApplicationAdapter {
     private ParticleSystem particles;
     private CaveAtmosphereRenderer atmosphere;
     private WorldHintRenderer hintRenderer;
+    private TutorialFrogRenderer tutorialFrogs;
+    private float visualTime = 0f;
 
     // Stage 2 (Gilchrist's WormBoss / Fake Dragon arena, entered via Lava Shaft drop)
     private boolean inStage2 = false;
@@ -99,19 +105,24 @@ public class Main extends ApplicationAdapter {
         camera = new OrthographicCamera();
         viewport = new ExtendViewport(24.0f, 14.0f, camera);
 
+        LushCaveParallaxTextures.ensureLoaded();
         stage = new LushCaveStage();
         player = new PlayerController();
-        LushCaveStage.Room startRoom = stage.findRoomAt(-10.5f, 5.2f);
-        player.getMotor().getPosition().set(startRoom.spawnX, startRoom.spawnY);
-        player.setSpawnPosition(startRoom.spawnX, startRoom.spawnY);
+        LushCaveStage.Room startRoom = stage.getStartRoom();
+        float startX = stage.getStartSpawnX();
+        float startY = stage.getStartSpawnY();
+        player.getMotor().getPosition().set(startX, startY);
+        player.setSpawnPosition(startX, startY);
         player.resetHealth();
         player.getMotor().setSolids(stage.getBlocks());
 
-        waveMantis = new WaveMantis(92.0f, 0.0f);
+        waveMantis = new WaveMantis(stage.getBossSpawnX(), stage.getBossSpawnY());
+        waveMantis.setArenaBounds(stage.getArenaMinX(), stage.getArenaMaxX());
         vfx = new VfxManager();
         particles = new ParticleSystem();
         atmosphere = new CaveAtmosphereRenderer();
         hintRenderer = new WorldHintRenderer();
+        tutorialFrogs = new TutorialFrogRenderer(hintRenderer);
 
         // Subscribe to GameEventBus
         GameEventBus bus = GameEventBus.getInstance();
@@ -135,7 +146,7 @@ public class Main extends ApplicationAdapter {
         });
         bus.subscribe(GameEventBus.GameEvent.STALACTITE_LANDED, (event, payload) -> {
             if (payload instanceof Stalactite s) {
-                emitShatterBurst(s.getX() + s.getWidth() * 0.5f, Math.max(0.1f, s.getY()),
+                emitShatterBurst(s.getX() + s.getWidth() * 0.5f, s.getY() + 0.1f,
                         new Color(0.45f, 0.52f, 0.48f, 0.95f), 14);
             }
         });
@@ -190,9 +201,10 @@ public class Main extends ApplicationAdapter {
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_SHOCKWAVE, (event, payload) -> {
             if (payload instanceof WaveMantis boss) {
+                float shockY = boss.getArenaFloorY() + 0.4f;
                 cameraFollow.addTrauma(0.38f);
-                vfx.triggerImpactRing(boss.getCenterX(), 0.4f, new Color(0.3f, 0.95f, 0.85f, 1f), 4.2f, 0.35f);
-                emitSparkBurst(boss.getCenterX(), 0.4f, new Color(0.32f, 0.96f, 0.88f, 1f), Color.WHITE, 14);
+                vfx.triggerImpactRing(boss.getCenterX(), shockY, new Color(0.3f, 0.95f, 0.85f, 1f), 4.2f, 0.35f);
+                emitSparkBurst(boss.getCenterX(), shockY, new Color(0.32f, 0.96f, 0.88f, 1f), Color.WHITE, 14);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_PARRIED, (event, payload) -> {
@@ -218,11 +230,19 @@ public class Main extends ApplicationAdapter {
                 cameraFollow.addTrauma(1.0f);
                 emitSparkBurst(boss.getCenterX(), boss.getCenterY(), Color.GOLD, new Color(0.38f, 0.96f, 0.72f, 0f), 38);
 
-                // Drop MANTIS_CLAW reward & open Lava Shaft
-                activeItems.add(new Item(boss.getCenterX() - 0.3f, 1.4f, ItemType.MANTIS_CLAW));
+                // Drop MANTIS_CLAW reward & shatter Eastern Crystal Waterfall Seal
+                activeItems.add(new Item(boss.getCenterX() - 0.3f, boss.getArenaFloorY() + 1.4f, ItemType.MANTIS_CLAW));
                 stage.unlockArenaAndOpenLavaShaft();
-                player.getMotor().setSolids(stage.getBlocks());
-                showBanner("WAVE MANTIS DEFEATED", "CLAIM THE MANTIS CLAW", 3.5f);
+                if (stage.consumeSolidsDirty()) {
+                    player.getMotor().setSolids(stage.getBlocks());
+                }
+                float sealX = stage.getArenaMaxX() + 1.0f;
+                float sealY = stage.getArenaFloorY() + 5.0f;
+                vfx.triggerImpactRing(sealX, sealY, new Color(0.35f, 0.96f, 0.92f, 1f), 5.0f, 0.45f);
+                emitCrystalShatterBurst(sealX, sealY);
+                emitCrystalShatterBurst(sealX, sealY - 2.2f);
+                emitCrystalShatterBurst(sealX, sealY + 2.2f);
+                showBanner("THE CHASM SEAL SHATTERS", "PLUNGE EAST INTO THE ABYSS", 4.2f);
             }
         });
         bus.subscribe(GameEventBus.GameEvent.ITEM_COLLECTED, (event, payload) -> {
@@ -235,7 +255,7 @@ public class Main extends ApplicationAdapter {
                     vfx.triggerHitStop(0.08f);
                     vfx.triggerScreenFlash(new Color(0.45f, 1.0f, 0.78f, 1.0f), 0.45f, 0.3f);
                     cameraFollow.addTrauma(0.4f);
-                    showBanner("MANTIS CLAW ACQUIRED", "LAVA SHAFT UNSEALED - DROP DOWN TO CONTINUE", 4.5f);
+                    showBanner("MANTIS CLAW ACQUIRED", "PLUNGE EAST INTO THE ABYSS", 4.2f);
                 }
             }
         });
@@ -271,16 +291,18 @@ public class Main extends ApplicationAdapter {
 
             @Override
             public void onRespawned() {
-                if (!handlingControlledRespawn) {
+                if (!handlingControlledRespawn && !inStage2) {
                     float rpx = player.getMotor().getPosition().x;
                     float rpy = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
                     LushCaveStage.Room room = stage.findRoomAt(rpx, rpy);
                     resetRoomState(room);
-                    if (room != null && room.minX >= LushCaveStage.ARENA_MIN_X && waveMantis.isAlive()
+                    if (room == stage.getArenaRoom() && waveMantis.isAlive()
                             && waveMantis.getState() != WaveMantis.State.DEFEATED) {
                         waveMantis.reset();
                         stage.resetArena();
-                        player.getMotor().setSolids(stage.getBlocks());
+                        if (stage.consumeSolidsDirty()) {
+                            player.getMotor().setSolids(stage.getBlocks());
+                        }
                         player.resetHealth();
                         playerHurtCooldown = 0f;
                     }
@@ -328,40 +350,72 @@ public class Main extends ApplicationAdapter {
             }
         }
 
+        visualTime += dt;
         vfx.update(dt);
         EffectManager.getInstance().update(dt);
+
+        float px = player.getMotor().getPosition().x;
+        float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
+
         if (!inStage2) {
-            stage.update(dt);
+            atmosphere.update(dt);
+            atmosphere.updateParticles(dt, camera, stage, particles);
+            tutorialFrogs.update(dt, px, py, stage.getHints(), particles);
         }
-        atmosphere.update(dt);
-        atmosphere.updateParticles(dt, camera, stage, particles);
         particles.update(dt);
         hintRenderer.update(dt);
         visuals.update(dt);
         cameraFollow.update(dt);
 
-        // Deep forest-teal cavern backdrop
-        ScreenUtils.clear(0.03f, 0.08f, 0.10f, 1.0f);
+        // Deep cavern backdrop
+        if (inStage2) {
+            ScreenUtils.clear(0.05f, 0.04f, 0.09f, 1.0f);
+        } else {
+            ScreenUtils.clear(0.03f, 0.08f, 0.10f, 1.0f);
+        }
 
         viewport.apply();
         batch.setProjectionMatrix(camera.combined);
         batch.begin();
 
-        // Procedural parallax cave silhouettes, glowing crystals & hanging vines
-        atmosphere.render(batch, blockTexture, camera);
-
-        float px = player.getMotor().getPosition().x;
-        float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
-
         if (inStage2) {
             renderStage2World(px, py);
         } else {
+            // Ch. 6 Lush Caves background styleground stack (Layers 1-7)
+            atmosphere.renderBackground(batch, camera, stage);
+
             stage.render(batch, blockTexture);
 
             for (GrapplePoint gp : stage.getGrapplePoints()) {
                 gp.render(batch, blockTexture);
                 gp.renderTether(batch, blockTexture, px, py);
             }
+
+            // Render DashCrystals (emerald faceted diamonds + translucent recharge outlines)
+            LushCaveParallaxTextures.ensureLoaded();
+            for (DashCrystal dc : stage.getDashCrystals()) {
+                float cx = dc.getX();
+                float cy = dc.getY() + dc.getBobOffset();
+                float size = 1.0f;
+                if (dc.isAvailable()) {
+                    float pulse = 0.78f + 0.22f * MathUtils.sin(visualTime * 4.5f + cx);
+                    batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+                    batch.setColor(0.35f, 1.0f, 0.76f, 0.28f * pulse);
+                    float glowSize = size * (1.32f + 0.08f * pulse);
+                    batch.draw(LushCaveParallaxTextures.dashCrystalFull,
+                            cx - glowSize * 0.5f, cy - glowSize * 0.5f, glowSize, glowSize);
+                    batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+                    batch.setColor(Color.WHITE);
+                    batch.draw(LushCaveParallaxTextures.dashCrystalFull,
+                            cx - size * 0.5f, cy - size * 0.5f, size, size);
+                } else {
+                    float progress = dc.getRespawnProgress();
+                    batch.setColor(0.55f, 0.96f, 0.84f, 0.32f + 0.38f * progress);
+                    batch.draw(LushCaveParallaxTextures.dashCrystalOutline,
+                            cx - size * 0.5f, cy - size * 0.5f, size, size);
+                }
+            }
+            batch.setColor(Color.WHITE);
 
             // Render pixel-art stalactites
             ReflectionTileSheets.ensureLoaded();
@@ -372,12 +426,20 @@ public class Main extends ApplicationAdapter {
                 }
             }
 
-            // Render pixel-art breakable boulders
+            // Render breakable mossy boulders & distinct explosive wooden barrels
             for (Rock r : stage.getBreakables()) {
                 if (r.isActive()) {
-                    batch.draw(ReflectionTileSheets.boulderSprite, r.getX(), r.getY(), r.getWidth(), r.getHeight());
+                    if (r instanceof Barrels barrel) {
+                        barrel.render(batch, blockTexture);
+                    } else {
+                        batch.setColor(Color.WHITE);
+                        batch.draw(ReflectionTileSheets.boulderSprite, r.getX(), r.getY(), r.getWidth(), r.getHeight());
+                    }
                 }
             }
+
+            // Render Celeste-style Tutorial Cave Frogs
+            tutorialFrogs.renderFrogs(batch, camera, stage.getHints());
 
             // Render items
             for (Item item : activeItems) {
@@ -403,17 +465,20 @@ public class Main extends ApplicationAdapter {
         // Render pooled procedural Celeste-style particles (spores, dust, sparks, embers)
         particles.render(batch, camera);
 
-        batch.end();
+        // Ch. 6 Lush Caves foreground styleground stack (Layers 9-13: FG waterfalls, god-rays, magma glow, vignette, mist)
+        if (!inStage2) {
+            atmosphere.renderForeground(batch, camera, stage);
+        }
 
-        // Warm golden-amber diagonal light shafts across the mossy cavern
-        atmosphere.renderLightShafts(camera);
+        batch.end();
 
         // Render procedural world-space VFX (parry starburst, shockwave rings)
         vfx.renderWorld(camera);
 
-        // Render world-space tutorial hints (Stage 1)
+        // Render Tutorial Frog spring prompts + non-frog Stage 1 world hints (R8 Boss & R9 Plunge)
         if (!inStage2) {
-            hintRenderer.render(batch, camera, stage.getHints(), px, py);
+            tutorialFrogs.renderPrompts(batch, camera, stage.getHints());
+            hintRenderer.render(batch, camera, stage.getHints(), px, py, true);
         }
 
         // Render Player HP & Active Boss HP HUD
@@ -441,6 +506,10 @@ public class Main extends ApplicationAdapter {
     }
 
     private void stepSimulation(float dt) {
+        if (stage.consumeSolidsDirty()) {
+            player.getMotor().setSolids(stage.getBlocks());
+        }
+
         float px = player.getMotor().getPosition().x;
         float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
 
@@ -453,10 +522,15 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        // Trigger boss arena when player steps inside
-        if (!stage.isArenaLocked() && waveMantis.getState() == WaveMantis.State.SLEEPING && px >= LushCaveStage.ARENA_TRIGGER_X) {
+        // Trigger boss arena when player steps inside R8 Wave Mantis Sanctum
+        if (!stage.isArenaLocked()
+                && waveMantis.getState() == WaveMantis.State.SLEEPING
+                && stage.isInArena(px, py)
+                && px >= stage.getArenaTriggerX()) {
             stage.lockArena();
-            player.getMotor().setSolids(stage.getBlocks());
+            if (stage.consumeSolidsDirty()) {
+                player.getMotor().setSolids(stage.getBlocks());
+            }
             waveMantis.activate();
             cameraFollow.addTrauma(0.35f);
             showBanner("WAVE MANTIS", "GUARDIAN OF THE LUSH CAVE", 2.6f);
@@ -498,14 +572,14 @@ public class Main extends ApplicationAdapter {
         }
         wasGrappling = isGrappling;
 
-        // Update stalactites, warning dust trickle & respawn arena stalactites while boss is alive
+        // Update stalactites (solid-floor aware), warning dust trickle & respawn arena stalactites while boss is alive
         stalactiteDustTimer -= dt;
         boolean emitStalactiteDust = stalactiteDustTimer <= 0f;
         if (emitStalactiteDust) stalactiteDustTimer = 0.055f;
 
         for (Stalactite s : stage.getStalactites()) {
             if (!s.isActive()) {
-                if (s.getInitialX() >= LushCaveStage.ARENA_MIN_X && waveMantis.isAlive()) {
+                if (stage.isInArena(s.getInitialX(), s.getInitialY()) && waveMantis.isAlive()) {
                     float timer = arenaStalactiteRespawnTimers.getOrDefault(s, 4.5f) - dt;
                     if (timer <= 0f) {
                         s.reset();
@@ -516,10 +590,14 @@ public class Main extends ApplicationAdapter {
                 }
                 continue;
             }
-            if (!s.isTriggered() && Math.abs(px - (s.getX() + s.getWidth() * 0.5f)) < 1.8f && py < s.getY()) {
+            if (!s.isTriggered()
+                    && Math.abs(px - (s.getX() + s.getWidth() * 0.5f)) < 1.8f
+                    && py < s.getY()
+                    && (s.getY() - py) < 15.0f
+                    && stage.findRoomAt(s.getInitialX(), s.getInitialY()) == currentRoom) {
                 s.trigger();
             }
-            s.update(dt);
+            s.update(dt, stage.getBlocks());
             if (emitStalactiteDust && s.isTriggered() && !s.isFalling()) {
                 particles.emitDust(
                         s.getX() + MathUtils.random(0.05f, s.getWidth() - 0.05f),
@@ -552,13 +630,19 @@ public class Main extends ApplicationAdapter {
         // Update player physics
         player.stepPhysics(dt);
 
-        // Check Lava Shaft transition -> Stage 2 (Gilchrist's WormBoss / Fake Dragon arena)
-        if (stage.isLavaShaftOpen() && player.getMotor().getPosition().y < -7.5f) {
+        // Check Redesigned R9 Abyssal Chasm Plunge transition -> Stage 2
+        if (stage.isInStage2Trigger(player.getMotor().getPosition().x, player.getMotor().getPosition().y)) {
             enterStage2WormBoss();
             return;
         }
 
         checkCollisions();
+
+        // Advance stage timers (water shimmer, DashCrystal respawn & bob, R6 barrier clearing) & sync dynamic solids
+        stage.update(dt);
+        if (stage.consumeSolidsDirty()) {
+            player.getMotor().setSolids(stage.getBlocks());
+        }
     }
 
     private void enterStage2WormBoss() {
@@ -792,8 +876,7 @@ public class Main extends ApplicationAdapter {
         }
         for (Barrels b : stage2Barrels) {
             if (b.isActive()) {
-                batch.setColor(b.getColor() != null ? b.getColor() : Color.BROWN);
-                batch.draw(blockTexture, b.getX(), b.getY(), b.getWidth(), b.getHeight());
+                b.render(batch, blockTexture);
             }
         }
         for (Item item : activeItems) {
@@ -896,8 +979,8 @@ public class Main extends ApplicationAdapter {
                 float deathX = player.getMotor().getPosition().x;
                 float deathY = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
                 LushCaveStage.Room room = stage.findRoomAt(deathX, deathY);
-                float spawnX = (room != null) ? room.spawnX : -10.5f;
-                float spawnY = (room != null) ? room.spawnY : 5.2f;
+                float spawnX = (room != null) ? room.spawnX : stage.getStartSpawnX();
+                float spawnY = (room != null) ? room.spawnY : stage.getStartSpawnY();
                 emitSparkBurst(deathX, deathY, new Color(0.35f, 0.96f, 0.92f, 1f), Color.WHITE, 18);
                 vfx.triggerDeathBurst(deathX, deathY, () -> {
                     resetRoomState(room);
@@ -909,7 +992,18 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        // Player & Boss vs Stalactites
+        // Player vs DashCrystals (Celeste Ch. 6 dash + stamina refill)
+        for (DashCrystal crystal : stage.getDashCrystals()) {
+            if (crystal.tryCollect(player)) {
+                vfx.triggerHitStop(0.045f);
+                cameraFollow.addTrauma(0.22f);
+                vfx.triggerImpactRing(crystal.getX(), crystal.getY() + crystal.getBobOffset(),
+                        new Color(0.35f, 1.0f, 0.74f, 1f), 1.65f, 0.22f);
+                emitCrystalShatterBurst(crystal.getX(), crystal.getY() + crystal.getBobOffset());
+            }
+        }
+
+        // Player, Boss & Breakables vs Stalactites
         for (Stalactite s : stage.getStalactites()) {
             if (!s.isActive()) continue;
             Rectangle sBounds = s.getCoreHitbox();
@@ -925,6 +1019,33 @@ public class Main extends ApplicationAdapter {
                 }
                 s.onGroundHit();
                 continue;
+            }
+
+            // Falling stalactite shatters Barrels / Rock underneath (e.g. R7 tutorial stalactite over Barrel)
+            if (s.isFalling()) {
+                boolean hitBreakable = false;
+                for (Rock r : stage.getBreakables()) {
+                    if (!r.isActive()) continue;
+                    if (sBounds.overlaps(r.getCoreHitbox())) {
+                        float rx = r.getX() + r.getWidth() * 0.5f;
+                        float ry = r.getY() + r.getHeight() * 0.5f;
+                        if (r instanceof Barrels barrel) {
+                            barrel.onHeavyImpact();
+                        } else {
+                            r.takeHit(Math.max(1, r.getHealth()));
+                        }
+                        vfx.triggerHitStop(0.055f);
+                        cameraFollow.addTrauma(0.42f);
+                        vfx.triggerImpactRing(rx, ry, new Color(1.0f, 0.72f, 0.28f, 1f), 2.4f, 0.26f);
+                        emitShatterBurst(rx, ry, new Color(0.55f, 0.48f, 0.36f, 0.95f), 14);
+                        s.onGroundHit();
+                        hitBreakable = true;
+                        break;
+                    }
+                }
+                if (hitBreakable) {
+                    continue;
+                }
             }
 
             if (swingRect != null && swingRect.overlaps(sBounds)) {
@@ -974,9 +1095,12 @@ public class Main extends ApplicationAdapter {
             if (!r.isActive()) continue;
             Rectangle rBounds = r.getCoreHitbox();
             if (swingRect != null && swingRect.overlaps(rBounds)) {
+                boolean hadHit = player.getSwingState().hasHitThisSwing();
                 r.onCollision(player);
-                vfx.triggerHitStop(0.03f);
-                cameraFollow.addTrauma(0.2f);
+                if (!hadHit && player.getSwingState().hasHitThisSwing()) {
+                    vfx.triggerHitStop(0.03f);
+                    cameraFollow.addTrauma(0.2f);
+                }
             } else if (playerCore.overlaps(rBounds)) {
                 r.onCollision(player);
             }
@@ -992,24 +1116,35 @@ public class Main extends ApplicationAdapter {
     }
 
     private void resetRoomState(LushCaveStage.Room room) {
-        if (room == null) return;
-        stage.resetRoomInteractables(room);
+        if (room != null) {
+            stage.resetRoomInteractables(room);
+            if (stage.consumeSolidsDirty()) {
+                player.getMotor().setSolids(stage.getBlocks());
+            }
+            if (tutorialFrogs != null) {
+                tutorialFrogs.resetRoom(room);
+            }
 
-        Iterator<Map.Entry<Stalactite, Float>> timerIt = arenaStalactiteRespawnTimers.entrySet().iterator();
-        while (timerIt.hasNext()) {
-            Stalactite s = timerIt.next().getKey();
-            if (s.getInitialX() >= room.minX && s.getInitialX() < room.maxX) {
-                timerIt.remove();
+            Iterator<Map.Entry<Stalactite, Float>> timerIt = arenaStalactiteRespawnTimers.entrySet().iterator();
+            while (timerIt.hasNext()) {
+                Stalactite s = timerIt.next().getKey();
+                if (s.getInitialX() >= room.minX && s.getInitialX() < room.maxX) {
+                    timerIt.remove();
+                }
+            }
+
+            Iterator<Item> itemIt = activeItems.iterator();
+            while (itemIt.hasNext()) {
+                Item item = itemIt.next();
+                if (item.getItemTypeEnum() != ItemType.MANTIS_CLAW
+                        && item.getX() >= room.minX && item.getX() < room.maxX) {
+                    itemIt.remove();
+                }
             }
         }
-
-        Iterator<Item> itemIt = activeItems.iterator();
-        while (itemIt.hasNext()) {
-            Item item = itemIt.next();
-            if (item.getItemTypeEnum() != ItemType.MANTIS_CLAW
-                    && item.getX() >= room.minX && item.getX() < room.maxX) {
-                itemIt.remove();
-            }
+        // Reset all DashCrystals cleanly on any player respawn
+        for (DashCrystal crystal : stage.getDashCrystals()) {
+            crystal.reset();
         }
     }
 
@@ -1033,12 +1168,13 @@ public class Main extends ApplicationAdapter {
             emitSparkBurst(px, py, new Color(1.0f, 0.38f, 0.42f, 1f), new Color(0.35f, 0.96f, 0.92f, 0f), 26);
             LushCaveStage.Room currentRoom = stage.findRoomAt(px, py);
             boolean inBossArena = stage.isArenaLocked()
-                    || (currentRoom != null && currentRoom.minX >= LushCaveStage.ARENA_MIN_X);
+                    || currentRoom == stage.getArenaRoom()
+                    || stage.isInArena(px, py);
             if (inBossArena) {
                 showBanner("DEFEATED", "RETRYING WAVE MANTIS ARENA", 1.15f);
                 vfx.triggerDeathBurst(px, py, 0.85f, this::executeArenaRetry);
             } else {
-                LushCaveStage.Room respawnRoom = (currentRoom != null) ? currentRoom : stage.getRooms().get(0);
+                LushCaveStage.Room respawnRoom = (currentRoom != null) ? currentRoom : stage.getStartRoom();
                 showBanner("DEFEATED", "RESPAWNING IN " + respawnRoom.name.toUpperCase(), 1.15f);
                 vfx.triggerDeathBurst(px, py, 0.85f, () -> executeRoomHealthRespawn(respawnRoom));
             }
@@ -1046,7 +1182,7 @@ public class Main extends ApplicationAdapter {
     }
 
     private void executeRoomHealthRespawn(LushCaveStage.Room room) {
-        LushCaveStage.Room targetRoom = (room != null) ? room : stage.getRooms().get(0);
+        LushCaveStage.Room targetRoom = (room != null) ? room : stage.getStartRoom();
         resetRoomState(targetRoom);
         player.resetHealth();
         playerHurtCooldown = 0f;
@@ -1061,12 +1197,14 @@ public class Main extends ApplicationAdapter {
     }
 
     private void executeArenaRetry() {
-        LushCaveStage.Room arenaRoom = stage.findRoomAt(LushCaveStage.ARENA_TRIGGER_X, 1.0f);
+        LushCaveStage.Room arenaRoom = stage.getArenaRoom();
         resetRoomState(arenaRoom);
         if (waveMantis.isAlive() || waveMantis.getState() != WaveMantis.State.DEFEATED) {
             waveMantis.reset();
             stage.resetArena();
-            player.getMotor().setSolids(stage.getBlocks());
+            if (stage.consumeSolidsDirty()) {
+                player.getMotor().setSolids(stage.getBlocks());
+            }
         }
         player.resetHealth();
         playerHurtCooldown = 0f;
@@ -1074,6 +1212,31 @@ public class Main extends ApplicationAdapter {
         player.respawnAt(arenaRoom.spawnX, arenaRoom.spawnY);
         handlingControlledRespawn = false;
         cameraFollow.setInitialRoom(arenaRoom);
+    }
+
+    private void emitCrystalShatterBurst(float x, float y) {
+        if (particles == null) return;
+        for (int i = 0; i < 14; i++) {
+            float angle = (i / 14.0f) * MathUtils.PI2 + MathUtils.random(-0.18f, 0.18f);
+            float spd = MathUtils.random(3.4f, 8.8f);
+            boolean mint = (i % 3 != 0);
+            Color startCol = mint
+                    ? new Color(0.32f, 0.98f, 0.72f, 0.98f)
+                    : new Color(0.85f, 1.0f, 0.92f, 1.0f);
+            Color endCol = new Color(0.22f, 0.85f, 0.68f, 0.0f);
+            particles.spawnFull(
+                    x + MathUtils.random(-0.15f, 0.15f),
+                    y + MathUtils.random(-0.15f, 0.15f),
+                    MathUtils.cos(angle) * spd,
+                    MathUtils.sin(angle) * spd,
+                    0f, -9.0f, 2.4f,
+                    MathUtils.random(0.24f, 0.44f),
+                    MathUtils.random(0.13f, 0.22f), 0.03f,
+                    1.0f, 45f, MathUtils.random(-180f, 180f),
+                    startCol, endCol,
+                    0f, 0f, true, ParticleSystem.Shape.DIAMOND
+            );
+        }
     }
 
     private void emitSparkBurst(float x, float y, Color startCol, Color endCol, int count) {
@@ -1117,7 +1280,9 @@ public class Main extends ApplicationAdapter {
         batch.dispose();
         vfx.dispose();
         atmosphere.dispose();
+        tutorialFrogs.dispose();
         ReflectionTileSheets.dispose();
+        LushCaveParallaxTextures.dispose();
         hintRenderer.dispose();
         AssetManager.getInstance().dispose();
         ProceduralTextures.dispose();

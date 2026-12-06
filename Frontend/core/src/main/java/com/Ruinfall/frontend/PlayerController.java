@@ -13,7 +13,6 @@ import com.Ruinfall.frontend.data.PlayerMovementStats;
 import com.Ruinfall.frontend.input.PlayerInputHandler;
 import com.Ruinfall.frontend.subsystems.DashManager;
 import com.Ruinfall.frontend.subsystems.StaminaSystem;
-import com.Ruinfall.frontend.objects.GameObject;
 
 public class PlayerController extends GameObject implements Player {
     public enum JumpKind {
@@ -201,11 +200,21 @@ public class PlayerController extends GameObject implements Player {
 
     public boolean tryStartGrapple() {
         if (nearbyGrapplePoint != null && nearbyGrapplePoint.canGrapple() && input.isGrapplePressed()) {
+            input.consumeJumpBuffer();
             grappleState.prepareGrapple(nearbyGrapplePoint);
             stateMachine.changeState(grappleState);
             return true;
         }
         return false;
+    }
+
+    public boolean hasFullDashes() {
+        return dashes.getCurrentDashes() >= dashes.getMaxDashes();
+    }
+
+    public void refillDashAndStamina() {
+        dashes.forceRefill();
+        stamina.refill();
     }
 
     public boolean tryStartSwing() {
