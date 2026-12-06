@@ -154,10 +154,12 @@ public class ObsidianDescentStage {
     private final List<RockBarrier> rockBarriers = new ArrayList<>();
     private final List<Strawberry> strawberries = new ArrayList<>();
     private final List<LushCaveStage.Room> rooms = new ArrayList<>();
-    // Pre-computed darker crystal clusters & deeper overgrowth props (built once at load time)
+    // Pre-computed darker crystal clusters, deeper overgrowth props, torches & seam overlays (built once at load time)
     private final List<StageDecorHelper.CrystalCluster> bgCrystalClusters = new ArrayList<>();
     private final List<StageDecorHelper.CrystalCluster> fgCrystalClusters = new ArrayList<>();
     private final List<StageDecorHelper.OvergrowthProp> overgrowthProps = new ArrayList<>();
+    private final List<StageDecorHelper.TorchLight> torches = new ArrayList<>();
+    private final List<StageDecorHelper.SeamOverlay> seamOverlays = new ArrayList<>();
 
     private SolidBlock r1RoofCapBlock;
     private boolean r1RoofSealed = false;
@@ -185,7 +187,9 @@ public class ObsidianDescentStage {
         buildGeometry();
         buildInteractables();
         buildAutotileGrid();
+        buildSeamOverlays();
         buildCrystalClustersAndOvergrowth();
+        buildTorches();
         validateAllSpikes();
     }
 
@@ -589,11 +593,13 @@ public class ObsidianDescentStage {
             int x1 = Math.min(gridCols, Math.round((b.x + b.width - gridMinX) / TILE_UNIT));
             int y0 = Math.max(0, Math.round((b.y - gridMinY) / TILE_UNIT));
             int y1 = Math.min(gridRows, Math.round((b.y + b.height - gridMinY) / TILE_UNIT));
-            boolean lushEntry = !bareStoneBlocks.contains(block) && b.x < 50.0f && b.y < 10.0f;
-            byte mat = lushEntry ? CelesteAutotiler.GRASS : CelesteAutotiler.REFLECTION;
+            boolean canBeLush = !bareStoneBlocks.contains(block) && b.y < 10.0f;
             for (int gx = x0; gx < x1; gx++) {
+                float wx = gridMinX + gx * TILE_UNIT;
                 for (int gy = y0; gy < y1; gy++) {
-                    tileGrid[gx][gy] = mat;
+                    float stagger = ((gy * 3 + (gy & 1) * 2) % 5) * TILE_UNIT;
+                    boolean lushEntry = canBeLush && wx < 48.5f + stagger;
+                    tileGrid[gx][gy] = lushEntry ? CelesteAutotiler.GRASS : CelesteAutotiler.REFLECTION;
                 }
             }
         }
@@ -602,6 +608,34 @@ public class ObsidianDescentStage {
             for (int y = 0; y < gridRows; y++) {
                 if (tileGrid[x][y] != CelesteAutotiler.EMPTY) {
                     resolvedTiles[x][y] = CelesteAutotiler.resolveTile(tileGrid, gridCols, gridRows, x, y);
+                }
+            }
+        }
+    }
+
+    private void buildSeamOverlays() {
+        seamOverlays.clear();
+        float seamThickness = 0.45f;
+        for (int gx = 0; gx < gridCols; gx++) {
+            float wx = gridMinX + gx * TILE_UNIT;
+            for (int gy = 0; gy < gridRows; gy++) {
+                if (tileGrid[gx][gy] != CelesteAutotiler.GRASS) continue;
+                float wy = gridMinY + gy * TILE_UNIT;
+                if (gx > 0 && tileGrid[gx - 1][gy] == CelesteAutotiler.REFLECTION) {
+                    seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                            wx, wy, TILE_UNIT, seamThickness, StageDecorHelper.SeamEdge.LEFT, StageDecorHelper.SEAM_CRYSTAL_SHADOW));
+                }
+                if (gx + 1 < gridCols && tileGrid[gx + 1][gy] == CelesteAutotiler.REFLECTION) {
+                    seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                            wx, wy, TILE_UNIT, seamThickness, StageDecorHelper.SeamEdge.RIGHT, StageDecorHelper.SEAM_CRYSTAL_SHADOW));
+                }
+                if (gy > 0 && tileGrid[gx][gy - 1] == CelesteAutotiler.REFLECTION) {
+                    seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                            wx, wy, TILE_UNIT, seamThickness, StageDecorHelper.SeamEdge.BOTTOM, StageDecorHelper.SEAM_CRYSTAL_SHADOW));
+                }
+                if (gy + 1 < gridRows && tileGrid[gx][gy + 1] == CelesteAutotiler.REFLECTION) {
+                    seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                            wx, wy, TILE_UNIT, seamThickness, StageDecorHelper.SeamEdge.TOP, StageDecorHelper.SEAM_CRYSTAL_SHADOW));
                 }
             }
         }
@@ -660,6 +694,29 @@ public class ObsidianDescentStage {
         overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(220.5f, 25.0f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
         overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(243.5f, 24.5f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, shadow));
         overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(255.2f, 28.5f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+    }
+
+    private void buildTorches() {
+        torches.clear();
+        // R1-R2: warm emerald-slate torches
+        torches.add(StageDecorHelper.buildTorchLight(4.0f, 5.5f, 0.12f));
+        torches.add(StageDecorHelper.buildTorchLight(24.2f, 6.0f, 0.18f));
+        torches.add(StageDecorHelper.buildTorchLight(40.5f, 6.0f, 0.24f));
+        torches.add(StageDecorHelper.buildTorchLight(47.0f, 6.0f, 0.28f));
+        torches.add(StageDecorHelper.buildTorchLight(68.2f, 7.0f, 0.34f));
+        torches.add(StageDecorHelper.buildTorchLight(89.5f, 10.0f, 0.42f));
+        // R3-R4: fractured basalt torches -> arcane braziers
+        torches.add(StageDecorHelper.buildTorchLight(112.0f, 16.0f, 0.55f));
+        torches.add(StageDecorHelper.buildTorchLight(102.5f, 22.0f, 0.60f));
+        torches.add(StageDecorHelper.buildTorchLight(125.5f, 28.0f, 0.68f));
+        torches.add(StageDecorHelper.buildTorchLight(157.5f, 28.0f, 0.74f));
+        // R5-R6: obsidian core & Stage 3 crystal plunge braziers
+        torches.add(StageDecorHelper.buildTorchLight(175.0f, 28.0f, 0.85f));
+        torches.add(StageDecorHelper.buildTorchLight(192.8f, 24.0f, 0.90f));
+        torches.add(StageDecorHelper.buildTorchLight(206.8f, 24.5f, 0.94f));
+        torches.add(StageDecorHelper.buildTorchLight(226.5f, 25.0f, 0.96f));
+        torches.add(StageDecorHelper.buildTorchLight(244.0f, 24.5f, 1.00f));
+        torches.add(StageDecorHelper.buildTorchLight(255.5f, 28.5f, 1.00f));
     }
 
     private void validateAllSpikes() {
@@ -735,6 +792,9 @@ public class ObsidianDescentStage {
             }
         }
 
+        // 3a. Alpha-feathered seam overlays softening grass <-> stone contact edges
+        StageDecorHelper.renderSeamOverlays(batch, seamOverlays, -1000f, 1000f, -1000f, 1000f);
+
         // 3b. Glowing amber magma crack overlays on late R4 & R5-R6 obsidian blocks (plus cyan-amber veins in R6 shaft)
         if (ObsidianDescentTextures.obsidianCracksOverlay != null) {
             float crackPulse = 0.72f + 0.28f * MathUtils.sin(animTime * 2.4f);
@@ -802,13 +862,14 @@ public class ObsidianDescentStage {
             }
         }
 
-        // 4b. Foreground dark crystal clusters & deeper overgrowth props
+        // 4b. Foreground dark crystal clusters, deeper overgrowth props & opaque torch mounts
         for (int i = 0; i < fgCrystalClusters.size(); i++) {
             StageDecorHelper.renderCrystalCluster(batch, fgCrystalClusters.get(i));
         }
         for (int i = 0; i < overgrowthProps.size(); i++) {
             StageDecorHelper.renderOvergrowthProp(batch, overgrowthProps.get(i));
         }
+        StageDecorHelper.renderTorchMounts(batch, torches, animTime, -1000f, 1000f, -1000f, 1000f);
 
         // 5. Render crisp crystal/obsidian spikes (tinted dark violet-steel)
         batch.setColor(StageDecorHelper.SPIKE_VIOLET_STEEL);
@@ -860,6 +921,7 @@ public class ObsidianDescentStage {
 
     public List<SolidBlock> getBlocks() { return Collections.unmodifiableList(blocks); }
     public List<LushCaveStage.SpikeHazard> getSpikes() { return Collections.unmodifiableList(spikes); }
+    public List<StageDecorHelper.TorchLight> getTorches() { return Collections.unmodifiableList(torches); }
 
     /**
      * Returns a forgiving ~18% X / ~20% top-Y inset hitbox for a Stage 2 spike hazard

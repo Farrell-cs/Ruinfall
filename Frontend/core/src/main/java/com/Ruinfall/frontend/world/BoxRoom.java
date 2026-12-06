@@ -108,6 +108,8 @@ public class BoxRoom {
     private final List<SolidBlock> breakawayBarrierTiles = new ArrayList<>();
     private final List<StageDecorHelper.CrystalCluster> crystalClusters = new ArrayList<>();
     private final List<StageDecorHelper.OvergrowthProp> overgrowthProps = new ArrayList<>();
+    private final List<StageDecorHelper.TorchLight> torches = new ArrayList<>();
+    private float decorAnimTime = 0f;
     private final Rectangle cachedArenaBounds = new Rectangle();
     private final Rectangle cachedOuterBounds = new Rectangle();
     private final Rectangle cachedOverlapProbe = new Rectangle();
@@ -229,6 +231,7 @@ public class BoxRoom {
         breakawayBarrierTiles.clear();
         crystalClusters.clear();
         overgrowthProps.clear();
+        torches.clear();
         leftWallBlock = null;
         rightWallBlock = null;
         wallBreached = false;
@@ -644,6 +647,10 @@ public class BoxRoom {
 
     public List<SolidBlock> getBreakawayBarrierTiles() {
         return Collections.unmodifiableList(breakawayBarrierTiles);
+    }
+
+    public List<StageDecorHelper.TorchLight> getTorches() {
+        return Collections.unmodifiableList(torches);
     }
 
     public boolean isTransitionOpen() {
@@ -1348,6 +1355,7 @@ public class BoxRoom {
             }
         }
         batch.setColor(prevBatchColor);
+        decorAnimTime += com.badlogic.gdx.Gdx.graphics != null ? com.badlogic.gdx.Gdx.graphics.getDeltaTime() : 0.016f;
         ReflectionTileSheets.ensureLoaded();
         for (int i = 0, n = crystalClusters.size(); i < n; i++) {
             StageDecorHelper.renderCrystalCluster(batch, crystalClusters.get(i));
@@ -1355,6 +1363,7 @@ public class BoxRoom {
         for (int i = 0, n = overgrowthProps.size(); i < n; i++) {
             StageDecorHelper.renderOvergrowthProp(batch, overgrowthProps.get(i));
         }
+        StageDecorHelper.renderTorchMounts(batch, torches, decorAnimTime, -1e6f, 1e6f, -1e6f, 1e6f);
         batch.setColor(prevBatchColor);
     }
 
@@ -1365,6 +1374,7 @@ public class BoxRoom {
     private void buildChamberDecor() {
         crystalClusters.clear();
         overgrowthProps.clear();
+        torches.clear();
 
         float minX = activeArenaMinX;
         float maxX = activeArenaMinX + activeArenaWidth;
@@ -1374,8 +1384,9 @@ public class BoxRoom {
 
         boolean isVolcanic = volcanicTheme || currentLayout == ArenaLayout.STAGE_3_VOLCANIC_SANCTUM;
         Color mossTint = isVolcanic ? StageDecorHelper.DEEP_SHADOW_MOSS : StageDecorHelper.DEEP_PINE_MOSS;
+        float torchBiomeBlend = isVolcanic ? 0.0f : 0.92f;
 
-        // Floor plateau crystal clusters & base rubble/mushrooms (never inside spike/lava pits)
+        // Floor plateau crystal clusters, braziers & base rubble/mushrooms (never inside spike/lava pits)
         for (int i = 0, n = floorPlateaus.size(); i < n; i++) {
             Rectangle p = floorPlateaus.get(i).getBounds();
             float topY = p.y + p.height;
@@ -1387,6 +1398,9 @@ public class BoxRoom {
                 ));
                 crystalClusters.add(StageDecorHelper.buildCrystalCluster(
                     rightX, topY, 0.85f, StageDecorHelper.AnchorNormal.FLOOR_UP, false
+                ));
+                torches.add(StageDecorHelper.buildTorchLight(
+                    p.x + p.width * 0.5f, topY, torchBiomeBlend
                 ));
                 overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(
                     leftX + 0.9f, topY, 0.90f, StageDecorHelper.OvergrowthKind.RUBBLE, mossTint

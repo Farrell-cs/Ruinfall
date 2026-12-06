@@ -2,8 +2,10 @@ package com.Ruinfall.frontend.visuals;
 
 import com.Ruinfall.frontend.core.ISolid;
 import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
+import com.Ruinfall.frontend.systems.GameSettings;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.MathUtils;
@@ -38,6 +40,27 @@ public final class StageDecorHelper {
     // Spike highlight tints
     public static final Color SPIKE_ICY_CYAN = new Color(0.55f, 0.82f, 0.98f, 1.0f);
     public static final Color SPIKE_VIOLET_STEEL = new Color(0.62f, 0.50f, 0.88f, 1.0f);
+
+    // Torch & Crystal Brazier palette (hoisted, zero per-frame allocations)
+    public static final Color TORCH_AMBER_GOLD = Color.valueOf("ffb84d");
+    public static final Color TORCH_DEEP_ORANGE = Color.valueOf("ff7b29");
+    public static final Color TORCH_CORE_CREAM = new Color(1.0f, 0.94f, 0.72f, 1.0f);
+    public static final Color BRAZIER_ARCANE_CYAN = Color.valueOf("5ce1e6");
+    public static final Color BRAZIER_ARCANE_VIOLET = Color.valueOf("b56bff");
+    public static final Color BRAZIER_CORE_ICE = new Color(0.88f, 0.98f, 1.0f, 1.0f);
+    public static final Color TORCH_MOUNT_STONE = new Color(0.24f, 0.28f, 0.34f, 1.0f);
+    public static final Color TORCH_MOUNT_IRON = new Color(0.16f, 0.18f, 0.24f, 1.0f);
+
+    // Biome seam color-grading & edge-blend targets
+    public static final Color MOSS_EDGE_COOL = new Color(0.38f, 0.68f, 0.60f, 1.0f);
+    public static final Color CRYSTAL_EDGE_WARM = new Color(0.62f, 0.85f, 0.88f, 1.0f);
+    public static final Color SEAM_MOSS_SHADOW = new Color(0.10f, 0.24f, 0.22f, 0.42f);
+    public static final Color SEAM_CRYSTAL_SHADOW = new Color(0.12f, 0.16f, 0.30f, 0.44f);
+
+    // Reusable scratch colors for zero-GC rendering
+    private static final Color SCRATCH_PRIMARY = new Color();
+    private static final Color SCRATCH_SECONDARY = new Color();
+    private static final Color SCRATCH_CORE = new Color();
 
     private static final float ANCHOR_EPSILON = 0.16f;
     private static final float MIN_OVERLAP = 0.04f;
@@ -518,6 +541,313 @@ public final class StageDecorHelper {
             }
         }
         return false;
+    }
+
+    // -------------------------------------------------------------------------
+    // TorchLight Data, Opaque Mounts & Single-Pass Additive Lighting
+    // -------------------------------------------------------------------------
+
+    public static final class TorchLight {
+        public final float worldX;
+        public final float worldY;
+        public final float flameY;
+        public final float biomeBlend;
+        public final boolean isCrystalBrazier;
+        public final float seed;
+        public final float rayAngle;
+        public final int rayCount;
+
+        public TorchLight(
+                float worldX, float worldY,
+                float biomeBlend,
+                boolean isCrystalBrazier,
+                float seed,
+                float rayAngle,
+                int rayCount
+        ) {
+            this.worldX = worldX;
+            this.worldY = worldY;
+            this.flameY = worldY + 0.62f;
+            this.biomeBlend = MathUtils.clamp(biomeBlend, 0f, 1f);
+            this.isCrystalBrazier = isCrystalBrazier;
+            this.seed = seed;
+            this.rayAngle = rayAngle;
+            this.rayCount = MathUtils.clamp(rayCount, 2, 3);
+        }
+    }
+
+    /**
+     * Pre-computes a deterministic {@link TorchLight} at load time.
+     */
+    public static TorchLight buildTorchLight(float worldX, float worldY, float biomeBlend) {
+        int h = hashCoords(worldX, worldY, 701);
+        float seed = (h & 0xFFFF) * 0.01f;
+        float blend = MathUtils.clamp(biomeBlend, 0f, 1f);
+        boolean isBrazier = blend >= 0.55f;
+        int rayCount = ((h >>> 2) & 1) == 0 ? 2 : 3;
+        return new TorchLight(worldX, worldY, blend, isBrazier, seed, 0f, rayCount);
+    }
+
+    public static TorchLight buildTorchLight(
+            float worldX, float worldY,
+            float biomeBlend,
+            boolean isCrystalBrazier,
+            float rayAngle,
+            int rayCount
+    ) {
+        int h = hashCoords(worldX, worldY, isCrystalBrazier ? 733 : 701);
+        float seed = (h & 0xFFFF) * 0.01f;
+        return new TorchLight(worldX, worldY, biomeBlend, isCrystalBrazier, seed, rayAngle, rayCount);
+    }
+
+    /**
+     * Renders opaque torch mounts / crystal braziers and 3-layer animated pixel flames.
+     * Call during the opaque props pass (zero per-frame allocations).
+     */
+    public static void renderTorchMounts(
+            SpriteBatch batch,
+            List<TorchLight> torches,
+            float time,
+            float viewLeft, float viewRight,
+            float viewBottom, float viewTop
+    ) {
+        if (batch == null || torches == null || torches.isEmpty()) return;
+        ReflectionTileSheets.ensureLoaded();
+        Texture whiteTex = ProceduralTextures.getWhitePixel();
+        Texture rubbleTex = ReflectionTileSheets.decalRubbleA;
+        if (whiteTex == null) return;
+
+        float prevPacked = batch.getPackedColor();
+        for (int i = 0; i < torches.size(); i++) {
+            TorchLight t = torches.get(i);
+            if (t.worldX + 2.0f < viewLeft || t.worldX - 2.0f > viewRight
+                    || t.worldY + 2.5f < viewBottom || t.worldY - 1.0f > viewTop) {
+                continue;
+            }
+
+            float colorT = t.isCrystalBrazier ? Math.max(t.biomeBlend, 0.85f) : t.biomeBlend;
+            SCRATCH_PRIMARY.set(TORCH_AMBER_GOLD).lerp(BRAZIER_ARCANE_CYAN, colorT);
+            SCRATCH_SECONDARY.set(TORCH_DEEP_ORANGE).lerp(BRAZIER_ARCANE_VIOLET, colorT);
+            SCRATCH_CORE.set(TORCH_CORE_CREAM).lerp(BRAZIER_CORE_ICE, colorT);
+
+            // Base stone/iron mount
+            if (rubbleTex != null) {
+                batch.setColor(TORCH_MOUNT_STONE);
+                batch.draw(rubbleTex, t.worldX - 0.34f, t.worldY - 0.04f, 0.68f, 0.34f);
+            }
+            batch.setColor(TORCH_MOUNT_IRON);
+            batch.draw(whiteTex, t.worldX - 0.08f, t.worldY + 0.08f, 0.16f, 0.44f);
+            batch.draw(whiteTex, t.worldX - 0.18f, t.worldY + 0.46f, 0.36f, 0.12f);
+
+            // 3-layer animated pixel flame shifting vertically with seeded phase offset
+            float phase = time * 8.5f + t.seed;
+            float lift1 = MathUtils.sin(phase) * 0.05f;
+            float lift2 = MathUtils.sin(phase * 1.45f + 1.2f) * 0.07f;
+            float sway = MathUtils.cos(phase * 0.9f) * 0.03f;
+
+            // Outer flame
+            batch.setColor(SCRATCH_SECONDARY.r, SCRATCH_SECONDARY.g, SCRATCH_SECONDARY.b, 0.92f);
+            batch.draw(whiteTex, t.worldX - 0.15f + sway * 0.5f, t.worldY + 0.54f, 0.30f, 0.28f + lift1);
+
+            // Mid flame
+            batch.setColor(SCRATCH_PRIMARY.r, SCRATCH_PRIMARY.g, SCRATCH_PRIMARY.b, 0.96f);
+            batch.draw(whiteTex, t.worldX - 0.10f + sway, t.worldY + 0.58f + lift1 * 0.4f, 0.20f, 0.26f + lift2);
+
+            // Bright hot core
+            batch.setColor(SCRATCH_CORE.r, SCRATCH_CORE.g, SCRATCH_CORE.b, 1.0f);
+            batch.draw(whiteTex, t.worldX - 0.05f + sway * 0.7f, t.worldY + 0.60f + lift1 * 0.2f, 0.10f, 0.14f);
+        }
+        batch.setPackedColor(prevPacked);
+    }
+
+    /**
+     * Renders ALL torch lighting (inner flame halo, ambient cavern wash, and 2-3 swaying light rays)
+     * in ONE batched additive pass ({@code GL_SRC_ALPHA, GL_ONE}), then restores standard alpha blending.
+     * Zero per-frame allocations.
+     */
+    public static void renderTorchLightingAdditive(
+            SpriteBatch batch,
+            List<TorchLight> torches,
+            float time,
+            float viewLeft, float viewRight,
+            float viewBottom, float viewTop
+    ) {
+        if (batch == null || torches == null || torches.isEmpty()) return;
+        Texture radialGlow = ProceduralTextures.getRadialGlowTexture();
+        Texture lightRay = ProceduralTextures.getLightRayTexture();
+        if (radialGlow == null) return;
+
+        GameSettings.VfxIntensity vfx = GameSettings.getInstance().getVfxIntensity();
+        float rayScale = (vfx == GameSettings.VfxIntensity.FULL) ? 1.0f
+                : (vfx == GameSettings.VfxIntensity.REDUCED ? 0.60f : 0.25f);
+
+        float prevPacked = batch.getPackedColor();
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+
+        for (int i = 0; i < torches.size(); i++) {
+            TorchLight t = torches.get(i);
+            if (t.worldX + 7.5f < viewLeft || t.worldX - 7.5f > viewRight
+                    || t.flameY + 7.5f < viewBottom || t.flameY - 7.5f > viewTop) {
+                continue;
+            }
+
+            float flicker = 0.90f
+                    + 0.06f * MathUtils.sin(time * 7.3f + t.seed)
+                    + 0.04f * MathUtils.sin(time * 16.7f + t.seed * 2.1f);
+
+            float colorT = t.isCrystalBrazier ? Math.max(t.biomeBlend, 0.85f) : t.biomeBlend;
+            SCRATCH_PRIMARY.set(TORCH_AMBER_GOLD).lerp(BRAZIER_ARCANE_CYAN, colorT);
+            SCRATCH_SECONDARY.set(TORCH_DEEP_ORANGE).lerp(BRAZIER_ARCANE_VIOLET, colorT);
+
+            // 1. Ambient Cavern Wash (radius ~6.0u, alpha 0.12-0.18)
+            float washRadius = 6.0f * (0.96f + 0.04f * flicker);
+            batch.setColor(SCRATCH_SECONDARY.r, SCRATCH_SECONDARY.g, SCRATCH_SECONDARY.b, 0.15f * flicker);
+            batch.draw(radialGlow, t.worldX - washRadius, t.flameY - washRadius, washRadius * 2f, washRadius * 2f);
+
+            // 2. Inner Flame Halo (radius ~1.9u, alpha 0.35-0.45)
+            float haloRadius = 1.9f * flicker;
+            batch.setColor(SCRATCH_PRIMARY.r, SCRATCH_PRIMARY.g, SCRATCH_PRIMARY.b, 0.40f * flicker);
+            batch.draw(radialGlow, t.worldX - haloRadius, t.flameY - haloRadius, haloRadius * 2f, haloRadius * 2f);
+
+            // 3. 2-3 overlapping angled lightRay beams fanning outward/upward (swaying +-2.5 deg)
+            if (lightRay != null && rayScale > 0.01f) {
+                int count = t.rayCount;
+                for (int r = 0; r < count; r++) {
+                    float spreadNorm = (count == 2) ? (r == 0 ? -0.5f : 0.5f) : (r - 1f);
+                    float swayDeg = 2.5f * MathUtils.sin(time * (1.1f + r * 0.35f) + t.seed + r * 1.9f);
+                    float angleDeg = t.rayAngle + spreadNorm * 28f + swayDeg;
+                    float beamW = 2.0f + (r % 2) * 0.45f;
+                    float beamH = (4.6f + (r == 1 ? 0.9f : 0f)) * flicker;
+                    float alpha = (0.095f + (r == 1 ? 0.025f : 0f)) * flicker * rayScale;
+
+                    batch.setColor(SCRATCH_PRIMARY.r, SCRATCH_PRIMARY.g, SCRATCH_PRIMARY.b, alpha);
+                    batch.draw(
+                            lightRay,
+                            t.worldX - beamW * 0.5f, t.flameY - 0.12f,
+                            beamW * 0.5f, 0.12f,
+                            beamW, beamH,
+                            1f, 1f,
+                            angleDeg,
+                            0, 0,
+                            lightRay.getWidth(), lightRay.getHeight(),
+                            false, false
+                    );
+                }
+            }
+        }
+
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        batch.setPackedColor(prevPacked);
+    }
+
+    // -------------------------------------------------------------------------
+    // Biome Seam Softening & Spatial Per-Tile Color Grading
+    // -------------------------------------------------------------------------
+
+    public enum SeamEdge {
+        LEFT,
+        RIGHT,
+        TOP,
+        BOTTOM
+    }
+
+    public static final class SeamOverlay {
+        public final float x;
+        public final float y;
+        public final float width;
+        public final float height;
+        public final SeamEdge edge;
+        public final Color tint;
+
+        public SeamOverlay(float x, float y, float width, float height, SeamEdge edge, Color tint) {
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+            this.edge = edge;
+            this.tint = tint;
+        }
+    }
+
+    /**
+     * Pre-computes a feathered alpha edge-blend strip (recommended thickness 0.35u-0.65u)
+     * at a horizontal or vertical grass &lt;-&gt; crystal contact edge.
+     */
+    public static SeamOverlay buildSeamOverlay(
+            float x, float y,
+            float length, float thickness,
+            SeamEdge edge,
+            Color tint
+    ) {
+        SeamEdge e = (edge != null) ? edge : SeamEdge.RIGHT;
+        Color c = (tint != null) ? tint : SEAM_CRYSTAL_SHADOW;
+        if (e == SeamEdge.TOP || e == SeamEdge.BOTTOM) {
+            return new SeamOverlay(x, y, length, thickness, e, c);
+        }
+        return new SeamOverlay(x, y, thickness, length, e, c);
+    }
+
+    /**
+     * Renders pre-computed {@link SeamOverlay} strips using {@link ProceduralTextures#getEdgeFadeTexture()}.
+     * Zero per-frame allocations.
+     */
+    public static void renderSeamOverlays(
+            SpriteBatch batch,
+            List<SeamOverlay> seams,
+            float viewLeft, float viewRight,
+            float viewBottom, float viewTop
+    ) {
+        if (batch == null || seams == null || seams.isEmpty()) return;
+        Texture edgeFade = ProceduralTextures.getEdgeFadeTexture();
+        if (edgeFade == null) return;
+
+        float prevPacked = batch.getPackedColor();
+        int texW = edgeFade.getWidth();
+        int texH = edgeFade.getHeight();
+
+        for (int i = 0; i < seams.size(); i++) {
+            SeamOverlay s = seams.get(i);
+            if (s.x + s.width < viewLeft || s.x > viewRight
+                    || s.y + s.height < viewBottom || s.y > viewTop) {
+                continue;
+            }
+            batch.setColor(s.tint);
+            switch (s.edge) {
+                case RIGHT:
+                    batch.draw(edgeFade, s.x, s.y, s.width, s.height, 0, 0, texW, texH, false, false);
+                    break;
+                case LEFT:
+                    batch.draw(edgeFade, s.x, s.y, s.width, s.height, 0, 0, texW, texH, true, false);
+                    break;
+                case TOP:
+                    batch.draw(edgeFade, s.x, s.y, 0f, 0f, s.height, s.width, 1f, 1f, 90f, 0, 0, texW, texH, false, false);
+                    break;
+                case BOTTOM:
+                    batch.draw(edgeFade, s.x + s.width, s.y + s.height, 0f, 0f, s.height, s.width, 1f, 1f, -90f, 0, 0, texW, texH, false, false);
+                    break;
+            }
+        }
+        batch.setPackedColor(prevPacked);
+    }
+
+    /**
+     * Spatial per-tile color grading for emerald moss tiles approaching a crystal biome seam.
+     * {@code localBlend = 0} -> full bright moss (white); {@code localBlend = 1} -> cool moss edge (0.38, 0.68, 0.60).
+     * Mutates and returns {@code out} with zero allocations.
+     */
+    public static Color gradeMossTileColor(Color out, float localBlend) {
+        float t = MathUtils.clamp(localBlend, 0f, 1f);
+        return out.set(Color.WHITE).lerp(MOSS_EDGE_COOL, t);
+    }
+
+    /**
+     * Spatial per-tile color grading for the first crystal stone tiles emerging from a moss seam.
+     * {@code localBlend = 0} -> warmed transition crystal (0.62, 0.85, 0.88); {@code localBlend = 1} -> full crystal (white).
+     * Mutates and returns {@code out} with zero allocations.
+     */
+    public static Color gradeCrystalTileColor(Color out, float localBlend) {
+        float t = MathUtils.clamp(localBlend, 0f, 1f);
+        return out.set(CRYSTAL_EDGE_WARM).lerp(Color.WHITE, t);
     }
 
     // -------------------------------------------------------------------------

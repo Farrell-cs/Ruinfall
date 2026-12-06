@@ -111,8 +111,8 @@ public class Main extends ApplicationAdapter {
     private WaveMantis waveMantis;
     private VfxManager vfx;
     private ParticleSystem particles;
-    private ParticleSystem stage2BgParticles;
-    private ParticleSystem stage2FgParticles;
+    private ParticleSystem bgParticles;
+    private ParticleSystem fgParticles;
     private CaveAtmosphereRenderer atmosphere;
     private WorldHintRenderer hintRenderer;
     private TutorialFrogRenderer tutorialFrogs;
@@ -177,6 +177,10 @@ public class Main extends ApplicationAdapter {
     private static final Color COLOR_CRYSTAL_SPORE = new Color(0.28f, 0.94f, 0.68f, 0.72f);
     private static final Color COLOR_CRYSTAL_MOTE_CYAN = new Color(0.32f, 0.92f, 1.0f, 0.88f);
     private static final Color COLOR_CRYSTAL_MOTE_VIOLET = new Color(0.72f, 0.45f, 1.0f, 0.85f);
+    private static final Color LUSH_CLEAR = new Color(0.03f, 0.08f, 0.10f, 1.0f);
+    private static final Color CRYSTAL_CLEAR = new Color(0.05f, 0.06f, 0.14f, 1.0f);
+    private static final Color VOLCANIC_CLEAR = new Color(0.14f, 0.04f, 0.04f, 1.0f);
+    private final Color scratchColor = new Color();
     private float crystalAmbientTimer = 0f;
     private final Map<Stalactite, Float> arenaStalactiteRespawnTimers = new HashMap<>();
 
@@ -240,8 +244,8 @@ public class Main extends ApplicationAdapter {
         waveMantis.setArenaBounds(stage.getArenaMinX(), stage.getArenaMaxX());
         vfx = new VfxManager();
         particles = new ParticleSystem();
-        stage2BgParticles = new ParticleSystem();
-        stage2FgParticles = new ParticleSystem();
+        bgParticles = new ParticleSystem();
+        fgParticles = new ParticleSystem();
         atmosphere = new CaveAtmosphereRenderer();
         hintRenderer = new WorldHintRenderer();
         tutorialFrogs = new TutorialFrogRenderer(hintRenderer);
@@ -421,8 +425,8 @@ public class Main extends ApplicationAdapter {
         viewport.setWorldSize(STAGE1_VIEW_W, STAGE1_VIEW_H);
         viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         particles.clear();
-        stage2BgParticles.clear();
-        stage2FgParticles.clear();
+        bgParticles.clear();
+        fgParticles.clear();
         atmosphere.reset();
         EffectManager.getInstance().clearAll();
 
@@ -433,9 +437,17 @@ public class Main extends ApplicationAdapter {
         cameraFollow.setInitialRoom(previewRoom);
         camera.position.set(camX, camY, 0f);
         camera.update();
+        float menuBlend = computeBiomeBlend();
+        atmosphere.setBiomeBlend(menuBlend);
+        bgParticles.setBiomeBlend(menuBlend);
+        fgParticles.setBiomeBlend(menuBlend);
         for (int i = 0; i < 16; i++) {
             atmosphere.update(0.20f);
-            atmosphere.updateParticles(0.20f, camera, stage, particles);
+            bgParticles.updateAmbientBiomeParticles(0.20f, camera, menuBlend, true);
+            atmosphere.updateParticles(0.20f, camera, stage, fgParticles);
+            fgParticles.updateTorchParticles(0.20f, camera, stage.getTorches());
+            bgParticles.update(0.20f);
+            fgParticles.update(0.20f);
             particles.update(0.20f);
         }
     }
@@ -790,8 +802,8 @@ public class Main extends ApplicationAdapter {
         activeItems.clear();
         playerBombs.clear();
         particles.clear();
-        stage2BgParticles.clear();
-        stage2FgParticles.clear();
+        bgParticles.clear();
+        fgParticles.clear();
         atmosphere.reset();
         if (tutorialFrogs != null) {
             tutorialFrogs.reset();
@@ -876,8 +888,8 @@ public class Main extends ApplicationAdapter {
         activeItems.clear();
         playerBombs.clear();
         particles.clear();
-        stage2BgParticles.clear();
-        stage2FgParticles.clear();
+        bgParticles.clear();
+        fgParticles.clear();
         atmosphere.reset();
         EffectManager.getInstance().clearAll();
 
@@ -982,8 +994,8 @@ public class Main extends ApplicationAdapter {
         syncShieldPillars();
 
         particles.clear();
-        stage2BgParticles.clear();
-        stage2FgParticles.clear();
+        bgParticles.clear();
+        fgParticles.clear();
         atmosphere.reset();
         atmosphere.setVolcanicTheme(false);
         EffectManager.getInstance().clearAll();
@@ -1012,9 +1024,10 @@ public class Main extends ApplicationAdapter {
         cameraFollow.snapToTarget();
         for (int i = 0; i < 12; i++) {
             atmosphere.update(0.20f);
-            atmosphere.updateBossCavernParticles(0.20f, camera, boxRoom.getArenaBounds(), stage2BgParticles, stage2FgParticles);
-            stage2BgParticles.update(0.20f);
-            stage2FgParticles.update(0.20f);
+            atmosphere.updateBossCavernParticles(0.20f, camera, boxRoom.getArenaBounds(), bgParticles, fgParticles);
+            fgParticles.updateTorchParticles(0.20f, camera, boxRoom.getTorches());
+            bgParticles.update(0.20f);
+            fgParticles.update(0.20f);
         }
         AssetManager.getInstance().stopMusic();
         stageIntro.reset();
@@ -1271,29 +1284,48 @@ public class Main extends ApplicationAdapter {
             visualTime += dt;
             vfx.update(dt);
             EffectManager.getInstance().update(dt);
+            float biomeBlend = computeBiomeBlend();
+            atmosphere.setBiomeBlend(biomeBlend);
+            bgParticles.setBiomeBlend(biomeBlend);
+            fgParticles.setBiomeBlend(biomeBlend);
+            particles.setBiomeBlend(biomeBlend);
             atmosphere.update(dt);
             float ambientScale = GameSettings.getInstance().getVfxIntensity().getAmbientParticleScale();
-            if (activeStage == StageId.STAGE_3_FAKE_DRAGON) {
-                if (ambientScale > 0f) {
+            if (ambientScale > 0f) {
+                if (activeStage == StageId.STAGE_3_FAKE_DRAGON) {
                     if (boxRoom != null) {
                         Rectangle particleBounds = boxRoom.isTransitionOpen()
                                 ? boxRoom.getTransitionArenaBounds()
                                 : boxRoom.getArenaBounds();
-                        atmosphere.updateBossCavernParticles(dt * ambientScale, camera, particleBounds, stage2BgParticles, stage2FgParticles);
+                        atmosphere.updateBossCavernParticles(dt * ambientScale, camera, particleBounds, bgParticles, fgParticles);
+                        fgParticles.updateTorchParticles(dt, camera, boxRoom.getTorches());
                     }
-                    stage2BgParticles.update(dt);
-                    stage2FgParticles.update(dt);
+                } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+                    bgParticles.updateAmbientBiomeParticles(dt, camera, biomeBlend, true);
+                    fgParticles.updateAmbientBiomeParticles(dt, camera, biomeBlend, false);
+                    if (crystalStage != null) {
+                        fgParticles.updateTorchParticles(dt, camera, crystalStage.getTorches());
+                    }
                 } else {
-                    stage2BgParticles.clear();
-                    stage2FgParticles.clear();
+                    bgParticles.updateAmbientBiomeParticles(dt, camera, biomeBlend, true);
+                    atmosphere.updateParticles(dt * ambientScale, camera, stage, fgParticles);
+                    fgParticles.updateTorchParticles(dt, camera, stage.getTorches());
+                    float rayVis = MathUtils.clamp(
+                            (1f - stage.getBossAtmosphereBlend(camera.position.x, camera.position.y))
+                                    * (1f - stage.getPlungeAtmosphereBlend(camera.position.x, camera.position.y)),
+                            0f, 1f
+                    );
+                    fgParticles.updateSkylightMotes(dt, camera, stage.getSkylights(), rayVis);
+                    if (tutorialFrogs != null) {
+                        tutorialFrogs.update(dt, px, py, stage.getHints(), particles);
+                    }
                 }
-            } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
-                // Stage 2 ambient spores/crystal motes are emitted in stepStage2CrystalSimulation(dt)
+                bgParticles.update(dt);
+                fgParticles.update(dt);
             } else {
-                if (ambientScale > 0f) {
-                    atmosphere.updateParticles(dt * ambientScale, camera, stage, particles);
-                }
-                if (tutorialFrogs != null) {
+                bgParticles.clear();
+                fgParticles.clear();
+                if (activeStage == StageId.STAGE_1_LUSH_CAVE && tutorialFrogs != null) {
                     tutorialFrogs.update(dt, px, py, stage.getHints(), particles);
                 }
             }
@@ -1317,24 +1349,15 @@ public class Main extends ApplicationAdapter {
             cameraFollow.update(dt);
         }
 
-        // Stage backdrop clear
-        if (activeStage == StageId.STAGE_3_FAKE_DRAGON) {
-            if (atmosphere != null && atmosphere.isVolcanicTheme()) {
-                ScreenUtils.clear(0.14f, 0.04f, 0.04f, 1.0f);
-            } else {
-                ScreenUtils.clear(0.08f, 0.10f, 0.16f, 1.0f);
-            }
-        } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH && crystalStage != null) {
-            float cb = crystalStage.getCrystalBlend(camera.position.x, camera.position.y);
-            ScreenUtils.clear(
-                    MathUtils.lerp(0.03f, 0.05f, cb),
-                    MathUtils.lerp(0.08f, 0.07f, cb),
-                    MathUtils.lerp(0.10f, 0.16f, cb),
-                    1.0f
-            );
+        // Smooth continuous stage backdrop clear color interpolation (zero per-frame allocations)
+        float renderBiomeBlend = computeBiomeBlend();
+        atmosphere.setBiomeBlend(renderBiomeBlend);
+        if (activeStage == StageId.STAGE_3_FAKE_DRAGON && atmosphere != null && atmosphere.isVolcanicTheme()) {
+            scratchColor.set(VOLCANIC_CLEAR);
         } else {
-            ScreenUtils.clear(0.03f, 0.08f, 0.10f, 1.0f);
+            scratchColor.set(LUSH_CLEAR).lerp(CRYSTAL_CLEAR, renderBiomeBlend);
         }
+        ScreenUtils.clear(scratchColor.r, scratchColor.g, scratchColor.b, 1.0f);
 
         px = player.getMotor().getPosition().x;
         py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
@@ -1353,16 +1376,23 @@ public class Main extends ApplicationAdapter {
 
         visuals.render(batch, blockTexture);
 
+        if (activeStage != StageId.STAGE_3_FAKE_DRAGON) {
+            fgParticles.render(batch, camera);
+        }
         particles.render(batch, camera);
         EffectManager.getInstance().renderWorldSprites(batch);
         if (activeStage == StageId.STAGE_1_LUSH_CAVE) {
+            atmosphere.renderTorchLights(batch, camera, stage.getTorches());
             atmosphere.renderForeground(batch, camera, stage);
         } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH && crystalStage != null) {
+            atmosphere.renderTorchLights(batch, camera, crystalStage.getTorches());
             CrystalOvergrowthTextures.renderForeground(
                     batch, camera,
-                    crystalStage.getCrystalBlend(camera.position.x, camera.position.y),
+                    renderBiomeBlend,
                     visualTime
             );
+        } else if (activeStage == StageId.STAGE_3_FAKE_DRAGON && boxRoom != null) {
+            atmosphere.renderTorchLights(batch, camera, boxRoom.getTorches());
         }
         batch.end();
 
@@ -1399,26 +1429,64 @@ public class Main extends ApplicationAdapter {
         }
     }
 
+    private float computeBiomeBlend() {
+        if (activeStage == StageId.STAGE_3_FAKE_DRAGON) {
+            return 1.0f;
+        }
+        if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH && crystalStage != null) {
+            return MathUtils.clamp(crystalStage.getCrystalBlend(camera.position.x, camera.position.y), 0f, 1f);
+        }
+        if (stage != null) {
+            List<LushCaveStage.Room> rooms = stage.getRooms();
+            if (rooms != null && !rooms.isEmpty()) {
+                float minX = Float.POSITIVE_INFINITY;
+                float maxX = Float.NEGATIVE_INFINITY;
+                for (int i = 0, n = rooms.size(); i < n; i++) {
+                    LushCaveStage.Room r = rooms.get(i);
+                    if (r.minX < minX) minX = r.minX;
+                    if (r.maxX > maxX) maxX = r.maxX;
+                }
+                float spanX = Math.max(1.0f, maxX - minX);
+                return MathUtils.clamp((camera.position.x - minX) / spanX, 0f, 0.65f);
+            }
+        }
+        return 0f;
+    }
+
     private void renderMenuState(float dt) {
         menuTime += dt;
         menuRenderer.update(dt);
+        float menuBlend = computeBiomeBlend();
+        atmosphere.setBiomeBlend(menuBlend);
+        bgParticles.setBiomeBlend(menuBlend);
+        fgParticles.setBiomeBlend(menuBlend);
         atmosphere.update(dt);
         stage.update(dt);
         float ambientScale = GameSettings.getInstance().getVfxIntensity().getAmbientParticleScale();
         if (ambientScale > 0f) {
-            atmosphere.updateParticles(dt * ambientScale, camera, stage, particles);
+            bgParticles.updateAmbientBiomeParticles(dt, camera, menuBlend, true);
+            atmosphere.updateParticles(dt * ambientScale, camera, stage, fgParticles);
+            fgParticles.updateTorchParticles(dt, camera, stage.getTorches());
+            bgParticles.update(dt);
+            fgParticles.update(dt);
             particles.update(dt);
         } else {
+            bgParticles.clear();
+            fgParticles.clear();
             particles.clear();
         }
 
-        ScreenUtils.clear(0.03f, 0.08f, 0.10f, 1.0f);
+        scratchColor.set(LUSH_CLEAR).lerp(CRYSTAL_CLEAR, menuBlend);
+        ScreenUtils.clear(scratchColor.r, scratchColor.g, scratchColor.b, 1.0f);
         viewport.apply();
         batch.setProjectionMatrix(camera.combined);
         batch.begin();
         atmosphere.renderBackground(batch, camera, stage);
+        bgParticles.render(batch, camera);
         stage.render(batch, blockTexture);
+        fgParticles.render(batch, camera);
         particles.render(batch, camera);
+        atmosphere.renderTorchLights(batch, camera, stage.getTorches());
         atmosphere.renderForeground(batch, camera, stage);
         batch.end();
 
@@ -1674,6 +1742,8 @@ public class Main extends ApplicationAdapter {
     private void renderStage1World(float px, float py) {
         // Ch. 6 Lush Caves background styleground stack & terrain
         atmosphere.renderBackground(batch, camera, stage);
+        bgParticles.render(batch, camera);
+        batch.setColor(Color.WHITE);
         stage.render(batch, blockTexture);
 
         List<GrapplePoint> stage1Grapples = stage.getGrapplePoints();
@@ -1764,6 +1834,8 @@ public class Main extends ApplicationAdapter {
                 crystalStage.getCrystalBlend(camera.position.x, camera.position.y),
                 visualTime
         );
+        bgParticles.render(batch, camera);
+        batch.setColor(Color.WHITE);
         crystalStage.render(batch, blockTexture);
 
         List<GrapplePoint> grapples = crystalStage.getGrapplePoints();
@@ -1825,13 +1897,13 @@ public class Main extends ApplicationAdapter {
                 batch, blockTexture, camera, boxRoom.getArenaBounds(), boxRoom.getCurrentLayout()
             );
         }
-        stage2BgParticles.render(batch, camera);
+        bgParticles.render(batch, camera);
         batch.setColor(Color.WHITE);
 
         boxRoom.render(batch, blockTexture);
 
         // Stage 1 foreground environmental particle layer (in front of terrain, strictly behind entities & UI)
-        stage2FgParticles.render(batch, camera);
+        fgParticles.render(batch, camera);
         batch.setColor(Color.WHITE);
 
         for (int i = 0, n = stage2GrapplePoints.size(); i < n; i++) {
@@ -2157,35 +2229,6 @@ public class Main extends ApplicationAdapter {
         crystalStage.update(dt);
         if (crystalStage.consumeSolidsDirty()) {
             player.getMotor().setSolids(crystalStage.getBlocks());
-        }
-
-        float ambientScale = GameSettings.getInstance().getVfxIntensity().getAmbientParticleScale();
-        if (ambientScale > 0f) {
-            crystalAmbientTimer -= dt * ambientScale;
-            if (crystalAmbientTimer <= 0f) {
-                crystalAmbientTimer = 0.09f;
-                float cb = crystalStage.getCrystalBlend(camera.position.x, camera.position.y);
-                float halfW = camera.viewportWidth * 0.55f;
-                float halfH = camera.viewportHeight * 0.55f;
-                float sx = camera.position.x + MathUtils.random(-halfW, halfW);
-                float sy = camera.position.y + MathUtils.random(-halfH, halfH);
-                if (MathUtils.random() >= cb) {
-                    particles.emitSpore(
-                            sx, sy,
-                            MathUtils.random(-0.35f, 0.35f), MathUtils.random(-0.15f, 0.35f),
-                            MathUtils.random(0.08f, 0.14f), MathUtils.random(1.8f, 3.0f),
-                            COLOR_CRYSTAL_SPORE
-                    );
-                } else {
-                    Color moteColor = MathUtils.randomBoolean(0.6f) ? COLOR_CRYSTAL_MOTE_CYAN : COLOR_CRYSTAL_MOTE_VIOLET;
-                    particles.emitSpore(
-                            sx, sy,
-                            MathUtils.random(-0.28f, 0.28f), MathUtils.random(0.18f, 0.65f),
-                            MathUtils.random(0.07f, 0.13f), MathUtils.random(1.6f, 2.8f),
-                            moteColor
-                    );
-                }
-            }
         }
     }
 

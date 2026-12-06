@@ -290,6 +290,7 @@ public class LushCaveStage {
     private byte[][] tileGrid;
     private int[][] resolvedTiles;
     private boolean[][] grassOverlay;
+    private float[][] tileLocalBlend;
     private float worldMinX, worldMaxX, worldMinY, worldMaxY;
     // Layered dark-emerald background foliage wall framing ceilings, overhangs & alcoves: {x, y, w, h, darkFactor}
     private final List<float[]> bgFoliageRects = new ArrayList<>();
@@ -302,10 +303,13 @@ public class LushCaveStage {
     //        6=berryVine, 7=redFlowerBush, 8=emeraldCrystalBig, 9=roseCrystal, 10=grassTuft, 11=woodBridge
     private final List<float[]> decals = new ArrayList<>();
 
-    // Pre-computed crystal clusters & overgrowth props (zero per-frame allocations)
+    // Pre-computed crystal clusters, overgrowth props, torches & seam overlays (zero per-frame allocations)
     private final List<StageDecorHelper.CrystalCluster> bgCrystalClusters = new ArrayList<>();
     private final List<StageDecorHelper.CrystalCluster> fgCrystalClusters = new ArrayList<>();
     private final List<StageDecorHelper.OvergrowthProp> overgrowthProps = new ArrayList<>();
+    private final List<StageDecorHelper.TorchLight> torches = new ArrayList<>();
+    private final List<StageDecorHelper.SeamOverlay> seamOverlays = new ArrayList<>();
+    private final Color tileTintScratch = new Color();
 
     // Lush Mossy Caverns palette
     private static final Color CHASM_SEAL_TINT = new Color(0.55f, 0.96f, 0.92f, 0.92f);
@@ -952,6 +956,7 @@ public class LushCaveStage {
     public List<Stalactite> getStalactites() { return stalactites; }
     public List<Rock> getBreakables() { return breakables; }
     public List<HintZone> getHints() { return hints; }
+    public List<StageDecorHelper.TorchLight> getTorches() { return Collections.unmodifiableList(torches); }
 
     public boolean isArenaLocked() { return arenaLocked; }
     public boolean isLavaShaftOpen() { return lavaShaftOpen; }
@@ -1000,6 +1005,7 @@ public class LushCaveStage {
         tileGrid = new byte[gridCols][gridRows];
         resolvedTiles = new int[gridCols][gridRows];
         grassOverlay = new boolean[gridCols][gridRows];
+        tileLocalBlend = new float[gridCols][gridRows];
         boolean[][] allowGrassCrust = new boolean[gridCols][gridRows];
 
         for (int x = 0; x < gridCols; x++) {
@@ -1043,18 +1049,20 @@ public class LushCaveStage {
         //    - Steep stepped cliffs & water-edge shore lips stay pure aqua-rimmed REFLECTION rock!
         for (int gx = 0; gx < gridCols; gx++) {
             float wx = gridMinX + gx * TILE_UNIT;
-            // Keep stepped cliff lips & water-shore transitions pure aqua-rimmed reflection rock for sharp contrast
-            boolean isRockCliffZone = (wx >= 9.0f && wx < 13.5f)
-                    || (wx >= 27.5f && wx < 30.0f)
-                    || (wx >= 42.0f && wx < 46.5f)
-                    || (wx >= 58.0f && wx < 70.0f)
-                    || (wx >= 114.0f && wx < 116.0f)
-                    || (wx >= 142.0f && wx < 144.0f)
-                    || (wx >= 210.5f && wx < 215.5f)
-                    || (wx >= 260.0f && wx < 270.0f);
-            if (isRockCliffZone) continue;
-
             for (int gy = 0; gy < gridRows - 1; gy++) {
+                // Stagger vertical rock/grass transitions by 2-5 tiles so floors/walls/ceilings never switch on a straight column
+                float stagger = (((gy * 7 + gx * 3) & 3) - 1.5f) * TILE_UNIT;
+                float swx = wx + stagger;
+                boolean isRockCliffZone = (swx >= 9.0f && swx < 13.5f)
+                        || (swx >= 27.5f && swx < 30.0f)
+                        || (swx >= 42.0f && swx < 46.5f)
+                        || (swx >= 58.0f && swx < 70.0f)
+                        || (swx >= 114.0f && swx < 116.0f)
+                        || (swx >= 142.0f && swx < 144.0f)
+                        || (swx >= 210.5f && swx < 215.5f)
+                        || (swx >= 260.0f && swx < 270.0f);
+                if (isRockCliffZone) continue;
+
                 if (tileGrid[gx][gy] == CelesteAutotiler.REFLECTION
                         && allowGrassCrust[gx][gy]
                         && tileGrid[gx][gy + 1] == CelesteAutotiler.EMPTY) {
@@ -1095,6 +1103,64 @@ public class LushCaveStage {
                 if (tileGrid[x][y] != CelesteAutotiler.EMPTY) {
                     resolvedTiles[x][y] = CelesteAutotiler.resolveTile(tileGrid, gridCols, gridRows, x, y);
                     grassOverlay[x][y] = CelesteAutotiler.needsGrassOverlay(tileGrid, gridCols, gridRows, x, y);
+                }
+            }
+        }
+
+        // 5. Pre-compute spatial per-tile color-grading blend & alpha-feathered SeamOverlays at GRASS <-> REFLECTION edges
+        seamOverlays.clear();
+        for (int x = 0; x < gridCols; x++) {
+            for (int y = 0; y < gridRows; y++) {
+                byte t = tileGrid[x][y];
+                if (t == CelesteAutotiler.EMPTY) continue;
+                byte other = (t == CelesteAutotiler.GRASS) ? CelesteAutotiler.REFLECTION : CelesteAutotiler.GRASS;
+                float wx = gridMinX + x * TILE_UNIT;
+                float wy = gridMinY + y * TILE_UNIT;
+
+                // Direct neighbor seam checks
+                boolean adjLeft = (x > 0 && tileGrid[x - 1][y] == other);
+                boolean adjRight = (x + 1 < gridCols && tileGrid[x + 1][y] == other);
+                boolean adjDown = (y > 0 && tileGrid[x][y - 1] == other);
+                boolean adjUp = (y + 1 < gridRows && tileGrid[x][y + 1] == other);
+
+                if (adjLeft || adjRight || adjDown || adjUp) {
+                    tileLocalBlend[x][y] = 0.85f;
+                    // Emit SeamOverlay once per contact edge (from the GRASS side into REFLECTION)
+                    if (t == CelesteAutotiler.GRASS) {
+                        if (adjRight) {
+                            seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                                    wx + TILE_UNIT, wy, TILE_UNIT, 0.45f,
+                                    StageDecorHelper.SeamEdge.LEFT, StageDecorHelper.SEAM_CRYSTAL_SHADOW
+                            ));
+                        }
+                        if (adjLeft) {
+                            seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                                    wx - 0.45f, wy, TILE_UNIT, 0.45f,
+                                    StageDecorHelper.SeamEdge.RIGHT, StageDecorHelper.SEAM_CRYSTAL_SHADOW
+                            ));
+                        }
+                        if (adjDown) {
+                            seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                                    wx, wy - 0.40f, TILE_UNIT, 0.40f,
+                                    StageDecorHelper.SeamEdge.TOP, StageDecorHelper.SEAM_MOSS_SHADOW
+                            ));
+                        }
+                        if (adjUp) {
+                            seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                                    wx, wy + TILE_UNIT, TILE_UNIT, 0.40f,
+                                    StageDecorHelper.SeamEdge.BOTTOM, StageDecorHelper.SEAM_MOSS_SHADOW
+                            ));
+                        }
+                    }
+                } else {
+                    // 2-tile soft falloff for spatial tile color grading
+                    boolean near = (x > 1 && tileGrid[x - 2][y] == other)
+                            || (x + 2 < gridCols && tileGrid[x + 2][y] == other)
+                            || (y > 1 && tileGrid[x][y - 2] == other)
+                            || (y + 2 < gridRows && tileGrid[x][y + 2] == other);
+                    if (near) {
+                        tileLocalBlend[x][y] = 0.42f;
+                    }
                 }
             }
         }
@@ -1363,6 +1429,47 @@ public class LushCaveStage {
         overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(308.2f, 0.0f, 0.95f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, shadow));
         overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(312.2f, -8.0f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, shadow));
         overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(321.5f, -17.0f, 0.90f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+
+        // --- Organic seam-straddling overlap dressing at key grass <-> reflection transitions ---
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(9.0f, 4.5f, 0.95f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(30.0f, 2.5f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(70.0f, 8.0f, 0.95f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, lush));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(210.5f, 9.5f, 0.90f, StageDecorHelper.OvergrowthKind.RUBBLE, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(260.0f, 4.5f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, pine));
+
+        // --- Pre-computed TorchLights & Crystal Braziers (warm amber in R1-R5 -> arcane cyan-violet in R6-R9) ---
+        torches.clear();
+        // R1: Cenote Lake
+        torches.add(StageDecorHelper.buildTorchLight(3.0f, 4.5f, 0.0f));
+        torches.add(StageDecorHelper.buildTorchLight(32.5f, 2.5f, 0.05f));
+        // R2: Limestone Chimney
+        torches.add(StageDecorHelper.buildTorchLight(38.5f, 2.5f, 0.08f));
+        torches.add(StageDecorHelper.buildTorchLight(48.5f, 8.5f, 0.10f));
+        torches.add(StageDecorHelper.buildTorchLight(38.5f, 14.5f, 0.12f));
+        torches.add(StageDecorHelper.buildTorchLight(53.5f, 24.0f, 0.14f));
+        // R3: Hollows Plunge & Basin
+        torches.add(StageDecorHelper.buildTorchLight(72.0f, 8.0f, 0.15f));
+        torches.add(StageDecorHelper.buildTorchLight(85.0f, 9.5f, 0.18f));
+        torches.add(StageDecorHelper.buildTorchLight(101.5f, 9.5f, 0.20f));
+        // R4: Vine Canopy
+        torches.add(StageDecorHelper.buildTorchLight(111.0f, 9.5f, 0.22f));
+        torches.add(StageDecorHelper.buildTorchLight(126.0f, 9.5f, 0.25f));
+        torches.add(StageDecorHelper.buildTorchLight(146.5f, 9.5f, 0.28f));
+        // R5: Hollows Crossing
+        torches.add(StageDecorHelper.buildTorchLight(155.0f, 9.5f, 0.30f));
+        torches.add(StageDecorHelper.buildTorchLight(179.5f, 9.5f, 0.35f));
+        torches.add(StageDecorHelper.buildTorchLight(201.5f, 9.5f, 0.40f));
+        // R6: Whispering Grotto (warm -> cool transition)
+        torches.add(StageDecorHelper.buildTorchLight(208.0f, 9.5f, 0.50f));
+        torches.add(StageDecorHelper.buildTorchLight(227.0f, 4.5f, 0.62f));
+        // R7: Dripstone Antechamber (arcane crystal braziers)
+        torches.add(StageDecorHelper.buildTorchLight(241.0f, 4.5f, 0.80f));
+        torches.add(StageDecorHelper.buildTorchLight(257.0f, 4.5f, 0.88f));
+        // R8: Wave Mantis Sanctum (outer perches only, keeping boss floor clean)
+        torches.add(StageDecorHelper.buildTorchLight(272.0f, 5.5f, 0.95f));
+        torches.add(StageDecorHelper.buildTorchLight(301.5f, 5.5f, 0.95f));
+        // R9: Abyssal Chasm Plunge
+        torches.add(StageDecorHelper.buildTorchLight(308.5f, 0.0f, 1.0f));
     }
 
     /**
@@ -1406,6 +1513,7 @@ public class LushCaveStage {
         renderWaterPools(batch, blockTexture);
 
         // 3. Render dynamic 3x3 auto-tiled Lush Caves terrain (dual-material grass + aqua-rimmed reflection rock)
+        //    with spatial per-tile color grading near grass <-> reflection seams (zero per-frame allocations)
         batch.setColor(Color.WHITE);
         for (int gx = 0; gx < gridCols; gx++) {
             float wx = gridMinX + gx * TILE_UNIT;
@@ -1415,9 +1523,21 @@ public class LushCaveStage {
                 float wy = gridMinY + gy * TILE_UNIT;
                 int col = CelesteAutotiler.unpackCol(packed);
                 int row = CelesteAutotiler.unpackRow(packed);
-                TextureRegion reg = (tileGrid[gx][gy] == CelesteAutotiler.GRASS)
+                boolean isGrass = (tileGrid[gx][gy] == CelesteAutotiler.GRASS);
+                TextureRegion reg = isGrass
                         ? ReflectionTileSheets.grassTiles[col][row]
                         : ReflectionTileSheets.reflectionTiles[col][row];
+                float blend = tileLocalBlend[gx][gy];
+                if (blend > 0.001f) {
+                    if (isGrass) {
+                        StageDecorHelper.gradeMossTileColor(tileTintScratch, blend);
+                    } else {
+                        StageDecorHelper.gradeCrystalTileColor(tileTintScratch, 1.0f - blend);
+                    }
+                    batch.setColor(tileTintScratch);
+                } else {
+                    batch.setColor(Color.WHITE);
+                }
                 batch.draw(reg, wx, wy, TILE_UNIT, TILE_UNIT);
 
                 if (grassOverlay[gx][gy]) {
@@ -1425,6 +1545,10 @@ public class LushCaveStage {
                 }
             }
         }
+        batch.setColor(Color.WHITE);
+
+        // 3b. Alpha-feathered seam overlays softening grass <-> reflection contact edges
+        StageDecorHelper.renderSeamOverlays(batch, seamOverlays, -1e6f, 1e6f, -1e6f, 1e6f);
 
         // 4. Render dynamic gates & Eastern Crystal Waterfall Seal
         if (blocks.contains(arenaLeftGate)) {
@@ -1440,7 +1564,7 @@ public class LushCaveStage {
             batch.setColor(Color.WHITE);
         }
 
-        // 5. Render foreground surface decals, darker crystal clusters & depth-shaded overgrowth
+        // 5. Render foreground surface decals, darker crystal clusters, overgrowth & opaque torch mounts
         for (int i = 0; i < fgCrystalClusters.size(); i++) {
             StageDecorHelper.renderCrystalCluster(batch, fgCrystalClusters.get(i));
         }
@@ -1448,6 +1572,7 @@ public class LushCaveStage {
         for (int i = 0; i < overgrowthProps.size(); i++) {
             StageDecorHelper.renderOvergrowthProp(batch, overgrowthProps.get(i));
         }
+        StageDecorHelper.renderTorchMounts(batch, torches, waterTime, -1e6f, 1e6f, -1e6f, 1e6f);
 
         // 6. Render crisp dark-crystal spikes (rotated/flipped to match anchor normal, R5 Hollows Crossing)
         renderSpikes(batch);

@@ -203,16 +203,19 @@ public class CrystalOvergrowthStage {
     //       9=decalBrazier (animated 0/1), 10=decalShrineStatue
     private final List<float[]> bgDecals = new ArrayList<>();
     private final List<float[]> fgDecals = new ArrayList<>();
-    // Pre-computed darker crystal clusters & deeper overgrowth props (built once at load time)
+    // Pre-computed darker crystal clusters, deeper overgrowth props, torches & seam overlays (built once at load time)
     private final List<StageDecorHelper.CrystalCluster> bgCrystalClusters = new ArrayList<>();
     private final List<StageDecorHelper.CrystalCluster> fgCrystalClusters = new ArrayList<>();
     private final List<StageDecorHelper.OvergrowthProp> overgrowthProps = new ArrayList<>();
+    private final List<StageDecorHelper.TorchLight> torches = new ArrayList<>();
+    private final List<StageDecorHelper.SeamOverlay> seamOverlays = new ArrayList<>();
     // prismLightShafts: {x, y, width, height, angleDeg, isLavender, phase}
     private final List<float[]> prismLightShafts = new ArrayList<>();
 
     // Pre-allocated scratch objects (ZERO per-frame allocations in update/render/collision)
     private final Rectangle scratchSpikeRect = new Rectangle();
     private final Color prevBatchColor = new Color();
+    private final Color scratchTileColor = new Color(1f, 1f, 1f, 1f);
 
     private float animTime = 0f;
 
@@ -226,10 +229,12 @@ public class CrystalOvergrowthStage {
         buildRoom6CrystalPlunge();
 
         buildAutotileGrid();
+        buildSeamOverlays();
         buildBackgroundWalls();
         buildHangingVinesAndChains();
         buildDecals();
         buildCrystalClustersAndOvergrowth();
+        buildTorches();
         buildPrismLightShafts();
         validateAllSpikes();
     }
@@ -615,11 +620,13 @@ public class CrystalOvergrowthStage {
             }
         }
 
-        // Apply mossy grass crust in Zone A (R1-R2) and partial moss in Zone B (R3-R4); ZERO moss in Zone C (x >= 182)
+        // Apply mossy grass crust in Zone A (R1-R2) and partial moss in Zone B (R3-R4);
+        // Stagger the Zone B -> Zone C cutoff by 2-5 tiles so floors/walls/ceilings never switch on a straight column
         for (int gx = 0; gx < gridCols; gx++) {
             float wx = gridMinX + gx * TILE_UNIT;
-            if (wx >= 182.0f) continue; // Zone C: pure crystal cavern, zero moss
             for (int gy = 0; gy < gridRows - 1; gy++) {
+                float stagger = ((gy * 3 + (gy & 1) * 2) % 5) * TILE_UNIT;
+                if (wx >= 180.5f + stagger) continue; // Zone C: pure crystal cavern, zero moss
                 if (tileGrid[gx][gy] == CelesteAutotiler.REFLECTION
                         && allowGrassCrust[gx][gy]
                         && tileGrid[gx][gy + 1] == CelesteAutotiler.EMPTY) {
@@ -629,11 +636,42 @@ public class CrystalOvergrowthStage {
         }
 
         for (int x = 0; x < gridCols; x++) {
+            float wx = gridMinX + x * TILE_UNIT;
             for (int y = 0; y < gridRows; y++) {
                 if (tileGrid[x][y] != CelesteAutotiler.EMPTY) {
                     resolvedTiles[x][y] = CelesteAutotiler.resolveTile(tileGrid, gridCols, gridRows, x, y);
-                    grassOverlay[x][y] = (gridMinX + x * TILE_UNIT < 182.0f)
+                    float stagger = ((y * 3 + (y & 1) * 2) % 5) * TILE_UNIT;
+                    grassOverlay[x][y] = (wx < 180.5f + stagger)
                             && CelesteAutotiler.needsGrassOverlay(tileGrid, gridCols, gridRows, x, y);
+                }
+            }
+        }
+    }
+
+    private void buildSeamOverlays() {
+        seamOverlays.clear();
+        float seamThickness = 0.45f;
+        for (int gx = 0; gx < gridCols; gx++) {
+            float wx = gridMinX + gx * TILE_UNIT;
+            for (int gy = 0; gy < gridRows; gy++) {
+                byte mat = tileGrid[gx][gy];
+                if (mat != CelesteAutotiler.GRASS) continue;
+                float wy = gridMinY + gy * TILE_UNIT;
+                if (gx > 0 && tileGrid[gx - 1][gy] == CelesteAutotiler.REFLECTION) {
+                    seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                            wx, wy, TILE_UNIT, seamThickness, StageDecorHelper.SeamEdge.LEFT, StageDecorHelper.SEAM_CRYSTAL_SHADOW));
+                }
+                if (gx + 1 < gridCols && tileGrid[gx + 1][gy] == CelesteAutotiler.REFLECTION) {
+                    seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                            wx, wy, TILE_UNIT, seamThickness, StageDecorHelper.SeamEdge.RIGHT, StageDecorHelper.SEAM_CRYSTAL_SHADOW));
+                }
+                if (gy > 0 && tileGrid[gx][gy - 1] == CelesteAutotiler.REFLECTION) {
+                    seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                            wx, wy, TILE_UNIT, seamThickness, StageDecorHelper.SeamEdge.BOTTOM, StageDecorHelper.SEAM_CRYSTAL_SHADOW));
+                }
+                if (gy + 1 < gridRows && tileGrid[gx][gy + 1] == CelesteAutotiler.REFLECTION) {
+                    seamOverlays.add(StageDecorHelper.buildSeamOverlay(
+                            wx, wy, TILE_UNIT, seamThickness, StageDecorHelper.SeamEdge.TOP, StageDecorHelper.SEAM_CRYSTAL_SHADOW));
                 }
             }
         }
@@ -841,6 +879,46 @@ public class CrystalOvergrowthStage {
         overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(228.5f, 24.5f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
         overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(251.0f, 23.5f, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, shadow));
         overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(268.0f, 24.5f, 1.0f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+
+        // Organic overlap dressing straddling exact moss <-> crystal biome seam coordinates
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(181.2f, 27.5f, 1.05f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(182.0f, 27.5f, 1.0f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(181.5f, 35.5f, 1.05f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, shadow));
+        fgCrystalClusters.add(StageDecorHelper.buildCrystalCluster(182.2f, 27.5f, 0.95f, StageDecorHelper.AnchorNormal.FLOOR_UP, false));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(91.2f, 9.5f, 1.0f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, pine));
+        overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(114.2f, 15.5f, 0.95f, StageDecorHelper.OvergrowthKind.RUBBLE, shadow));
+    }
+
+    private void buildTorches() {
+        torches.clear();
+        // R1-R2: Mossy Rim warm-to-cool transition torches
+        torches.add(StageDecorHelper.buildTorchLight(4.0f, 5.0f, 0.15f));
+        torches.add(StageDecorHelper.buildTorchLight(24.0f, 6.0f, 0.22f));
+        torches.add(StageDecorHelper.buildTorchLight(40.5f, 5.0f, 0.28f));
+        torches.add(StageDecorHelper.buildTorchLight(46.8f, 5.0f, 0.32f));
+        torches.add(StageDecorHelper.buildTorchLight(70.2f, 7.5f, 0.38f));
+        torches.add(StageDecorHelper.buildTorchLight(61.8f, 17.5f, 0.40f));
+        torches.add(StageDecorHelper.buildTorchLight(93.8f, 9.5f, 0.45f));
+
+        // R3-R4: Overgrown Geode arcane cyan-violet crystal braziers
+        torches.add(StageDecorHelper.buildTorchLight(101.2f, 9.5f, 0.52f));
+        torches.add(StageDecorHelper.buildTorchLight(117.0f, 15.5f, 0.58f));
+        torches.add(StageDecorHelper.buildTorchLight(102.6f, 22.0f, 0.62f));
+        torches.add(StageDecorHelper.buildTorchLight(122.2f, 27.5f, 0.66f));
+        torches.add(StageDecorHelper.buildTorchLight(130.5f, 27.5f, 0.70f));
+        torches.add(StageDecorHelper.buildTorchLight(151.0f, 27.5f, 0.74f));
+        torches.add(StageDecorHelper.buildTorchLight(154.6f, 27.5f, 0.76f));
+        torches.add(StageDecorHelper.buildTorchLight(179.5f, 27.5f, 0.82f));
+
+        // R5-R6: Deep Crystal Cavern full arcane cyan-violet braziers
+        torches.add(StageDecorHelper.buildTorchLight(184.0f, 27.5f, 0.90f));
+        torches.add(StageDecorHelper.buildTorchLight(210.5f, 24.5f, 0.94f));
+        torches.add(StageDecorHelper.buildTorchLight(216.5f, 31.5f, 0.96f));
+        torches.add(StageDecorHelper.buildTorchLight(228.5f, 24.5f, 0.98f));
+        torches.add(StageDecorHelper.buildTorchLight(234.0f, 24.5f, 1.00f));
+        torches.add(StageDecorHelper.buildTorchLight(251.5f, 23.5f, 1.00f));
+        torches.add(StageDecorHelper.buildTorchLight(267.2f, 24.5f, 1.00f));
+        torches.add(StageDecorHelper.buildTorchLight(271.2f, 24.5f, 1.00f));
     }
 
     private void validateAllSpikes() {
@@ -969,6 +1047,7 @@ public class CrystalOvergrowthStage {
     public List<LushCaveStage.WaterPool> getWaterPools() { return Collections.unmodifiableList(waterPools); }
     public List<LushCaveStage.Waterfall> getWaterfalls() { return Collections.unmodifiableList(waterfalls); }
     public List<Strawberry> getStrawberries() { return Collections.unmodifiableList(strawberries); }
+    public List<StageDecorHelper.TorchLight> getTorches() { return Collections.unmodifiableList(torches); }
 
     public int getCollectedStrawberryCount() {
         int count = 0;
@@ -1102,10 +1181,10 @@ public class CrystalOvergrowthStage {
         // 4. Reflective crystal water pools
         renderWaterPools(batch, blockTexture);
 
-        // 5. Auto-tiled terrain (grassTiles / reflectionTiles / reflectionAltTiles)
-        batch.setColor(Color.WHITE);
+        // 5. Auto-tiled terrain (grassTiles / reflectionTiles / reflectionAltTiles) with spatial biome color grading
         for (int gx = 0; gx < gridCols; gx++) {
             float wx = gridMinX + gx * TILE_UNIT;
+            float localBlend = MathUtils.clamp((wx - 168.0f) / 18.0f, 0f, 1f);
             for (int gy = 0; gy < gridRows; gy++) {
                 int packed = resolvedTiles[gx][gy];
                 if (packed < 0) continue;
@@ -1115,10 +1194,16 @@ public class CrystalOvergrowthStage {
                 TextureRegion reg;
                 if (tileGrid[gx][gy] == CelesteAutotiler.GRASS) {
                     reg = ReflectionTileSheets.grassTiles[col][row];
+                    StageDecorHelper.gradeMossTileColor(scratchTileColor, localBlend);
+                    batch.setColor(scratchTileColor);
                 } else if (altTileGrid[gx][gy]) {
                     reg = ReflectionTileSheets.reflectionAltTiles[col][row];
+                    StageDecorHelper.gradeCrystalTileColor(scratchTileColor, localBlend);
+                    batch.setColor(scratchTileColor);
                 } else {
                     reg = ReflectionTileSheets.reflectionTiles[col][row];
+                    StageDecorHelper.gradeCrystalTileColor(scratchTileColor, localBlend);
+                    batch.setColor(scratchTileColor);
                 }
                 batch.draw(reg, wx, wy, TILE_UNIT, TILE_UNIT);
 
@@ -1127,8 +1212,12 @@ public class CrystalOvergrowthStage {
                 }
             }
         }
+        batch.setColor(Color.WHITE);
 
-        // 6. Foreground decals, dark crystal clusters & deeper overgrowth props
+        // 5b. Alpha-feathered seam overlays softening grass <-> crystal contact edges
+        StageDecorHelper.renderSeamOverlays(batch, seamOverlays, -1000f, 1000f, -1000f, 1000f);
+
+        // 6. Foreground decals, dark crystal clusters, deeper overgrowth props & opaque torch mounts
         renderDecalList(batch, fgDecals);
         for (int i = 0; i < fgCrystalClusters.size(); i++) {
             StageDecorHelper.renderCrystalCluster(batch, fgCrystalClusters.get(i));
@@ -1136,6 +1225,7 @@ public class CrystalOvergrowthStage {
         for (int i = 0; i < overgrowthProps.size(); i++) {
             StageDecorHelper.renderOvergrowthProp(batch, overgrowthProps.get(i));
         }
+        StageDecorHelper.renderTorchMounts(batch, torches, animTime, -1000f, 1000f, -1000f, 1000f);
 
         // 7. Forgiving crystal spikes (tinted crisp dark-crystal icy cyan)
         batch.setColor(StageDecorHelper.SPIKE_ICY_CYAN);
