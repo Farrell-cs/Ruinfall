@@ -245,11 +245,15 @@ public class FakeDragon extends Boss {
     private boolean waitingForFinisher = false;
 
     // Stage 3 destructible shield pillars & barrier field
+    public static final float SHIELD_DEFLECT_RIPPLE_DURATION = 0.28f;
     private final List<ShieldPillar> shieldPillars = new ArrayList<>();
     private Supplier<List<ShieldPillar>> shieldPillarSupplier;
     private int lastActivePillarCount = 0;
     private float shieldDeflectCooldown = 0f;
     private float shieldFlashTimer = 0f;
+    private float shieldDeflectRippleTimer = 0f;
+    private float shieldDeflectX = 0f;
+    private float shieldDeflectY = 0f;
 
     // Boss death dissolve sequence state
     private boolean dying = false;
@@ -573,6 +577,9 @@ public class FakeDragon extends Boss {
         }
         if (shieldFlashTimer > 0f) {
             shieldFlashTimer = Math.max(0f, shieldFlashTimer - dt);
+        }
+        if (shieldDeflectRippleTimer > 0f) {
+            shieldDeflectRippleTimer = Math.max(0f, shieldDeflectRippleTimer - dt);
         }
         for (DamageSource src : DamageSource.values()) {
             float rem = sourceCooldowns.getOrDefault(src, 0f);
@@ -1372,13 +1379,51 @@ public class FakeDragon extends Boss {
         return isShieldActive() || isTransitionInvulnerable() || isStage3ExitingView();
     }
 
+    public float getShieldFlashTimer() {
+        return shieldFlashTimer;
+    }
+
+    public float getShieldDeflectRippleTimer() {
+        return shieldDeflectRippleTimer;
+    }
+
+    public float getShieldDeflectX() {
+        return shieldDeflectX;
+    }
+
+    public float getShieldDeflectY() {
+        return shieldDeflectY;
+    }
+
+    public float getShieldIntegrityRatio() {
+        if (!isShieldActive()) {
+            return 0f;
+        }
+        return getActiveShieldPillarCount() / (float) Math.max(1, shieldPillars.size());
+    }
+
     private void deflectShieldHit(float hitX, float hitY) {
-        shieldFlashTimer = 0.18f;
+        shieldFlashTimer = 0.22f;
+        shieldDeflectRippleTimer = SHIELD_DEFLECT_RIPPLE_DURATION;
+        Rectangle body = computeVisibleBodyBounds();
+        if (body != null && body.width >= 0.25f && body.height >= 0.25f) {
+            float pad = 0.62f;
+            float fx = body.x - pad;
+            float fy = Math.max(mapBounds.y, body.y - pad);
+            float fTop = Math.min(mapBounds.y + mapBounds.height, body.y + body.height + pad);
+            float fw = body.width + pad * 2f;
+            float cx = fx + fw * 0.5f;
+            shieldDeflectX = (hitX <= cx) ? fx : (fx + fw);
+            shieldDeflectY = MathUtils.clamp(hitY, fy + 0.2f, Math.max(fy + 0.2f, fTop - 0.2f));
+        } else {
+            shieldDeflectX = hitX;
+            shieldDeflectY = hitY;
+        }
         if (shieldDeflectCooldown <= 0f) {
             shieldDeflectCooldown = 0.10f;
             GameEventBus.getInstance().publish(
                 GameEventBus.GameEvent.BOSS_SHIELD_DEFLECT,
-                new EffectManager.PointPayload(hitX, hitY)
+                new EffectManager.PointPayload(shieldDeflectX, shieldDeflectY)
             );
         }
     }
@@ -1741,6 +1786,7 @@ public class FakeDragon extends Boss {
         headAnimState = HeadAnimState.IDLE_CLOSED;
         headAnimTimer = 0f;
         shieldFlashTimer = 0f;
+        shieldDeflectRippleTimer = 0f;
         shieldDeflectCooldown = 0f;
         telegraphing = false;
         transitionState = BossTransitionState.NONE;
@@ -1794,6 +1840,8 @@ public class FakeDragon extends Boss {
         headFireAnimTimer = 0f;
         headAnimState = HeadAnimState.IDLE_CLOSED;
         headAnimTimer = 0f;
+        shieldFlashTimer = 0f;
+        shieldDeflectRippleTimer = 0f;
         resetStagePatterns();
         if (from == Stage.STAGE_1_BURROW_RUSH && to == Stage.STAGE_2_SIDE_SWEEPS) {
             float centerX = mapBounds.x + mapBounds.width * 0.5f;
@@ -2178,10 +2226,10 @@ public class FakeDragon extends Boss {
         prevBatchColor.set(batch.getColor());
         float telegraphPulse = telegraphing ? (0.5f + 0.5f * MathUtils.sin(stateTime * 28f)) : 0f;
 
-        for (SlimeHazard hazard : slimeHazards) {
+        for (int i = 0, n = slimeHazards.size(); i < n; i++) {
+            SlimeHazard hazard = slimeHazards.get(i);
             if (hazard.isActive()) {
-                batch.setColor(hazard.getColor());
-                batch.draw(blockTexture, hazard.getX(), hazard.getY(), hazard.getWidth(), hazard.getHeight());
+                hazard.render(batch, blockTexture);
             }
         }
 
@@ -2402,9 +2450,10 @@ public class FakeDragon extends Boss {
     }
 
     /**
-     * Translucent glowing barrier anchored strictly to FakeDragon's active visible body bounds;
-     * weakens as pillars fall and flares when a hit is deflected. Skipped if body bounds are
-     * missing, collapsed, or outside arena bounds so the shield can never render squished flat.
+     * Multi-layered arcane Stage 3 barrier anchored strictly to FakeDragon's active visible body bounds;
+     * includes soft outer halo, Fresnel double-rim, diagonal energy lattice, rotating rune rings,
+     * animated plasma conduits linked from each ShieldPillar's purple gem, progressive damage fractures,
+     * and crisp impact deflect ripples (zero per-frame allocations).
      */
     private void renderShieldField(SpriteBatch batch, Texture tex) {
         Rectangle body = computeVisibleBodyBounds();
@@ -2416,59 +2465,320 @@ public class FakeDragon extends Boss {
         int activePillars = getActiveShieldPillarCount();
         float strength = activePillars / (float) total;
         float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 5.0f);
-        float flash = shieldFlashTimer > 0f ? (shieldFlashTimer / 0.18f) : 0f;
+        float slowPulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 2.1f);
+        float flash = shieldFlashTimer > 0f ? MathUtils.clamp(shieldFlashTimer / 0.22f, 0f, 1f) : 0f;
+        float rippleFrac = shieldDeflectRippleTimer > 0f
+            ? (1.0f - MathUtils.clamp(shieldDeflectRippleTimer / SHIELD_DEFLECT_RIPPLE_DURATION, 0f, 1f))
+            : -1f;
 
-        float pad = 0.55f + 0.12f * pulse;
+        float flick = MathUtils.sin(stateTime * 27.0f) * MathUtils.sin(stateTime * 43.0f + 1.1f);
+        float stabilityMod = 1.0f;
+        if (activePillars <= 2) {
+            if (activePillars == 1 && flick > 0.45f) {
+                stabilityMod = 0.42f;
+            } else if (flick > 0.62f) {
+                stabilityMod = 0.68f;
+            }
+        }
+        float opacityScale = (0.48f + 0.52f * strength) * stabilityMod;
+
+        float pad = 0.62f + 0.10f * pulse + 0.14f * flash;
         float fx = body.x - pad;
         float fy = Math.max(mapBounds.y, body.y - pad);
-        float fTop = body.y + body.height + pad;
+        float fTop = Math.min(mapBounds.y + mapBounds.height, body.y + body.height + pad);
         float fw = body.width + pad * 2f;
         float fh = fTop - fy;
         if (fh < 0.5f) {
             return;
         }
-        float baseAlpha = (0.12f + 0.10f * pulse) * (0.40f + 0.60f * strength) + 0.30f * flash;
+        float bCx = fx + fw * 0.5f;
 
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
 
-        // Energy tethers (pillar -> barrier center)
-        float cx = body.x + body.width * 0.5f;
-        for (ShieldPillar p : shieldPillars) {
-            if (!p.isActive()) continue;
-            float px = p.getCenterX();
-            float py = p.getY() + p.getHeight();
-            float ty = MathUtils.clamp(py + 1.0f, body.y, body.y + body.height);
-            batch.setColor(0.55f, 0.90f, 1.0f, 0.16f + 0.14f * pulse + 0.25f * flash);
-            drawBeam(batch, tex, px, py, cx, ty, 0.07f);
+        // 1. Soft additive outer glow halo (two expanded arcane shells)
+        float outerHaloPad = 0.58f + 0.10f * slowPulse;
+        float outerHy = Math.max(mapBounds.y, fy - outerHaloPad);
+        float outerHTop = Math.min(mapBounds.y + mapBounds.height, fTop + outerHaloPad);
+        batch.setColor(0.54f, 0.34f, 1.0f, (0.055f + 0.030f * slowPulse) * opacityScale + 0.09f * flash);
+        batch.draw(tex, fx - outerHaloPad, outerHy, fw + outerHaloPad * 2f, Math.max(0.2f, outerHTop - outerHy));
+
+        float innerHaloPad = 0.28f + 0.06f * pulse;
+        float innerHy = Math.max(mapBounds.y, fy - innerHaloPad);
+        float innerHTop = Math.min(mapBounds.y + mapBounds.height, fTop + innerHaloPad);
+        batch.setColor(0.42f, 0.78f, 1.0f, (0.085f + 0.045f * pulse) * opacityScale + 0.14f * flash);
+        batch.draw(tex, fx - innerHaloPad, innerHy, fw + innerHaloPad * 2f, Math.max(0.2f, innerHTop - innerHy));
+
+        // 2. Translucent energy core fill + nested Fresnel inner edge sheen
+        float coreAlpha = (0.09f + 0.05f * pulse) * opacityScale + 0.24f * flash;
+        batch.setColor(0.26f, 0.72f, 1.0f, coreAlpha);
+        batch.draw(tex, fx, fy, fw, fh);
+
+        float fresnelSoftAlpha = (0.11f + 0.06f * pulse) * opacityScale + 0.18f * flash;
+        float fresnelSoftW = Math.min(0.42f, fw * 0.24f);
+        batch.setColor(0.56f, 0.88f, 1.0f, fresnelSoftAlpha);
+        batch.draw(tex, fx, fy, fresnelSoftW, fh);
+        batch.draw(tex, fx + fw - fresnelSoftW, fy, fresnelSoftW, fh);
+
+        float fresnelBrightW = Math.min(0.16f, fw * 0.10f);
+        batch.setColor(0.66f, 0.94f, 1.0f, (0.14f + 0.08f * pulse) * opacityScale + 0.24f * flash);
+        batch.draw(tex, fx, fy, fresnelBrightW, fh);
+        batch.draw(tex, fx + fw - fresnelBrightW, fy, fresnelBrightW, fh);
+        batch.draw(tex, fx, fy, fw, fresnelBrightW);
+        batch.draw(tex, fx, fy + fh - fresnelBrightW, fw, fresnelBrightW);
+
+        // 3. Scrolling diagonal energy lattice scanlines & pulsing hexagonal rune rings
+        float diagSpacing = 2.6f;
+        float diagScroll = (stateTime * 2.8f) % diagSpacing;
+        batch.setColor(0.68f, 0.92f, 1.0f, (0.085f + 0.055f * strength) * opacityScale + 0.16f * flash);
+        for (float baseY = fy - fw - diagSpacing + diagScroll; baseY < fTop + diagSpacing; baseY += diagSpacing) {
+            drawClippedBarrierLine(batch, tex, fx, fy, fx + fw, fTop, fx, baseY, fx + fw, baseY + fw, 0.045f);
+        }
+        batch.setColor(0.74f, 0.48f, 1.0f, (0.065f + 0.045f * strength) * opacityScale + 0.12f * flash);
+        for (float baseY = fy - diagSpacing + diagScroll; baseY < fTop + fw + diagSpacing; baseY += diagSpacing) {
+            drawClippedBarrierLine(batch, tex, fx, fy, fx + fw, fTop, fx, baseY, fx + fw, baseY - fw, 0.040f);
         }
 
-        // Field body + bright edge rails
-        batch.setColor(0.45f, 0.82f, 1.0f, baseAlpha);
-        batch.draw(tex, fx, fy, fw, fh);
-        batch.setColor(0.78f, 0.95f, 1.0f, Math.min(0.9f, baseAlpha * 2.4f));
-        batch.draw(tex, fx, fy, 0.10f, fh);
-        batch.draw(tex, fx + fw - 0.10f, fy, 0.10f, fh);
-
-        // Scrolling energy bands
-        int bands = 7;
-        float bandSpacing = fh / bands;
-        float scroll = (stateTime * 3.5f) % bandSpacing;
-        batch.setColor(0.70f, 0.94f, 1.0f, (0.10f + 0.14f * strength) + 0.2f * flash);
-        for (int i = 0; i < bands; i++) {
-            float by = fy + i * bandSpacing + scroll;
-            if (by < fy + fh - 0.1f) {
-                batch.draw(tex, fx, by, fw, 0.08f);
+        float runeRadius = Math.min(fw * 0.36f, 1.35f) * (0.94f + 0.08f * pulse);
+        if (runeRadius >= 0.30f) {
+            float[] runeFracs = {0.22f, 0.50f, 0.78f};
+            for (int r = 0; r < runeFracs.length; r++) {
+                float ry = fy + fh * runeFracs[r];
+                float rotDeg = stateTime * (r % 2 == 0 ? 28f : -22f) + r * 20f;
+                if (r % 2 == 0) {
+                    batch.setColor(0.64f, 0.94f, 1.0f, (0.16f + 0.10f * pulse) * opacityScale + 0.18f * flash);
+                } else {
+                    batch.setColor(0.78f, 0.48f, 1.0f, (0.14f + 0.10f * pulse) * opacityScale + 0.16f * flash);
+                }
+                drawPolygonRing(batch, tex, bCx, ry, runeRadius, 6, rotDeg, 0.048f);
             }
         }
 
-        // Flicker cracks when only a few pillars remain
-        if (strength < 0.67f) {
-            batch.setColor(1.0f, 1.0f, 1.0f, 0.25f + 0.25f * pulse);
-            float crackY = fy + ((stateTime * 7.0f) % 1f) * fh;
-            batch.draw(tex, fx, crackY, fw, 0.05f);
+        // 4. Crisp Fresnel double-rim outline + corner brackets
+        float outerRimA = Math.min(0.95f, (0.58f + 0.20f * pulse) * opacityScale + 0.32f * flash);
+        float outerThick = 0.09f;
+        batch.setColor(0.76f, 0.96f, 1.0f, outerRimA);
+        batch.draw(tex, fx, fy, outerThick, fh);
+        batch.draw(tex, fx + fw - outerThick, fy, outerThick, fh);
+        batch.draw(tex, fx, fy, fw, outerThick);
+        batch.draw(tex, fx, fTop - outerThick, fw, outerThick);
+
+        float bracketLen = Math.min(0.42f, Math.min(fw, fh) * 0.22f);
+        float bracketThick = 0.12f;
+        batch.setColor(0.94f, 0.99f, 1.0f, Math.min(1.0f, outerRimA + 0.14f));
+        batch.draw(tex, fx, fTop - bracketThick, bracketLen, bracketThick);
+        batch.draw(tex, fx, fTop - bracketLen, bracketThick, bracketLen);
+        batch.draw(tex, fx + fw - bracketLen, fTop - bracketThick, bracketLen, bracketThick);
+        batch.draw(tex, fx + fw - bracketThick, fTop - bracketLen, bracketThick, bracketLen);
+        batch.draw(tex, fx, fy, bracketLen, bracketThick);
+        batch.draw(tex, fx, fy, bracketThick, bracketLen);
+        batch.draw(tex, fx + fw - bracketLen, fy, bracketLen, bracketThick);
+        batch.draw(tex, fx + fw - bracketThick, fy, bracketThick, bracketLen);
+
+        if (fw > 0.5f && fh > 0.5f) {
+            float inset = 0.16f;
+            float inThick = 0.045f;
+            float inA = Math.min(0.85f, (0.34f + 0.16f * slowPulse) * opacityScale + 0.24f * flash);
+            batch.setColor(0.78f, 0.56f, 1.0f, inA);
+            batch.draw(tex, fx + inset, fy + inset, inThick, fh - inset * 2f);
+            batch.draw(tex, fx + fw - inset - inThick, fy + inset, inThick, fh - inset * 2f);
+            batch.draw(tex, fx + inset, fy + inset, fw - inset * 2f, inThick);
+            batch.draw(tex, fx + inset, fTop - inset - inThick, fw - inset * 2f, inThick);
+        }
+
+        // 5. Animated Pillar Energy Conduits (hovering purple gem -> barrier rim)
+        for (int i = 0, n = shieldPillars.size(); i < n; i++) {
+            ShieldPillar p = shieldPillars.get(i);
+            if (!p.isActive()) continue;
+            float px = p.getGemCenterX();
+            float py = p.getGemCenterY();
+            float tx = (px < bCx) ? fx : (fx + fw);
+            float ty = MathUtils.clamp(py + 0.6f, fy + 0.7f, Math.max(fy + 0.7f, fTop - 0.7f));
+            float dx = tx - px;
+            float dy = ty - py;
+            float len = (float) Math.sqrt(dx * dx + dy * dy);
+            if (len < 0.05f) continue;
+            float perpX = -dy / len;
+            float perpY = dx / len;
+
+            // Outer soft violet aura beam
+            batch.setColor(0.62f, 0.40f, 1.0f, (0.20f + 0.12f * pulse) * stabilityMod + 0.22f * flash);
+            drawBeam(batch, tex, px, py, tx, ty, 0.24f);
+
+            // 6-segment oscillating inner cyan-white plasma bolt
+            int segs = 6;
+            float prevPx = px;
+            float prevPy = py;
+            float wavePhase = -stateTime * 11.0f + px * 0.35f;
+            batch.setColor(0.80f, 0.98f, 1.0f, (0.64f + 0.26f * pulse) * stabilityMod + 0.24f * flash);
+            for (int s = 1; s <= segs; s++) {
+                float t = s / (float) segs;
+                float amp = (s < segs)
+                    ? (0.16f * MathUtils.sin(t * MathUtils.PI) * MathUtils.sin(t * MathUtils.PI * 3.0f + wavePhase))
+                    : 0f;
+                float nx = px + dx * t + perpX * amp;
+                float ny = py + dy * t + perpY * amp;
+                drawBeam(batch, tex, prevPx, prevPy, nx, ny, 0.075f);
+                prevPx = nx;
+                prevPy = ny;
+            }
+
+            // 3 travelling pulse beads + rim junction flare node
+            batch.setColor(0.96f, 0.90f, 1.0f, (0.78f + 0.20f * pulse) * stabilityMod + 0.18f * flash);
+            for (int k = 0; k < 3; k++) {
+                float bt = ((stateTime * 0.85f + k / 3.0f + Math.abs(px) * 0.07f) % 1.0f);
+                float amp = 0.16f * MathUtils.sin(bt * MathUtils.PI) * MathUtils.sin(bt * MathUtils.PI * 3.0f + wavePhase);
+                float bx = px + dx * bt + perpX * amp;
+                float by = py + dy * bt + perpY * amp;
+                drawDiamondNode(batch, tex, bx, by, 0.20f + 0.04f * pulse, 45f);
+            }
+            batch.setColor(0.86f, 0.96f, 1.0f, Math.min(1.0f, 0.72f * stabilityMod + 0.28f * flash));
+            drawDiamondNode(batch, tex, tx, ty, 0.34f + 0.08f * pulse + 0.12f * flash, 45f + stateTime * 90f);
+        }
+
+        // 6. Progressive damage fracture / crack arcs & static pulses when <= 2 pillars left
+        if (activePillars <= 2) {
+            int arcCount = (activePillars == 1) ? 4 : 2;
+            for (int a = 0; a < arcCount; a++) {
+                float fracY = (a + 0.5f) / arcCount;
+                float jitterY = 0.22f * MathUtils.sin(stateTime * (9.0f + a * 3.1f) + a * 1.9f);
+                float ay0 = MathUtils.clamp(fy + fh * fracY + jitterY, fy + 0.2f, fTop - 0.2f);
+                boolean fromLeft = (a % 2 == 0);
+                float sx0 = fromLeft ? fx : (fx + fw);
+                float dir = fromLeft ? 1f : -1f;
+                float mx1 = fx + fw * (fromLeft ? 0.38f : 0.62f) + dir * 0.18f * MathUtils.sin(stateTime * 14f + a);
+                float my1 = MathUtils.clamp(ay0 + 0.42f * MathUtils.cos(stateTime * 11f + a * 2.3f), fy + 0.2f, fTop - 0.2f);
+                float mx2 = fx + fw * (fromLeft ? 0.74f : 0.26f);
+                float my2 = MathUtils.clamp(my1 - 0.46f * MathUtils.sin(stateTime * 13f + a * 1.7f), fy + 0.2f, fTop - 0.2f);
+                float arcAlpha = (activePillars == 1) ? (0.48f + 0.32f * pulse) : (0.30f + 0.24f * pulse);
+
+                batch.setColor(0.72f, 0.44f, 1.0f, arcAlpha * 0.72f);
+                drawBeam(batch, tex, sx0, ay0, mx1, my1, 0.11f);
+                drawBeam(batch, tex, mx1, my1, mx2, my2, 0.10f);
+
+                batch.setColor(0.96f, 0.99f, 1.0f, Math.min(1.0f, arcAlpha + 0.22f));
+                drawBeam(batch, tex, sx0, ay0, mx1, my1, 0.042f);
+                drawBeam(batch, tex, mx1, my1, mx2, my2, 0.038f);
+            }
+            if (activePillars == 1 && flick > 0.50f) {
+                batch.setColor(0.92f, 0.98f, 1.0f, 0.42f);
+                float staticY = fy + ((stateTime * 6.3f) % 1.0f) * fh;
+                batch.draw(tex, fx, staticY, fw, 0.06f);
+            }
+        }
+
+        // 7. Crisp expanding deflect ripple & rim impact flash
+        if (rippleFrac >= 0f) {
+            float fade = 1.0f - rippleFrac;
+            float ix = (shieldDeflectX <= bCx) ? fx : (fx + fw);
+            float iy = MathUtils.clamp(shieldDeflectY, fy + 0.15f, Math.max(fy + 0.15f, fTop - 0.15f));
+
+            float innerR = 0.28f + rippleFrac * 1.45f;
+            float outerR = 0.18f + rippleFrac * 2.05f;
+            batch.setColor(0.95f, 0.99f, 1.0f, 0.88f * fade);
+            drawPolygonRing(batch, tex, ix, iy, innerR, 6, rippleFrac * 35f, 0.09f * (1f - 0.45f * rippleFrac));
+            batch.setColor(0.72f, 0.48f, 1.0f, 0.70f * fade);
+            drawPolygonRing(batch, tex, ix, iy, outerR, 6, -rippleFrac * 25f, 0.055f * (1f - 0.35f * rippleFrac));
+
+            float flareH = Math.min(fh, 1.2f + 1.0f * rippleFrac);
+            float flareY = MathUtils.clamp(iy - flareH * 0.5f, fy, Math.max(fy, fTop - flareH));
+            batch.setColor(1.0f, 1.0f, 1.0f, 0.85f * fade);
+            batch.draw(tex, ix - 0.08f, flareY, 0.16f, flareH);
+            drawDiamondNode(batch, tex, ix, iy, 0.42f * fade, 45f);
         }
 
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    private static void drawClippedBarrierLine(
+        SpriteBatch batch,
+        Texture tex,
+        float xMin,
+        float yMin,
+        float xMax,
+        float yMax,
+        float x1,
+        float y1,
+        float x2,
+        float y2,
+        float thickness
+    ) {
+        float dx = x2 - x1;
+        float dy = y2 - y1;
+        float t0 = 0f;
+        float t1 = 1f;
+
+        for (int edge = 0; edge < 4; edge++) {
+            float p;
+            float q;
+            switch (edge) {
+                case 0 -> { p = -dx; q = x1 - xMin; }
+                case 1 -> { p = dx;  q = xMax - x1; }
+                case 2 -> { p = -dy; q = y1 - yMin; }
+                default -> { p = dy; q = yMax - y1; }
+            }
+            if (Math.abs(p) < 1e-6f) {
+                if (q < 0f) return;
+            } else {
+                float r = q / p;
+                if (p < 0f) {
+                    if (r > t1) return;
+                    if (r > t0) t0 = r;
+                } else {
+                    if (r < t0) return;
+                    if (r < t1) t1 = r;
+                }
+            }
+        }
+        if (t0 < t1) {
+            drawBeam(batch, tex, x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy, thickness);
+        }
+    }
+
+    private static void drawPolygonRing(
+        SpriteBatch batch,
+        Texture tex,
+        float cx,
+        float cy,
+        float radius,
+        int sides,
+        float rotDeg,
+        float thickness
+    ) {
+        if (sides < 3 || radius <= 0.02f) return;
+        float stepRad = MathUtils.PI2 / sides;
+        float rotRad = rotDeg * MathUtils.degreesToRadians;
+        float prevX = cx + MathUtils.cos(rotRad) * radius;
+        float prevY = cy + MathUtils.sin(rotRad) * radius;
+        for (int i = 1; i <= sides; i++) {
+            float a = rotRad + i * stepRad;
+            float nx = cx + MathUtils.cos(a) * radius;
+            float ny = cy + MathUtils.sin(a) * radius;
+            drawBeam(batch, tex, prevX, prevY, nx, ny, thickness);
+            prevX = nx;
+            prevY = ny;
+        }
+    }
+
+    private static void drawDiamondNode(
+        SpriteBatch batch,
+        Texture tex,
+        float cx,
+        float cy,
+        float size,
+        float rotDeg
+    ) {
+        if (size <= 0.01f) return;
+        batch.draw(
+            tex,
+            cx - size * 0.5f, cy - size * 0.5f,
+            size * 0.5f, size * 0.5f,
+            size, size,
+            1f, 1f,
+            rotDeg,
+            0, 0,
+            tex.getWidth(), tex.getHeight(),
+            false, false
+        );
     }
 
     /**

@@ -6,11 +6,14 @@ import com.Ruinfall.frontend.objects.Interactables.PlayerBomb;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.systems.GameSettings;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 
 /**
@@ -181,7 +184,9 @@ public class EffectManager {
     private static final Color COL_DEFLECT_S = new Color(0.80f, 0.94f, 1.0f, 0.98f);
     private static final Color COL_DEFLECT_E = new Color(0.45f, 0.62f, 1.0f, 0.0f);
     private static final Color COL_DEFLECT_RING = new Color(0.62f, 0.84f, 1.0f, 0.85f);
+    private static final Color COL_DEFLECT_OUTER = new Color(0.68f, 0.48f, 1.0f, 0.80f);
     private static final Color COL_SHIELD_SHATTER = new Color(0.55f, 0.90f, 1.0f, 0.95f);
+    private static final Color COL_SHIELD_VIOLET = new Color(0.76f, 0.44f, 1.0f, 0.96f);
     private static final Color COL_SHIELD_BURST = new Color(0.62f, 0.92f, 1.0f, 0.95f);
     private static final Color COL_SHIELD_FLASH = new Color(0.60f, 0.92f, 1.0f, 0.40f);
     private static final Color COL_PILLAR_HIT = new Color(0.55f, 0.88f, 1.0f, 0.95f);
@@ -230,10 +235,26 @@ public class EffectManager {
     private static final Color COL_SLASH_CUT_SPARK = new Color(0.55f, 0.96f, 1.0f, 0.92f);
     private static final Color COL_SLASH_CUT_END = new Color(0.45f, 0.92f, 1.0f, 0.0f);
 
+    private static final int MAX_SPRITE_BURSTS = 24;
+    private static final int ANIM_ACID_SPLASH = 1;
+
+    private static final class WorldSpriteBurst {
+        boolean active;
+        float x;
+        float y;
+        float width;
+        float height;
+        float elapsed;
+        float duration;
+        int animType;
+    }
+
     private ParticleSystem particles = new ParticleSystem();
     private final CameraShake cameraShake = new CameraShake();
     private final HitstopManager hitstop = new HitstopManager();
     private final MutablePointPayload slashCutPayload = new MutablePointPayload();
+    private final WorldSpriteBurst[] spriteBursts = new WorldSpriteBurst[MAX_SPRITE_BURSTS];
+    private int spriteBurstCursor = 0;
     private VfxManager runtimeVfx;
     private CameraFollow runtimeCamera;
 
@@ -244,6 +265,9 @@ public class EffectManager {
     private final Color prevBatchColor = new Color();
 
     private EffectManager() {
+        for (int i = 0; i < spriteBursts.length; i++) {
+            spriteBursts[i] = new WorldSpriteBurst();
+        }
         subscribeToEvents();
     }
 
@@ -487,27 +511,31 @@ public class EffectManager {
 
         bus.subscribe(GameEventBus.GameEvent.BOSS_SHIELD_DEFLECT, (event, payload) -> {
             if (payload instanceof PointPayload p) {
-                for (int i = 0; i < 7; i++) {
+                for (int i = 0; i < 10; i++) {
                     float a = MathUtils.random(0f, MathUtils.PI2);
-                    float spd = MathUtils.random(3.5f, 9.0f);
+                    float spd = MathUtils.random(3.8f, 10.5f);
                     particles.emitSpark(
                         p.x, p.y,
                         MathUtils.cos(a) * spd, MathUtils.sin(a) * spd,
-                        MathUtils.random(0.08f, 0.14f),
+                        MathUtils.random(0.08f, 0.15f),
                         MathUtils.random(0.16f, 0.30f),
-                        COL_DEFLECT_S,
+                        (i % 2 == 0) ? COL_DEFLECT_S : Color.WHITE,
                         COL_DEFLECT_E,
                         true
                     );
                 }
-                emitRingVfx(p.x, p.y, 0.15f, 1.15f, 0.10f, 0.16f, COL_DEFLECT_RING);
+                emitRingVfx(p.x, p.y, 0.15f, 1.15f, 0.10f, 0.16f, Color.WHITE);
+                emitRingVfx(p.x, p.y, 0.22f, 1.95f, 0.12f, 0.24f, COL_DEFLECT_OUTER);
             }
         });
 
         bus.subscribe(GameEventBus.GameEvent.BOSS_SHIELD_SHATTERED, (event, payload) -> {
             if (payload instanceof PointPayload p) {
-                emitRingVfx(p.x, p.y, 0.5f, 9.0f, 0.32f, 0.50f, COL_SHIELD_SHATTER);
-                particles.emitBurst(p.x, p.y, 36, 4f, 15f, 2.4f, 6f, 0.22f, 0.52f, 0.20f, 0.48f, COL_SHIELD_BURST);
+                emitRingVfx(p.x, p.y, 0.35f, 5.5f, 0.24f, 0.32f, Color.WHITE);
+                emitRingVfx(p.x, p.y, 0.50f, 10.0f, 0.32f, 0.48f, COL_SHIELD_SHATTER);
+                emitRingVfx(p.x, p.y, 0.70f, 14.0f, 0.34f, 0.62f, COL_SHIELD_VIOLET);
+                particles.emitBurst(p.x, p.y, 28, 4f, 15f, 2.4f, 6f, 0.22f, 0.50f, 0.22f, 0.50f, COL_SHIELD_BURST);
+                particles.emitBurst(p.x, p.y, 20, 4f, 14f, 2.2f, 4f, 0.20f, 0.46f, 0.24f, 0.54f, COL_SHIELD_VIOLET);
                 particles.emitBurst(p.x, p.y, 18, 3f, 10f, 2.8f, 2f, 0.20f, 0.44f, 0.30f, 0.60f, Color.WHITE);
                 addTrauma(0.52f);
                 triggerHitstop(0.06f);
@@ -769,6 +797,67 @@ public class EffectManager {
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.BULLET_SLICED, slashCutPayload);
     }
 
+    /**
+     * Triggers an animated acid splash sprite + upward toxic droplet burst when a falling
+     * SlimeHazard lands, intentionally adding zero screen shake.
+     */
+    public void onSlimeSplash(float x, float y) {
+        WorldSpriteBurst slot = null;
+        for (int i = 0; i < spriteBursts.length; i++) {
+            if (!spriteBursts[i].active) {
+                slot = spriteBursts[i];
+                break;
+            }
+        }
+        if (slot == null) {
+            slot = spriteBursts[spriteBurstCursor];
+            spriteBurstCursor = (spriteBurstCursor + 1) % spriteBursts.length;
+        }
+        Animation<TextureRegion> splashAnim = AssetManager.getInstance().getAcidSplashAnimation();
+        float dur = (splashAnim != null) ? splashAnim.getAnimationDuration() : 0.275f;
+        slot.active = true;
+        slot.x = x;
+        slot.y = y;
+        slot.width = 1.85f;
+        slot.height = 1.50f;
+        slot.elapsed = 0f;
+        slot.duration = Math.max(0.05f, dur);
+        slot.animType = ANIM_ACID_SPLASH;
+
+        particles.emitDirectional(
+            x, y + 0.06f, 90f, 75f, 8,
+            2.2f, 6.8f, 2.6f, 24f,
+            0.14f, 0.28f, COL_SLIME_DEBUFF
+        );
+    }
+
+    public int getActiveSpriteBurstCount() {
+        int count = 0;
+        for (int i = 0; i < spriteBursts.length; i++) {
+            if (spriteBursts[i].active) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public void renderWorldSprites(SpriteBatch batch) {
+        if (batch == null) return;
+        Animation<TextureRegion> acidSplash = AssetManager.getInstance().getAcidSplashAnimation();
+        if (acidSplash == null) return;
+        prevBatchColor.set(batch.getColor());
+        batch.setColor(Color.WHITE);
+        for (int i = 0; i < spriteBursts.length; i++) {
+            WorldSpriteBurst b = spriteBursts[i];
+            if (!b.active || b.animType != ANIM_ACID_SPLASH) continue;
+            TextureRegion frame = acidSplash.getKeyFrame(b.elapsed, false);
+            if (frame != null) {
+                batch.draw(frame, b.x - b.width * 0.5f, b.y - 0.18f, b.width, b.height);
+            }
+        }
+        batch.setColor(prevBatchColor);
+    }
+
     public void triggerFlash(Color color, float duration) {
         this.flashColor.set(color);
         this.flashDuration = Math.max(0.02f, duration);
@@ -781,6 +870,14 @@ public class EffectManager {
     public void update(float rawDt) {
         if (!isRuntimeBound()) {
             particles.update(rawDt);
+        }
+        for (int i = 0; i < spriteBursts.length; i++) {
+            WorldSpriteBurst b = spriteBursts[i];
+            if (!b.active) continue;
+            b.elapsed += rawDt;
+            if (b.elapsed >= b.duration) {
+                b.active = false;
+            }
         }
         cameraShake.update(rawDt);
         if (flashTimer > 0f) {
@@ -807,6 +904,10 @@ public class EffectManager {
 
     public void clearAll() {
         particles.clear();
+        for (int i = 0; i < spriteBursts.length; i++) {
+            spriteBursts[i].active = false;
+        }
+        spriteBurstCursor = 0;
         cameraShake.reset();
         hitstop.reset();
         flashTimer = 0f;

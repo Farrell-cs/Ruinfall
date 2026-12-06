@@ -7,7 +7,9 @@ import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
@@ -95,6 +97,22 @@ public class ShieldPillar extends Rock {
         return initialHealth > 0 ? health / (float) initialHealth : 0f;
     }
 
+    public static float computeGemAnimationTime(float stateTime, float x) {
+        float base = Float.isFinite(stateTime) ? Math.max(0f, stateTime) : 0f;
+        float phase = Math.abs(x * 0.19f);
+        return base + (Float.isFinite(phase) ? phase : 0f);
+    }
+
+    public float getGemCenterX() {
+        return getCenterX();
+    }
+
+    public float getGemCenterY() {
+        float ratio = getHealthRatio();
+        float hover = MathUtils.sin(stateTime * 3.6f + x * 0.5f) * 0.08f;
+        return y + height * (0.44f + 0.52f * ratio) + 0.36f + hover;
+    }
+
     @Override
     public void render(SpriteBatch batch, Texture blockTexture) {
         if (!active || batch == null) return;
@@ -108,7 +126,7 @@ public class ShieldPillar extends Rock {
             if (blockTexture != null) {
                 float haloW = width * (2.2f + 0.22f * pulse);
                 float haloH = height * (1.28f + 0.08f * pulse);
-                batch.setColor(0.42f, 0.88f, 1.0f, (0.14f + 0.10f * pulse) * (0.5f + 0.5f * ratio));
+                batch.setColor(0.58f, 0.54f, 1.0f, (0.14f + 0.10f * pulse) * (0.5f + 0.5f * ratio));
                 batch.draw(blockTexture, getCenterX() - haloW * 0.5f, getCenterY() - haloH * 0.5f, haloW, haloH);
 
                 // Central glowing crystal energy core behind stacked stones
@@ -121,7 +139,7 @@ public class ShieldPillar extends Rock {
             if (flashing) {
                 batch.setColor(Color.WHITE);
             } else {
-                batch.setColor(tint * 0.78f, tint * 0.90f, Math.min(1f, tint * 1.05f), 1.0f);
+                batch.setColor(tint * 0.78f, tint * 0.88f, Math.min(1f, tint * 1.06f), 1.0f);
             }
             if (health >= 3) {
                 drawRockSegment(batch, rockRegions[5], y, width * 1.15f, height * 0.42f);
@@ -134,24 +152,7 @@ public class ShieldPillar extends Rock {
                 drawRockSegment(batch, rockRegions[2], y, width * 0.94f, height * 0.38f);
             }
 
-            if (blockTexture != null) {
-                // Pulsing crystal capstone & tether beacon above rock stack
-                batch.setColor(0.62f, 0.94f, 1.0f, 0.88f + 0.12f * pulse);
-                float tip = width * (0.68f + 0.18f * ratio);
-                float tipBaseY = y + height * (0.28f + 0.58f * ratio);
-                batch.draw(
-                    blockTexture,
-                    getCenterX() - tip * 0.5f, tipBaseY,
-                    tip * 0.5f, tip * 0.5f,
-                    tip, tip,
-                    1f, 1f,
-                    45f,
-                    0, 0,
-                    blockTexture.getWidth(), blockTexture.getHeight(),
-                    false, false
-                );
-            }
-
+            renderCrystalFocus(batch, blockTexture, pulse, ratio, flashing);
             batch.setColor(prevBatchColor);
             return;
         }
@@ -164,7 +165,7 @@ public class ShieldPillar extends Rock {
         // Soft energy halo (stronger when healthy)
         float haloW = width * (2.1f + 0.2f * pulse);
         float haloH = height * (1.25f + 0.06f * pulse);
-        batch.setColor(0.42f, 0.88f, 1.0f, (0.10f + 0.08f * pulse) * (0.5f + 0.5f * ratio));
+        batch.setColor(0.58f, 0.54f, 1.0f, (0.10f + 0.08f * pulse) * (0.5f + 0.5f * ratio));
         batch.draw(blockTexture, getCenterX() - haloW * 0.5f, getCenterY() - haloH * 0.5f, haloW, haloH);
 
         // Dark stone base slab
@@ -188,24 +189,8 @@ public class ShieldPillar extends Rock {
         batch.setColor(0.86f, 0.97f, 1.0f, flashing ? 0.9f : 0.45f);
         batch.draw(blockTexture, x + width * 0.18f, y + 0.55f, width * 0.2f, height - 1.25f);
 
-        // Crystal tip (rotated diamond)
-        if (flashing) {
-            batch.setColor(Color.WHITE);
-        } else {
-            batch.setColor(0.62f, 0.94f, 1.0f, 1f);
-        }
-        float tip = width * 0.95f;
-        batch.draw(
-            blockTexture,
-            getCenterX() - tip * 0.5f, y + height - tip * 0.62f,
-            tip * 0.5f, tip * 0.5f,
-            tip, tip,
-            1f, 1f,
-            45f,
-            0, 0,
-            blockTexture.getWidth(), blockTexture.getHeight(),
-            false, false
-        );
+        // Hovering purple gem crystal focus above shaft
+        renderCrystalFocus(batch, blockTexture, pulse, ratio, flashing);
 
         // Crack lines as damage accumulates
         if (ratio < 0.99f) {
@@ -216,6 +201,58 @@ public class ShieldPillar extends Rock {
             }
         }
         batch.setColor(prevBatchColor);
+    }
+
+    private void renderCrystalFocus(
+        SpriteBatch batch,
+        Texture blockTexture,
+        float pulse,
+        float ratio,
+        boolean flashing
+    ) {
+        float gemX = getGemCenterX();
+        float gemY = getGemCenterY();
+        Animation<TextureRegion> gemAnim = AssetManager.getInstance().getPurpleGemAnimation();
+        if (gemAnim != null) {
+            TextureRegion gemFrame = gemAnim.getKeyFrame(computeGemAnimationTime(stateTime, x), true);
+            if (gemFrame != null) {
+                float gemSize = width * (0.78f + 0.14f * ratio) * (1.0f + 0.06f * pulse);
+                batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+                batch.setColor(0.74f, 0.44f, 1.0f, (0.34f + 0.22f * pulse) * (0.55f + 0.45f * ratio));
+                float haloSize = gemSize * 1.45f;
+                batch.draw(gemFrame, gemX - haloSize * 0.5f, gemY - haloSize * 0.5f, haloSize, haloSize);
+                batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+
+                batch.setColor(Color.WHITE);
+                batch.draw(gemFrame, gemX - gemSize * 0.5f, gemY - gemSize * 0.5f, gemSize, gemSize);
+                if (flashing) {
+                    batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+                    batch.setColor(1.0f, 1.0f, 1.0f, 0.65f);
+                    batch.draw(gemFrame, gemX - gemSize * 0.5f, gemY - gemSize * 0.5f, gemSize, gemSize);
+                    batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+                }
+                return;
+            }
+        }
+
+        if (blockTexture == null) return;
+        if (flashing) {
+            batch.setColor(Color.WHITE);
+        } else {
+            batch.setColor(0.62f, 0.94f, 1.0f, 0.88f + 0.12f * pulse);
+        }
+        float tip = width * (0.68f + 0.18f * ratio);
+        batch.draw(
+            blockTexture,
+            gemX - tip * 0.5f, gemY - tip * 0.5f,
+            tip * 0.5f, tip * 0.5f,
+            tip, tip,
+            1f, 1f,
+            45f,
+            0, 0,
+            blockTexture.getWidth(), blockTexture.getHeight(),
+            false, false
+        );
     }
 
     private void drawRockSegment(SpriteBatch batch, TextureRegion reg, float segY, float segW, float segH) {

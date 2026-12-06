@@ -1,9 +1,13 @@
 package com.Ruinfall.frontend.objects.Interactables;
 
 import com.Ruinfall.frontend.objects.GameObject;
+import com.Ruinfall.frontend.systems.AssetManager;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Circle;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
@@ -29,6 +33,7 @@ public class GrapplePoint extends GameObject {
 
     private final Circle rangeCircle;
     private final Vector2 centerPos;
+    private final Color prevBatchColor = new Color();
 
     public GrapplePoint(float x, float y, float width, float height, float grappleRadius) {
         super(x, y, width, height, 0f, Color.CYAN);
@@ -149,6 +154,12 @@ public class GrapplePoint extends GameObject {
         }
     }
 
+    public static float computeGemAnimationTime(float stateTime, float x, float y) {
+        float base = Float.isFinite(stateTime) ? Math.max(0f, stateTime) : 0f;
+        float phase = Math.abs(x * 0.13f + y * 0.07f);
+        return base + (Float.isFinite(phase) ? phase : 0f);
+    }
+
     public void release() {
         currentState = GrappleState.IDLE;
         targeted = false;
@@ -157,35 +168,86 @@ public class GrapplePoint extends GameObject {
     }
 
     public void render(SpriteBatch batch, Texture blockTexture) {
-        if (batch == null || blockTexture == null || !active) return;
+        if (batch == null || !active) return;
 
+        prevBatchColor.set(batch.getColor());
         float pulse = 0.5f + 0.5f * MathUtils.sin(stateTime * 5.0f);
         boolean recentlyUsed = isRecentlyUsed() && currentState != GrappleState.ACTIVE;
 
-        // High-visibility beacons above hazards emit a crisp always-on perimeter ring when eligible
-        if (highVisibility && currentState == GrappleState.IDLE && !recentlyUsed) {
-            drawRing(batch, blockTexture, centerPos.x, centerPos.y, Math.max(width, height) * (1.35f + 0.20f * pulse), 0.06f, 20, 1.0f, 0.92f, 0.38f, 0.65f + 0.25f * pulse);
-            drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.035f, 28, 0.38f, 0.94f, 1.0f, 0.12f + 0.06f * pulse);
+        if (blockTexture != null) {
+            // High-visibility beacons above hazards emit a crisp always-on perimeter ring when eligible
+            if (highVisibility && currentState == GrappleState.IDLE && !recentlyUsed) {
+                drawRing(batch, blockTexture, centerPos.x, centerPos.y, Math.max(width, height) * (1.35f + 0.20f * pulse), 0.06f, 20, 1.0f, 0.92f, 0.38f, 0.65f + 0.25f * pulse);
+                drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.035f, 28, 0.38f, 0.94f, 1.0f, 0.12f + 0.06f * pulse);
+            }
+
+            if (recentlyUsed) {
+                float rechargeRadius = Math.max(width, height) * 1.15f;
+                drawRing(batch, blockTexture, centerPos.x, centerPos.y, rechargeRadius, 0.045f, 20, 0.18f, 0.24f, 0.30f, 0.40f);
+                drawPartialRing(batch, blockTexture, centerPos.x, centerPos.y, rechargeRadius, 0.06f, 24, getRecentUseRechargeProgress(), 0.45f, 0.85f, 1.0f, 0.82f);
+            } else if (currentState == GrappleState.IN_RANGE || currentState == GrappleState.ACTIVE) {
+                if (currentState == GrappleState.ACTIVE) {
+                    drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.06f, 32, 0.35f, 1.0f, 0.55f, 0.28f);
+                } else if (targeted) {
+                    float ringAlpha = 0.28f + 0.16f * pulse;
+                    drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.065f, 32, 1.0f, 0.92f, 0.30f, ringAlpha);
+                    // Double pulsing lock-on reticle rings around nearest eligible auto-target
+                    float innerLockRadius = Math.max(width, height) * (1.05f + 0.22f * pulse);
+                    drawRing(batch, blockTexture, centerPos.x, centerPos.y, innerLockRadius, 0.065f, 18, 1.0f, 0.94f, 0.32f, 0.95f);
+                    float outerLockRadius = Math.max(width, height) * (1.55f + 0.26f * pulse);
+                    drawRing(batch, blockTexture, centerPos.x, centerPos.y, outerLockRadius, 0.045f, 22, 0.88f, 0.98f, 1.0f, 0.65f + 0.25f * pulse);
+                } else {
+                    drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.045f, 28, 0.55f, 0.92f, 1.0f, 0.16f);
+                }
+            }
         }
 
-        if (recentlyUsed) {
-            float rechargeRadius = Math.max(width, height) * 1.15f;
-            drawRing(batch, blockTexture, centerPos.x, centerPos.y, rechargeRadius, 0.045f, 20, 0.18f, 0.24f, 0.30f, 0.40f);
-            drawPartialRing(batch, blockTexture, centerPos.x, centerPos.y, rechargeRadius, 0.06f, 24, getRecentUseRechargeProgress(), 0.45f, 0.85f, 1.0f, 0.82f);
-        } else if (currentState == GrappleState.IN_RANGE || currentState == GrappleState.ACTIVE) {
-            if (currentState == GrappleState.ACTIVE) {
-                drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.06f, 32, 0.35f, 1.0f, 0.55f, 0.28f);
-            } else if (targeted) {
-                float ringAlpha = 0.28f + 0.16f * pulse;
-                drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.065f, 32, 1.0f, 0.92f, 0.30f, ringAlpha);
-                // Double pulsing lock-on reticle rings around nearest eligible auto-target
-                float innerLockRadius = Math.max(width, height) * (1.05f + 0.22f * pulse);
-                drawRing(batch, blockTexture, centerPos.x, centerPos.y, innerLockRadius, 0.065f, 18, 1.0f, 0.94f, 0.32f, 0.95f);
-                float outerLockRadius = Math.max(width, height) * (1.55f + 0.26f * pulse);
-                drawRing(batch, blockTexture, centerPos.x, centerPos.y, outerLockRadius, 0.045f, 22, 0.88f, 0.98f, 1.0f, 0.65f + 0.25f * pulse);
-            } else {
-                drawRing(batch, blockTexture, centerPos.x, centerPos.y, grappleRadius, 0.045f, 28, 0.55f, 0.92f, 1.0f, 0.16f);
+        Animation<TextureRegion> gemAnim = AssetManager.getInstance().getPurpleGemAnimation();
+        if (gemAnim != null) {
+            TextureRegion gemFrame = gemAnim.getKeyFrame(computeGemAnimationTime(stateTime, x, y), true);
+            if (gemFrame != null) {
+                float bobY = (currentState == GrappleState.ACTIVE || recentlyUsed)
+                    ? 0f
+                    : MathUtils.sin(stateTime * 3.6f + x) * 0.05f;
+                float baseSize = Math.max(width, height) * 1.48f;
+                float drawSize = (currentState == GrappleState.ACTIVE)
+                    ? (baseSize * 1.18f)
+                    : (targeted ? (baseSize * (1.12f + 0.08f * pulse)) : baseSize);
+
+                if (!recentlyUsed) {
+                    batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+                    if (currentState == GrappleState.ACTIVE) {
+                        batch.setColor(0.35f, 1.0f, 0.72f, 0.45f);
+                    } else if (targeted) {
+                        batch.setColor(0.95f, 0.75f, 1.0f, 0.42f + 0.18f * pulse);
+                    } else if (currentState == GrappleState.IN_RANGE) {
+                        batch.setColor(0.84f, 0.56f, 1.0f, 0.34f + 0.12f * pulse);
+                    } else {
+                        batch.setColor(0.68f, 0.40f, 0.96f, 0.24f + 0.10f * pulse);
+                    }
+                    float haloSize = drawSize * 1.38f;
+                    batch.draw(gemFrame, centerPos.x - haloSize * 0.5f, centerPos.y + bobY - haloSize * 0.5f, haloSize, haloSize);
+                    batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+                }
+
+                if (recentlyUsed) {
+                    batch.setColor(0.42f, 0.45f, 0.54f, 0.48f);
+                } else if (currentState == GrappleState.ACTIVE) {
+                    batch.setColor(0.88f, 1.0f, 0.94f, 1.0f);
+                } else if (targeted) {
+                    batch.setColor(1.0f, 0.96f, 1.0f, 1.0f);
+                } else {
+                    batch.setColor(Color.WHITE);
+                }
+                batch.draw(gemFrame, centerPos.x - drawSize * 0.5f, centerPos.y + bobY - drawSize * 0.5f, drawSize, drawSize);
+                batch.setColor(prevBatchColor);
+                return;
             }
+        }
+
+        if (blockTexture == null) {
+            batch.setColor(prevBatchColor);
+            return;
         }
 
         // Subtle ambient glow halo around the anchor node
@@ -243,7 +305,7 @@ public class GrapplePoint extends GameObject {
             batch.setColor(1f, 1f, 1f, 0.92f);
         }
         batch.draw(blockTexture, centerPos.x - pipW * 0.5f, centerPos.y - pipH * 0.5f, pipW, pipH);
-        batch.setColor(Color.WHITE);
+        batch.setColor(prevBatchColor);
     }
 
     private static void drawPartialRing(
