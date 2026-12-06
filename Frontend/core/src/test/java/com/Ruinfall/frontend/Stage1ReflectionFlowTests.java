@@ -11,6 +11,7 @@ import com.Ruinfall.frontend.objects.enemies.WaveMantis;
 import com.Ruinfall.frontend.states.SwingState;
 import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.StalactiteFactory;
+import com.Ruinfall.frontend.visuals.PrologueCutsceneRenderer;
 import com.Ruinfall.frontend.world.LushCaveStage;
 import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Gdx;
@@ -49,6 +50,7 @@ public class Stage1ReflectionFlowTests {
         testBombsGatingPreservesAmmo();
         testDebugCheatDashToggleGated();
         testHeadlessAudioNoOpSafety();
+        testPrologueCutsceneFlowAndSkip();
     }
 
     private static void testPickaxeUnlockAndRoom6Discovery() {
@@ -638,6 +640,60 @@ public class Stage1ReflectionFlowTests {
         assets.updateMusicVolume();
         assets.stopMusic();
         System.out.println("[PASS] testHeadlessAudioNoOpSafety");
+    }
+
+    private static void testPrologueCutsceneFlowAndSkip() {
+        PrologueCutsceneRenderer cutscene = new PrologueCutsceneRenderer();
+        assertEqual(0, cutscene.getCurrentSlide(), 0.0f, "Fresh PrologueCutsceneRenderer starts at slide 0");
+        assertTrue(!cutscene.isFinished(), "Fresh PrologueCutsceneRenderer is not finished");
+
+        // Headless render safety (no GL context)
+        cutscene.render(null, 1280, 720);
+
+        final int[] blipCount = {0};
+        Runnable onBlip = () -> blipCount[0]++;
+
+        // Walk cleanly through all 5 slides: let fade-in & typewriter type, then advance & fade-out
+        for (int slide = 0; slide < PrologueCutsceneRenderer.SLIDE_COUNT; slide++) {
+            assertEqual(slide, cutscene.getCurrentSlide(), 0.0f, "Cutscene is on expected slide " + slide);
+            assertTrue(!cutscene.isFinished(), "Cutscene not yet finished on slide " + slide);
+
+            // Step through fade-in + partial typewriter reveal
+            for (int f = 0; f < 60; f++) {
+                boolean done = cutscene.update(1.0f / 60.0f, false, false, onBlip);
+                assertTrue(!done, "Cutscene should not finish mid-slide " + slide);
+            }
+            // First advance snaps full slide text if still typing; second advance starts fade-out
+            cutscene.update(1.0f / 60.0f, true, false, onBlip);
+            cutscene.update(1.0f / 60.0f, true, false, onBlip);
+
+            // Step through fade-out transition into next slide (or completion on last slide)
+            boolean completedOnFinal = false;
+            for (int f = 0; f < 45; f++) {
+                if (cutscene.update(1.0f / 60.0f, false, false, onBlip)) {
+                    completedOnFinal = true;
+                    break;
+                }
+            }
+            if (slide == PrologueCutsceneRenderer.SLIDE_COUNT - 1) {
+                assertTrue(completedOnFinal && cutscene.isFinished(),
+                        "Cutscene finishes cleanly after final slide fade-out");
+            } else {
+                assertTrue(!completedOnFinal && !cutscene.isFinished(),
+                        "Cutscene transitions to next slide rather than finishing early");
+            }
+        }
+        assertTrue(blipCount[0] > 0, "Typewriter narration triggers onTextBlip callback");
+
+        // Reset + immediate skip
+        cutscene.reset();
+        assertEqual(0, cutscene.getCurrentSlide(), 0.0f, "reset() returns to slide 0");
+        assertTrue(!cutscene.isFinished(), "reset() clears finished state");
+        boolean skipped = cutscene.update(1.0f / 60.0f, false, true, onBlip);
+        assertTrue(skipped && cutscene.isFinished(), "skipPressed = true immediately finishes the cutscene");
+
+        cutscene.dispose();
+        System.out.println("[PASS] testPrologueCutsceneFlowAndSkip");
     }
 
     private static boolean hasSolidFloorAt(List<SolidBlock> blocks, float x, float y, float tol) {

@@ -40,6 +40,7 @@ import com.Ruinfall.frontend.visuals.MenuOverlayRenderer;
 import com.Ruinfall.frontend.visuals.ParticleSystem;
 import com.Ruinfall.frontend.visuals.PlayerVisuals;
 import com.Ruinfall.frontend.visuals.ProceduralTextures;
+import com.Ruinfall.frontend.visuals.PrologueCutsceneRenderer;
 import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
 import com.Ruinfall.frontend.visuals.TutorialFrogRenderer;
 import com.Ruinfall.frontend.visuals.VfxManager;
@@ -73,6 +74,7 @@ public class Main extends ApplicationAdapter {
     public enum AppState {
         TITLE_SCREEN,
         MAIN_MENU,
+        PROLOGUE_CUTSCENE,
         PLAYING
     }
 
@@ -106,6 +108,7 @@ public class Main extends ApplicationAdapter {
     private float visualTime = 0f;
     private GameHUD gameHud;
     private MenuOverlayRenderer menuRenderer;
+    private PrologueCutsceneRenderer prologueCutscene;
     private BackendApiClient apiClient;
     private final PlayerSession playerSession = new PlayerSession();
     private final LevelTimer levelTimer = new LevelTimer();
@@ -158,6 +161,7 @@ public class Main extends ApplicationAdapter {
     private final Map<Stalactite, Float> arenaStalactiteRespawnTimers = new HashMap<>();
 
     private AppState appState = AppState.TITLE_SCREEN;
+    private boolean hasSeenPrologue = false;
     private boolean isPaused = false;
     private boolean isLevelComplete = false;
     private boolean pendingStage1Complete = false;
@@ -219,6 +223,7 @@ public class Main extends ApplicationAdapter {
         tutorialFrogs = new TutorialFrogRenderer(hintRenderer);
         gameHud = new GameHUD();
         menuRenderer = new MenuOverlayRenderer();
+        prologueCutscene = new PrologueCutsceneRenderer();
         apiClient = new BackendApiClient();
         menuRenderer.configureOnlineServices(apiClient, playerSession);
         if (Gdx.input != null) {
@@ -335,6 +340,20 @@ public class Main extends ApplicationAdapter {
         levelTimer.resetStopped();
         menuRenderer.resetMainMenuState();
         AssetManager.getInstance().playMusic("bgm_menu");
+    }
+
+    public void enterPrologueCutscene() {
+        appState = AppState.PROLOGUE_CUTSCENE;
+        isPaused = false;
+        isLevelComplete = false;
+        pendingStage1Complete = false;
+        pendingStage1CompleteTimer = 0f;
+        leaderboardRequestSeq++;
+        levelTimer.resetStopped();
+        if (prologueCutscene != null) {
+            prologueCutscene.reset();
+        }
+        AssetManager.getInstance().playMusic("bgm_prologue");
     }
 
     private void setupMenuBackdrop() {
@@ -893,6 +912,10 @@ public class Main extends ApplicationAdapter {
             renderMenuState(dt);
             return;
         }
+        if (appState == AppState.PROLOGUE_CUTSCENE) {
+            renderPrologueCutscene(dt);
+            return;
+        }
 
         // Quick stage-selection hotkeys for testing both stages seamlessly
         if (DEBUG_CHEATS_ENABLED && !isLevelComplete && !menuRenderer.isAwaitingKeybind()) {
@@ -1101,6 +1124,23 @@ public class Main extends ApplicationAdapter {
         handleMenuAction(action);
     }
 
+    private void renderPrologueCutscene(float dt) {
+        boolean advancePressed = Gdx.input.isKeyJustPressed(Input.Keys.SPACE)
+                || Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
+                || Gdx.input.isKeyJustPressed(Input.Keys.Z);
+        boolean skipPressed = Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE);
+
+        boolean finished = prologueCutscene.update(dt, advancePressed, skipPressed,
+                () -> AssetManager.getInstance().playSound("sfx_text_blip", 0.55f));
+
+        ScreenUtils.clear(0f, 0f, 0f, 1f);
+        prologueCutscene.render(batch, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+
+        if (finished) {
+            enterStage1LushCave();
+        }
+    }
+
     private void openLevelCompleteOverlay(String levelId, String levelTitle, boolean hasNextLevel) {
         if (isLevelComplete) {
             return;
@@ -1170,7 +1210,12 @@ public class Main extends ApplicationAdapter {
                 menuRenderer.resetMainMenuState();
                 break;
             case START_STAGE_1:
-                enterStage1LushCave();
+                if (!hasSeenPrologue) {
+                    hasSeenPrologue = true;
+                    enterPrologueCutscene();
+                } else {
+                    enterStage1LushCave();
+                }
                 break;
             case START_STAGE_2:
             case NEXT_LEVEL:
@@ -2698,6 +2743,9 @@ public class Main extends ApplicationAdapter {
         }
         if (menuRenderer != null) {
             menuRenderer.dispose();
+        }
+        if (prologueCutscene != null) {
+            prologueCutscene.dispose();
         }
         AssetManager.getInstance().dispose();
         ProceduralTextures.dispose();

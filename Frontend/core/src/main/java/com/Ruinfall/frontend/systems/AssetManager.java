@@ -1588,10 +1588,12 @@ public class AssetManager {
         "sfx_hurt",
         "sfx_dead",
         "sfx_boss_roar",
-        "sfx_menu_click"
+        "sfx_menu_click",
+        "sfx_text_blip"
     };
 
     private static final String[] BGM_KEYS = {
+        "bgm_prologue",
         "bgm_lush_cave",
         "bgm_boss",
         "bgm_menu"
