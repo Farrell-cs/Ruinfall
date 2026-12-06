@@ -13,7 +13,7 @@ import com.badlogic.gdx.math.Matrix4;
  * Undertale-style opening prologue cutscene explaining how the explorer fell into the Lush Cave
  * and lost their pickaxe before discovering it again in Room 6.
  *
- * <p>All 5 sepia-monochrome pixel-art panels are generated purely programmatically via LibGDX
+ * <p>All 5 sunlit sepia-and-emerald pixel-art panels are generated purely programmatically via LibGDX
  * {@link Pixmap} with {@link Texture.TextureFilter#Nearest} filtering. Fully headless-safe when
  * {@code Gdx.graphics == null}.
  */
@@ -27,20 +27,29 @@ public class PrologueCutsceneRenderer {
     private static final int PAN_PANEL_H = 180;
 
     private static final float CHARS_PER_SECOND = 28.0f;
-    private static final float FADE_IN_DURATION = 0.55f;
+    private static final float FADE_IN_DURATION = 0.35f;
     private static final float FADE_OUT_DURATION = 0.50f;
     private static final float PAN_DURATION = 4.20f;
 
-    // Warm sepia/amber Undertale monochrome palette
-    private static final Color PAL_BLACK  = new Color(0x000000ff);
-    private static final Color PAL_UMBER  = new Color(0x120a05ff);
-    private static final Color PAL_BROWN  = new Color(0x381e10ff);
-    private static final Color PAL_BRONZE = new Color(0x7a4420ff);
-    private static final Color PAL_AMBER  = new Color(0xc87e36ff);
-    private static final Color PAL_GOLD   = new Color(0xf5cd78ff);
+    // Warm sunlit sepia/amber palette lifted for luminous readability
+    private static final Color PAL_BACKDROP     = new Color(0x1d1410ff);
+    private static final Color PAL_UMBER        = new Color(0x281811ff);
+    private static final Color PAL_BROWN        = new Color(0x5c3721ff);
+    private static final Color PAL_BRONZE       = new Color(0xad6a36ff);
+    private static final Color PAL_AMBER        = new Color(0xe8a84eff);
+    private static final Color PAL_GOLD         = new Color(0xfff1b8ff);
 
-    private static final Color TEXT_SHADOW = new Color(0.05f, 0.02f, 0.01f, 0.92f);
-    private static final Color FOOTER_BASE = new Color(0.58f, 0.42f, 0.25f, 0.72f);
+    // Harmonized luminous emerald-aqua accents connecting to Stage 1 Lush Caves
+    private static final Color PAL_EMERALD_DEEP = new Color(0x236b5eff);
+    private static final Color PAL_EMERALD      = new Color(0x5cf2c8ff);
+    private static final Color PAL_AQUA_BRIGHT  = new Color(0xa8ffeaff);
+
+    // Frame & typography colors
+    private static final Color FRAME_GOLD       = new Color(0xf0be64ff);
+    private static final Color FRAME_RIVET      = new Color(0xfff1b8ff);
+    private static final Color TEXT_IVORY       = new Color(0xfff8e6ff);
+    private static final Color TEXT_SHADOW      = new Color(0.08f, 0.04f, 0.02f, 0.94f);
+    private static final Color FOOTER_BASE      = new Color(0.84f, 0.72f, 0.54f, 0.85f);
 
     private static final String[] SLIDE_TEXTS = {
             "LONG AGO, AN ANCIENT RUIN SLEPT\nBENEATH THE EMERALD PEAKS.",
@@ -73,6 +82,7 @@ public class PrologueCutsceneRenderer {
     private boolean visualsLoaded = false;
     private Texture[] slideTextures;
     private TextureRegion panRegion;
+    private Texture ambientGlowTexture;
     private Texture whitePixel;
     private PixelArtFont font;
 
@@ -85,7 +95,7 @@ public class PrologueCutsceneRenderer {
     }
 
     /**
-     * Resets the cutscene back to Slide 0, character 0, fading in from pure black.
+     * Resets the cutscene back to Slide 0, character 0, fading in over the warm twilight backdrop.
      */
     public void reset() {
         phase = Phase.FADE_IN;
@@ -220,7 +230,8 @@ public class PrologueCutsceneRenderer {
     }
 
     /**
-     * Renders the black backdrop, framed sepia pixel-art panel, typewriter narration, and footer prompt.
+     * Renders the warm twilight-umber backdrop, ambient glow, framed pixel-art panel,
+     * typewriter narration, and footer prompt.
      */
     public void render(SpriteBatch batch, int screenW, int screenH) {
         if (batch == null || screenW <= 0 || screenH <= 0 || Gdx.graphics == null) {
@@ -235,8 +246,8 @@ public class PrologueCutsceneRenderer {
         batch.setProjectionMatrix(screenProjection);
         batch.begin();
 
-        // Pure #000000 black screen backdrop
-        batch.setColor(PAL_BLACK);
+        // Warm, atmospheric twilight-umber backdrop (#1d1410) instead of harsh pitch-black
+        batch.setColor(PAL_BACKDROP);
         batch.draw(whitePixel, 0, 0, screenW, screenH);
 
         // Compute crisp integer-friendly pixel scale for the 160x90 illustration panel
@@ -249,18 +260,32 @@ public class PrologueCutsceneRenderer {
         float panelY = Math.round(screenH * 0.40f);
 
         float alpha = MathUtils.clamp(fadeAlpha, 0f, 1f);
+
+        // Subtle warm amber-gold ambient glow behind the centered illustration frame
+        if (ambientGlowTexture != null) {
+            float glowPulse = 0.90f + 0.10f * MathUtils.sin(animTime * 1.8f);
+            float glowAlpha = (0.35f + 0.65f * alpha) * glowPulse;
+            float glowW = drawW * 1.55f;
+            float glowH = drawH * 1.75f;
+            float glowX = panelX + (drawW - glowW) * 0.5f;
+            float glowY = panelY + (drawH - glowH) * 0.5f;
+            batch.setColor(1f, 1f, 1f, glowAlpha);
+            batch.draw(ambientGlowTexture, glowX, glowY, glowW, glowH);
+        }
+
         if (alpha > 0.001f) {
-            // Crisp 2px outer #c87e36 border + inner #120a05 matte border
-            float borderOuter = 2f;
+            // Bright warm-gold outer frame (#f0be64) + inner umber matte border (#281811) + corner rivets (#fff1b8)
+            float borderOuter = Math.max(2f, Math.min(4f, panelScale));
             float borderInner = 2f;
             float totalBorder = borderOuter + borderInner;
 
-            batch.setColor(PAL_AMBER.r, PAL_AMBER.g, PAL_AMBER.b, alpha);
-            batch.draw(whitePixel,
-                    panelX - totalBorder,
-                    panelY - totalBorder,
-                    drawW + totalBorder * 2f,
-                    drawH + totalBorder * 2f);
+            float frameX = panelX - totalBorder;
+            float frameY = panelY - totalBorder;
+            float frameW = drawW + totalBorder * 2f;
+            float frameH = drawH + totalBorder * 2f;
+
+            batch.setColor(FRAME_GOLD.r, FRAME_GOLD.g, FRAME_GOLD.b, alpha);
+            batch.draw(whitePixel, frameX, frameY, frameW, frameH);
 
             batch.setColor(PAL_UMBER.r, PAL_UMBER.g, PAL_UMBER.b, alpha);
             batch.draw(whitePixel,
@@ -268,6 +293,14 @@ public class PrologueCutsceneRenderer {
                     panelY - borderInner,
                     drawW + borderInner * 2f,
                     drawH + borderInner * 2f);
+
+            // Crisp cream-gold corner rivets on the four corners of the frame
+            float rivetSize = Math.max(2f, borderOuter);
+            batch.setColor(FRAME_RIVET.r, FRAME_RIVET.g, FRAME_RIVET.b, alpha);
+            batch.draw(whitePixel, frameX, frameY, rivetSize, rivetSize);
+            batch.draw(whitePixel, frameX + frameW - rivetSize, frameY, rivetSize, rivetSize);
+            batch.draw(whitePixel, frameX, frameY + frameH - rivetSize, rivetSize, rivetSize);
+            batch.draw(whitePixel, frameX + frameW - rivetSize, frameY + frameH - rivetSize, rivetSize, rivetSize);
 
             // Illustration panel
             batch.setColor(1f, 1f, 1f, alpha);
@@ -287,14 +320,15 @@ public class PrologueCutsceneRenderer {
             renderNarrationText(batch, screenW, panelY, alpha);
         }
 
-        // Subtle dim footer prompt
+        // Readable warm footer prompt with subtle drop shadow
         float footerScale = Math.max(1f, Math.min(2f, screenW / 640f));
-        float footerPulse = 0.80f + 0.20f * MathUtils.sin(animTime * 2.8f);
+        float footerPulse = 0.85f + 0.15f * MathUtils.sin(animTime * 2.8f);
         float footerW = font.measureWidth(FOOTER_PROMPT, footerScale);
         float footerX = (screenW - footerW) * 0.5f;
         float footerY = Math.max(18f, screenH * 0.055f);
         tempColor.set(FOOTER_BASE.r, FOOTER_BASE.g, FOOTER_BASE.b, FOOTER_BASE.a * footerPulse);
-        font.draw(batch, FOOTER_PROMPT, footerX, footerY, footerScale, tempColor);
+        tempShadow.set(TEXT_SHADOW.r, TEXT_SHADOW.g, TEXT_SHADOW.b, TEXT_SHADOW.a * 0.75f * footerPulse);
+        font.drawWithShadow(batch, FOOTER_PROMPT, footerX, footerY, footerScale, tempColor, tempShadow);
 
         batch.setColor(Color.WHITE);
         batch.end();
@@ -321,7 +355,8 @@ public class PrologueCutsceneRenderer {
         float line1X = (screenW - font.measureWidth(fullLine1, textScale)) * 0.5f;
         float line2X = (screenW - font.measureWidth(fullLine2, textScale)) * 0.5f;
 
-        tempColor.set(PAL_GOLD.r, PAL_GOLD.g, PAL_GOLD.b, alpha);
+        // Crisp bright warm-ivory narration (#fff8e6) with 1px dark drop shadow
+        tempColor.set(TEXT_IVORY.r, TEXT_IVORY.g, TEXT_IVORY.b, alpha);
         tempShadow.set(TEXT_SHADOW.r, TEXT_SHADOW.g, TEXT_SHADOW.b, TEXT_SHADOW.a * alpha);
 
         if (!visLine1.isEmpty()) {
@@ -333,13 +368,14 @@ public class PrologueCutsceneRenderer {
 
         // Subtle blinking continue caret once the current slide text has finished typing
         if (phase == Phase.SHOWING && revealedChars >= fullText.length()) {
-            float blink = 0.45f + 0.55f * MathUtils.sin(animTime * 5.0f);
+            float blink = 0.50f + 0.50f * MathUtils.sin(animTime * 5.0f);
             String caret = "v";
             float caretScale = Math.max(1f, textScale - 1f);
             float caretX = (screenW - font.measureWidth(caret, caretScale)) * 0.5f;
             float caretY = topBaselineY - lineSpacing * 2.0f;
-            tempColor.set(PAL_AMBER.r, PAL_AMBER.g, PAL_AMBER.b, alpha * blink);
-            font.draw(batch, caret, caretX, caretY, caretScale, tempColor);
+            tempColor.set(PAL_GOLD.r, PAL_GOLD.g, PAL_GOLD.b, alpha * blink);
+            tempShadow.set(TEXT_SHADOW.r, TEXT_SHADOW.g, TEXT_SHADOW.b, TEXT_SHADOW.a * alpha * blink);
+            font.drawWithShadow(batch, caret, caretX, caretY, caretScale, tempColor, tempShadow);
         }
     }
 
@@ -355,6 +391,8 @@ public class PrologueCutsceneRenderer {
         whitePixel = new Texture(wp);
         whitePixel.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         wp.dispose();
+
+        ambientGlowTexture = buildAmbientGlowTexture();
 
         slideTextures = new Texture[SLIDE_COUNT];
         slideTextures[0] = buildSlide1EmeraldPeaks();
@@ -376,6 +414,10 @@ public class PrologueCutsceneRenderer {
                 }
             }
             slideTextures = null;
+        }
+        if (ambientGlowTexture != null) {
+            ambientGlowTexture.dispose();
+            ambientGlowTexture = null;
         }
         if (whitePixel != null) {
             whitePixel.dispose();
@@ -401,18 +443,61 @@ public class PrologueCutsceneRenderer {
     }
 
     /**
+     * Generates a soft, warm amber-gold pixel-art radial ambient glow halo rendered behind
+     * the centered illustration frame so the prologue screen feels luminous and inviting.
+     */
+    private static Texture buildAmbientGlowTexture() {
+        int w = 96;
+        int h = 54;
+        Pixmap pm = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+        pm.setColor(0f, 0f, 0f, 0f);
+        pm.fill();
+
+        float cx = (w - 1) * 0.5f;
+        float cy = (h - 1) * 0.5f;
+        for (int y = 0; y < h; y++) {
+            float ny = (y - cy) / cy;
+            for (int x = 0; x < w; x++) {
+                float nx = (x - cx) / cx;
+                float dist = (float) Math.sqrt(nx * nx + ny * ny);
+                if (dist >= 1.0f) {
+                    continue;
+                }
+                float falloff = 1.0f - dist;
+                float intensity = falloff * falloff;
+                // Quantize into clean pixel-art luminance bands
+                float bandAlpha = Math.round(intensity * 6f) / 6f * 0.34f;
+                if (bandAlpha > 0.01f) {
+                    float r = MathUtils.lerp(PAL_BRONZE.r, PAL_AMBER.r, falloff);
+                    float g = MathUtils.lerp(PAL_BRONZE.g, PAL_AMBER.g, falloff);
+                    float b = MathUtils.lerp(PAL_BRONZE.b, PAL_AMBER.b, falloff);
+                    pm.setColor(r, g, b, bandAlpha);
+                    pm.drawPixel(x, y);
+                }
+            }
+        }
+        return finalizePixmap(pm);
+    }
+
+    /**
      * Slide 1: "LONG AGO, AN ANCIENT RUIN SLEPT BENEATH THE EMERALD PEAKS."
-     * Mountain ridge silhouette with starry sky, ruined arch stones, and a glowing mossy sinkhole.
+     * Sunlit twilight mountain ridge with starry sky, ruined arch stones, and a glowing emerald-rimmed sinkhole.
      */
     private static Texture buildSlide1EmeraldPeaks() {
         Pixmap pm = new Pixmap(PANEL_W, PANEL_H, Pixmap.Format.RGBA8888);
         pm.setColor(PAL_UMBER);
         pm.fill();
 
-        // Subtle warm horizon dithering band
-        for (int y = 26; y < 56; y++) {
+        // Warm twilight horizon dithering band lifting the sky into copper-ochre glow
+        for (int y = 16; y < 56; y++) {
             for (int x = 0; x < PANEL_W; x++) {
-                if ((y > 40 && ((x + y) % 2 == 0)) || (y <= 40 && (x % 4 == 0 && y % 4 == 0))) {
+                if (y >= 42) {
+                    pm.setColor(((x + y) % 2 == 0) ? PAL_BRONZE : PAL_BROWN);
+                    pm.drawPixel(x, y);
+                } else if (y >= 28 && ((x + y) % 2 == 0)) {
+                    pm.setColor(PAL_BROWN);
+                    pm.drawPixel(x, y);
+                } else if (y < 28 && (x % 4 == 0 && y % 4 == 0)) {
                     pm.setColor(PAL_BROWN);
                     pm.drawPixel(x, y);
                 }
@@ -435,12 +520,12 @@ public class PrologueCutsceneRenderer {
                 pm.setColor(PAL_GOLD);
                 pm.drawPixel(s[0], s[1]);
             } else {
-                pm.setColor(PAL_AMBER);
+                pm.setColor(PAL_GOLD);
                 pm.drawPixel(s[0], s[1]);
             }
         }
 
-        // Far mountain range silhouette (#381e10 with #7a4420 sunlit western ridges)
+        // Far mountain range silhouette (#5c3721 with bright sunlit western ridges)
         for (int x = 0; x < PANEL_W; x++) {
             int ridgeY = 48
                     - (int) (18 * Math.exp(-Math.pow((x - 32) / 22.0, 2)))
@@ -450,19 +535,28 @@ public class PrologueCutsceneRenderer {
             pm.setColor(PAL_BROWN);
             pm.fillRectangle(x, ridgeY, 1, PANEL_H - ridgeY);
             if (x < 32 || (x > 58 && x < 82) || (x > 110 && x < 132)) {
+                pm.setColor(PAL_AMBER);
+                pm.drawPixel(x, ridgeY);
+                pm.setColor(PAL_BRONZE);
+                pm.drawPixel(x, ridgeY + 1);
+                pm.drawPixel(x, ridgeY + 2);
+            } else {
                 pm.setColor(PAL_BRONZE);
                 pm.drawPixel(x, ridgeY);
-                pm.drawPixel(x, ridgeY + 1);
             }
         }
 
         // Soft glowing light column rising from the mossy sinkhole at x=80
-        for (int y = 24; y < 74; y++) {
-            int halfSpread = 6 + (74 - y) / 4;
+        for (int y = 20; y < 74; y++) {
+            int halfSpread = 7 + (74 - y) / 4;
             for (int x = 80 - halfSpread; x <= 80 + halfSpread; x++) {
                 int dist = Math.abs(x - 80);
                 if (dist < halfSpread - 2 && ((x + y) % 3 == 0)) {
-                    pm.setColor(dist < 5 ? PAL_GOLD : PAL_AMBER);
+                    if (y > 54 && dist < 7 && ((x + y) % 6 == 0)) {
+                        pm.setColor(dist < 4 ? PAL_AQUA_BRIGHT : PAL_EMERALD);
+                    } else {
+                        pm.setColor(dist < 6 ? PAL_GOLD : PAL_AMBER);
+                    }
                     pm.drawPixel(x, y);
                 }
             }
@@ -482,11 +576,18 @@ public class PrologueCutsceneRenderer {
             }
             pm.setColor(PAL_UMBER);
             pm.fillRectangle(x, fgY, 1, PANEL_H - fgY);
+            pm.setColor(PAL_BROWN);
+            pm.fillRectangle(x, fgY + 1, 1, 4);
             pm.setColor(PAL_BRONZE);
             pm.drawPixel(x, fgY);
             if (x % 3 == 0) {
                 pm.setColor(PAL_AMBER);
                 pm.drawPixel(x, fgY);
+            }
+            // Subtle emerald moss flecks near the sinkhole basin
+            if (x >= 56 && x <= 104 && x % 7 == 0) {
+                pm.setColor(PAL_EMERALD);
+                pm.drawPixel(x, fgY + 1);
             }
         }
 
@@ -494,24 +595,30 @@ public class PrologueCutsceneRenderer {
         drawRuinPillar(pm, 52, 54, 7, 18);
         drawRuinPillar(pm, 101, 52, 7, 20);
 
-        // Glowing mossy sinkhole mouth (center ellipse)
-        pm.setColor(PAL_BLACK);
+        // Glowing mossy sinkhole mouth (center ellipse) with luminous emerald-aqua rim
+        pm.setColor(PAL_UMBER);
         pm.fillCircle(80, 77, 13);
-        pm.setColor(PAL_AMBER);
+        pm.setColor(PAL_EMERALD_DEEP);
+        pm.fillCircle(80, 78, 9);
         for (int x = 67; x <= 93; x++) {
             int dy = (int) Math.sqrt(Math.max(0, 169 - (x - 80) * (x - 80)));
+            pm.setColor(PAL_EMERALD);
             pm.drawPixel(x, 77 - dy / 2);
+            if (x % 2 == 0) {
+                pm.setColor(PAL_AQUA_BRIGHT);
+                pm.drawPixel(x, 76 - dy / 2);
+            }
         }
         pm.setColor(PAL_GOLD);
         for (int x = 72; x <= 88; x += 2) {
-            pm.drawPixel(x, 71);
+            pm.drawPixel(x, 70);
         }
 
-        // Rising luminous spores
-        int[][] motes = {{76, 62}, {83, 56}, {79, 48}, {86, 64}, {73, 53}, {81, 39}};
-        pm.setColor(PAL_GOLD);
-        for (int[] m : motes) {
-            pm.drawPixel(m[0], m[1]);
+        // Rising luminous spores (blended gold & emerald-aqua)
+        int[][] motes = {{76, 62}, {83, 56}, {79, 48}, {86, 64}, {73, 53}, {81, 39}, {77, 32}, {84, 44}};
+        for (int i = 0; i < motes.length; i++) {
+            pm.setColor((i % 2 == 0) ? PAL_AQUA_BRIGHT : PAL_GOLD);
+            pm.drawPixel(motes[i][0], motes[i][1]);
         }
 
         return finalizePixmap(pm);
@@ -523,7 +630,7 @@ public class PrologueCutsceneRenderer {
         pm.setColor(PAL_BRONZE);
         pm.fillRectangle(x, y, 2, h);
         pm.fillRectangle(x - 1, y, w + 2, 2);
-        pm.setColor(PAL_AMBER);
+        pm.setColor(PAL_GOLD);
         pm.drawPixel(x, y);
         pm.drawPixel(x + 1, y);
         pm.setColor(PAL_UMBER);
@@ -533,29 +640,58 @@ public class PrologueCutsceneRenderer {
 
     /**
      * Slide 2: "TREMORS BEGAN TO ECHO FROM DEEP WITHIN THE HOLLOWS."
-     * Explorer standing at the mossy cliff rim holding their pickaxe, peering into the sinkhole.
+     * Explorer standing at the mossy cliff rim holding their gleaming pickaxe, peering into the glowing sinkhole.
      */
     private static Texture buildSlide2CliffTremors() {
         Pixmap pm = new Pixmap(PANEL_W, PANEL_H, Pixmap.Format.RGBA8888);
         pm.setColor(PAL_UMBER);
         pm.fill();
 
-        // Subtle atmospheric backdrop & distant cavern wall on the far right
+        // Warm atmospheric sky dithering so the upper half is luminous and readable
+        for (int y = 0; y < 56; y++) {
+            for (int x = 0; x < 130; x++) {
+                if (y < 28 && ((x + y) % 2 == 0)) {
+                    pm.setColor(PAL_BROWN);
+                    pm.drawPixel(x, y);
+                } else if (y >= 28 && ((x + y) % 3 == 0)) {
+                    pm.setColor(PAL_BROWN);
+                    pm.drawPixel(x, y);
+                }
+            }
+        }
+
+        // Distant cavern wall on the far right
         for (int y = 0; y < PANEL_H; y++) {
             int wallX = 132 - (int) (8 * Math.sin(y * 0.08));
             pm.setColor(PAL_BROWN);
             pm.fillRectangle(wallX, y, PANEL_W - wallX, 1);
             pm.setColor(PAL_BRONZE);
             pm.drawPixel(wallX, y);
+            pm.drawPixel(wallX + 1, y);
+            if (y < 48) {
+                pm.setColor(PAL_AMBER);
+                pm.drawPixel(wallX, y);
+            }
         }
 
-        // Deep dark abyss on the right half
-        pm.setColor(PAL_BLACK);
-        pm.fillRectangle(80, 48, 50, PANEL_H - 48);
+        // Trembling cavern hollow on the right half with deep emerald-aqua cavern aura
+        pm.setColor(PAL_UMBER);
+        pm.fillRectangle(80, 48, 52, PANEL_H - 48);
+        for (int y = 48; y < PANEL_H; y++) {
+            for (int x = 82; x < 128; x++) {
+                int dx = x - 104;
+                int dy = y - 82;
+                int distSq = dx * dx + dy * dy;
+                if (distSq < 580 && ((x + y) % 2 == 0)) {
+                    pm.setColor(distSq < 220 ? PAL_EMERALD : PAL_EMERALD_DEEP);
+                    pm.drawPixel(x, y);
+                }
+            }
+        }
 
-        // Echoing tremor waves rising from the hollow
+        // Echoing tremor waves rising from the hollow (harmonized emerald-aqua & sunlit gold)
         for (int r = 14; r <= 44; r += 10) {
-            pm.setColor(r <= 24 ? PAL_GOLD : PAL_AMBER);
+            pm.setColor(r == 14 ? PAL_AQUA_BRIGHT : (r == 24 ? PAL_EMERALD : (r == 34 ? PAL_GOLD : PAL_AMBER)));
             for (int deg = 210; deg <= 330; deg += 4) {
                 float rad = deg * MathUtils.degreesToRadians;
                 int rx = 104 + Math.round(MathUtils.cos(rad) * r);
@@ -586,11 +722,15 @@ public class PrologueCutsceneRenderer {
                 pm.setColor(PAL_GOLD);
                 pm.drawPixel(x, topY);
             }
+            if (x > 60 && x % 5 == 0) {
+                pm.setColor(PAL_EMERALD);
+                pm.drawPixel(x, topY + 1);
+            }
         }
         // Jagged cliff overhang drop-off
         for (int y = 58; y < PANEL_H; y++) {
             int edgeX = 83 - ((y - 58) / 4) + ((y * 5) % 3);
-            pm.setColor(PAL_BLACK);
+            pm.setColor(PAL_UMBER);
             pm.fillRectangle(edgeX, y, 86 - edgeX, 1);
             pm.setColor(PAL_BRONZE);
             pm.drawPixel(edgeX - 1, y);
@@ -602,16 +742,17 @@ public class PrologueCutsceneRenderer {
         drawVine(pm, 126, 6, 28);
         drawVine(pm, 132, 10, 20);
 
-        // Explorer standing on the rim (x=54, feet at y=52), peering right
+        // Explorer standing on the rim (x=56, feet at y=52), peering right
         drawStandingExplorerWithPickaxe(pm, 56, 52);
 
-        // Rising tremor pebbles & dust motes
-        pm.setColor(PAL_GOLD);
+        // Rising tremor pebbles & luminous motes
+        pm.setColor(PAL_AQUA_BRIGHT);
         pm.drawPixel(94, 46);
-        pm.drawPixel(108, 34);
         pm.drawPixel(115, 52);
+        pm.setColor(PAL_GOLD);
+        pm.drawPixel(108, 34);
         pm.drawPixel(88, 38);
-        pm.setColor(PAL_AMBER);
+        pm.setColor(PAL_EMERALD);
         pm.drawPixel(100, 26);
         pm.drawPixel(119, 41);
 
@@ -631,6 +772,7 @@ public class PrologueCutsceneRenderer {
         // Scarf trailing left
         pm.setColor(PAL_AMBER);
         pm.fillRectangle(cx - 9, feetY - 14, 5, 2);
+        pm.setColor(PAL_GOLD);
         pm.drawPixel(cx - 10, feetY - 13);
         // Hooded head leaning slightly forward
         pm.setColor(PAL_BRONZE);
@@ -646,29 +788,36 @@ public class PrologueCutsceneRenderer {
         // Pickaxe held diagonally in right hand
         pm.setColor(PAL_AMBER);
         pm.drawLine(cx + 3, feetY - 11, cx + 13, feetY - 21);
-        // Pickaxe curved head gleaming in gold
-        pm.setColor(PAL_GOLD);
+        // Diamond pickaxe curved head gleaming in emerald-aqua & bright aqua glint
+        pm.setColor(PAL_EMERALD);
         pm.drawLine(cx + 9, feetY - 23, cx + 15, feetY - 17);
         pm.drawPixel(cx + 8, feetY - 22);
         pm.drawPixel(cx + 16, feetY - 16);
-        pm.setColor(PAL_AMBER);
+        pm.setColor(PAL_AQUA_BRIGHT);
+        pm.drawPixel(cx + 11, feetY - 21);
         pm.drawPixel(cx + 12, feetY - 20);
+        pm.drawPixel(cx + 13, feetY - 19);
+        pm.setColor(PAL_GOLD);
+        pm.drawPixel(cx + 12, feetY - 22);
     }
 
     /**
      * Slide 3: "ONE MISSTEP ON THE CRUMBLING LEDGE..."
-     * Cracked cliff edge breaking apart, tumbling rocks and the pickaxe slipping into the abyss.
+     * Cracked cliff edge breaking apart, tumbling rocks and the diamond pickaxe slipping into the glowing abyss.
      */
     private static Texture buildSlide3CrumblingLedge() {
         Pixmap pm = new Pixmap(PANEL_W, PANEL_H, Pixmap.Format.RGBA8888);
-        pm.setColor(PAL_BLACK);
+        pm.setColor(PAL_UMBER);
         pm.fill();
 
-        // Dark umber background gradient toward top-left
-        for (int y = 0; y < 50; y++) {
-            for (int x = 0; x < 100; x++) {
-                if ((x + y) % 2 == 0) {
-                    pm.setColor(PAL_UMBER);
+        // Warm sunlit shaft from top-left and faint emerald cavern glow rising from lower-right
+        for (int y = 0; y < PANEL_H; y++) {
+            for (int x = 0; x < PANEL_W; x++) {
+                if (x + y < 95 && ((x + y) % 2 == 0)) {
+                    pm.setColor(x + y < 52 ? PAL_BRONZE : PAL_BROWN);
+                    pm.drawPixel(x, y);
+                } else if (x > 90 && y > 46 && ((x + y) % 3 == 0)) {
+                    pm.setColor(PAL_EMERALD_DEEP);
                     pm.drawPixel(x, y);
                 }
             }
@@ -708,6 +857,8 @@ public class PrologueCutsceneRenderer {
         pm.setColor(PAL_BRONZE);
         pm.drawLine(84, 10, 84, 24);
         pm.drawLine(110, 26, 110, 44);
+        pm.setColor(PAL_AMBER);
+        pm.drawLine(104, 12, 104, 22);
 
         // Tumbling explorer mid-fall (x=76, y=38), arms reaching back toward the ledge
         int ex = 76;
@@ -717,6 +868,7 @@ public class PrologueCutsceneRenderer {
         pm.fillRectangle(ex - 6, ey - 8, 12, 10);
         pm.setColor(PAL_AMBER);
         pm.fillRectangle(ex - 5, ey - 10, 7, 4);
+        pm.setColor(PAL_GOLD);
         pm.drawLine(ex - 7, ey - 9, ex - 12, ey - 14);
         // Reaching arms
         pm.setColor(PAL_AMBER);
@@ -732,23 +884,28 @@ public class PrologueCutsceneRenderer {
         pm.drawLine(ex + 2, ey + 4, ex + 7, ey + 10);
         pm.drawLine(ex - 1, ey + 4, ex + 2, ey + 11);
 
-        // Pickaxe slipping & spinning away into the abyss on the right (x=114, y=54)
+        // Diamond pickaxe slipping & spinning away into the abyss on the right (x=114, y=54)
         int px = 114;
         int py = 54;
         // Spin trail arc
-        pm.setColor(PAL_BRONZE);
+        pm.setColor(PAL_AMBER);
         pm.drawLine(px - 10, py - 10, px - 5, py - 6);
+        pm.setColor(PAL_EMERALD);
         pm.drawLine(px + 6, py - 8, px + 10, py - 3);
         // Handle
         pm.setColor(PAL_AMBER);
         pm.drawLine(px - 6, py + 6, px + 6, py - 6);
-        // Gleaming pickaxe head
-        pm.setColor(PAL_GOLD);
+        // Gleaming diamond pickaxe head (emerald-aqua + bright aqua-mint starburst)
+        pm.setColor(PAL_EMERALD);
         pm.drawLine(px + 1, py - 9, px + 9, py - 1);
         pm.drawPixel(px, py - 8);
         pm.drawPixel(px + 10, py);
+        pm.setColor(PAL_AQUA_BRIGHT);
+        pm.drawLine(px + 3, py - 8, px + 8, py - 3);
         // Starburst glint on pickaxe
+        pm.setColor(PAL_GOLD);
         pm.drawPixel(px + 6, py - 6);
+        pm.setColor(PAL_AQUA_BRIGHT);
         pm.drawPixel(px + 6, py - 10);
         pm.drawPixel(px + 6, py - 2);
         pm.drawPixel(px + 2, py - 6);
@@ -762,7 +919,7 @@ public class PrologueCutsceneRenderer {
         pm.fillRectangle(x, y, w, h);
         pm.setColor(PAL_BRONZE);
         pm.fillRectangle(x, y, w - 1, 2);
-        pm.setColor(PAL_AMBER);
+        pm.setColor(PAL_GOLD);
         pm.drawPixel(x + 1, y);
         pm.drawPixel(x + 2, y);
         pm.setColor(PAL_UMBER);
@@ -771,26 +928,29 @@ public class PrologueCutsceneRenderer {
 
     /**
      * Slide 4: "...AND THE CAVERN SWALLOWED THEM WHOLE."
-     * Tall 160x180 vertical cavern-shaft illustration that slowly pans downward (classic Undertale pan).
+     * Tall 160x180 vertical cavern-shaft illustration that slowly pans downward past glowing emerald crystals.
      */
     private static Texture buildSlide4CavernShaftPan() {
         Pixmap pm = new Pixmap(PANEL_W, PAN_PANEL_H, Pixmap.Format.RGBA8888);
-        pm.setColor(PAL_BLACK);
+        pm.setColor(PAL_UMBER);
         pm.fill();
 
-        // Top sunlit sinkhole opening & fading shaft light beam
-        for (int y = 0; y < 140; y++) {
-            int halfW = Math.max(4, 24 - y / 7);
+        // Top sunlit sinkhole opening & luminous shaft light beam reaching deep down the chasm
+        for (int y = 0; y < 168; y++) {
+            int halfW = Math.max(6, 26 - y / 8);
             for (int x = 80 - halfW; x <= 80 + halfW; x++) {
                 int d = Math.abs(x - 80);
-                if (y < 22) {
+                if (y < 26) {
                     pm.setColor(d < halfW - 6 ? PAL_GOLD : PAL_AMBER);
                     pm.drawPixel(x, y);
-                } else if (y < 60 && ((x + y) % 2 == 0)) {
+                } else if (y < 76 && ((x + y) % 2 == 0)) {
                     pm.setColor(d < halfW / 2 ? PAL_AMBER : PAL_BRONZE);
                     pm.drawPixel(x, y);
+                } else if (y < 130 && ((x + y) % 3 == 0) && d < halfW) {
+                    pm.setColor(d < halfW / 2 ? PAL_BRONZE : PAL_BROWN);
+                    pm.drawPixel(x, y);
                 } else if (((x + y) % 4 == 0) && d < halfW) {
-                    pm.setColor(PAL_BROWN);
+                    pm.setColor(PAL_EMERALD_DEEP);
                     pm.drawPixel(x, y);
                 }
             }
@@ -812,11 +972,11 @@ public class PrologueCutsceneRenderer {
             pm.setColor(PAL_UMBER);
             pm.fillRectangle(0, y, leftW, 1);
             pm.setColor(PAL_BROWN);
-            pm.fillRectangle(Math.max(0, leftW - 8), y, 8, 1);
+            pm.fillRectangle(Math.max(0, leftW - 10), y, 10, 1);
             pm.setColor(PAL_BRONZE);
             pm.drawPixel(leftW - 1, y);
             pm.drawPixel(leftW - 2, y);
-            if (y < 55) {
+            if (y < 70) {
                 pm.setColor(PAL_AMBER);
                 pm.drawPixel(leftW - 1, y);
             }
@@ -826,11 +986,11 @@ public class PrologueCutsceneRenderer {
             pm.setColor(PAL_UMBER);
             pm.fillRectangle(rx, y, rightW, 1);
             pm.setColor(PAL_BROWN);
-            pm.fillRectangle(rx, y, 8, 1);
+            pm.fillRectangle(rx, y, 10, 1);
             pm.setColor(PAL_BRONZE);
             pm.drawPixel(rx, y);
             pm.drawPixel(rx + 1, y);
-            if (y < 55) {
+            if (y < 70) {
                 pm.setColor(PAL_AMBER);
                 pm.drawPixel(rx, y);
             }
@@ -852,19 +1012,21 @@ public class PrologueCutsceneRenderer {
         drawStalactite(pm, 66, 138, 5, 13);
         drawStalactite(pm, 92, 140, 6, 14);
 
-        // Glowing crystal alcoves deep in the shaft (y = 100..172)
+        // Glowing emerald-aqua cavern crystals illuminating the shaft (y = 76..172)
+        drawCrystalCluster(pm, 118, 82, false);
         drawCrystalCluster(pm, 38, 108, true);
-        drawCrystalCluster(pm, 122, 122, false);
+        drawCrystalCluster(pm, 122, 124, false);
         drawCrystalCluster(pm, 26, 156, true);
         drawCrystalCluster(pm, 132, 162, false);
 
-        // Tiny falling silhouette & pebbles in the shaft
+        // Tiny falling silhouette & luminous pebbles in the shaft
         pm.setColor(PAL_AMBER);
         pm.fillRectangle(78, 86, 4, 5);
         pm.setColor(PAL_GOLD);
         pm.drawPixel(79, 87);
         pm.drawPixel(72, 74);
         pm.drawPixel(87, 96);
+        pm.setColor(PAL_AQUA_BRIGHT);
         pm.drawPixel(82, 148);
         pm.drawPixel(74, 162);
 
@@ -879,7 +1041,7 @@ public class PrologueCutsceneRenderer {
                 pm.setColor(i % 3 == 0 ? PAL_AMBER : PAL_BRONZE);
                 pm.drawPixel(vx, vy);
                 if (i % 5 == 2 && vx + 1 < pm.getWidth()) {
-                    pm.setColor(PAL_BRONZE);
+                    pm.setColor(i % 10 == 2 ? PAL_EMERALD : PAL_BRONZE);
                     pm.drawPixel(vx + 1, vy);
                 }
             }
@@ -904,48 +1066,66 @@ public class PrologueCutsceneRenderer {
 
     private static void drawCrystalCluster(Pixmap pm, int cx, int cy, boolean pointRight) {
         int dir = pointRight ? 1 : -1;
-        // Soft dithered aura
-        for (int dy = -8; dy <= 8; dy++) {
-            for (int dx = -8; dx <= 8; dx++) {
-                if (dx * dx + dy * dy <= 64 && ((dx + dy) & 1) == 0) {
+        // Soft luminous emerald-aqua dithered aura
+        for (int dy = -9; dy <= 9; dy++) {
+            for (int dx = -9; dx <= 9; dx++) {
+                int distSq = dx * dx + dy * dy;
+                if (distSq <= 81 && ((dx + dy) & 1) == 0) {
                     int px = cx + dx;
                     int py = cy + dy;
                     if (px >= 0 && px < pm.getWidth() && py >= 0 && py < pm.getHeight()) {
-                        pm.setColor(PAL_BRONZE);
+                        pm.setColor(distSq <= 25 ? PAL_EMERALD : PAL_EMERALD_DEEP);
                         pm.drawPixel(px, py);
                     }
                 }
             }
         }
-        // Main crystal shard
-        pm.setColor(PAL_AMBER);
+        // Main glowing crystal shards
+        pm.setColor(PAL_EMERALD);
         pm.drawLine(cx, cy, cx + dir * 7, cy - 4);
         pm.drawLine(cx, cy + 1, cx + dir * 7, cy - 3);
         pm.drawLine(cx, cy + 2, cx + dir * 6, cy + 4);
-        // Bright gold tips
-        pm.setColor(PAL_GOLD);
+        // Bright aqua-mint & sunlit specular tips
+        pm.setColor(PAL_AQUA_BRIGHT);
         pm.drawPixel(cx + dir * 7, cy - 4);
         pm.drawPixel(cx + dir * 6, cy - 3);
         pm.drawPixel(cx + dir * 6, cy + 4);
+        pm.setColor(PAL_GOLD);
         pm.drawPixel(cx + dir * 4, cy - 1);
     }
 
     /**
      * Slide 5: "WITH THEIR PICKAXE LOST BELOW, ONLY ONE WAY REMAINS."
-     * Quiet underground cenote lake shimmer with ripples, explorer on the rocky bank, and tunnel ahead.
+     * Shimmering reflective cenote lake with ripples, explorer on the rocky bank, and glowing Lush Cave tunnel ahead.
      */
     private static Texture buildSlide5CenoteLake() {
         Pixmap pm = new Pixmap(PANEL_W, PANEL_H, Pixmap.Format.RGBA8888);
         pm.setColor(PAL_UMBER);
         pm.fill();
 
-        // Subtle overhead light shaft falling onto the cenote lake
+        // Warm cavern backdrop dithering so the chamber feels airy and bright
+        for (int y = 14; y < 58; y++) {
+            for (int x = 0; x < PANEL_W; x++) {
+                if ((x + y) % 3 == 0) {
+                    pm.setColor(PAL_BROWN);
+                    pm.drawPixel(x, y);
+                }
+            }
+        }
+
+        // Radiant overhead light shaft falling onto the cenote lake
         for (int y = 0; y < 60; y++) {
-            int halfW = 10 + y / 4;
+            int halfW = 12 + y / 4;
             for (int x = 80 - halfW; x <= 80 + halfW; x++) {
                 int d = Math.abs(x - 80);
-                if (d < halfW && ((x + y) % 3 == 0)) {
-                    pm.setColor(d < halfW / 2 ? PAL_AMBER : PAL_BRONZE);
+                if (d < halfW && ((x + y) % 2 == 0)) {
+                    if (d < halfW / 3) {
+                        pm.setColor(PAL_GOLD);
+                    } else if (d < (halfW * 2) / 3) {
+                        pm.setColor(PAL_AMBER);
+                    } else {
+                        pm.setColor(PAL_BRONZE);
+                    }
                     pm.drawPixel(x, y);
                 }
             }
@@ -954,10 +1134,12 @@ public class PrologueCutsceneRenderer {
         // Vaulted cavern ceiling & stalactites
         for (int x = 0; x < PANEL_W; x++) {
             int ceilH = 14 + (int) (10 * Math.pow((x - 80) / 80.0, 2)) + ((x * 5) % 3);
-            pm.setColor(PAL_BLACK);
+            pm.setColor(PAL_UMBER);
             pm.fillRectangle(x, 0, 1, ceilH);
             pm.setColor(PAL_BROWN);
             pm.drawPixel(x, ceilH);
+            pm.setColor(PAL_BRONZE);
+            pm.drawPixel(x, ceilH + 1);
         }
         drawStalactite(pm, 24, 16, 5, 13);
         drawStalactite(pm, 52, 13, 4, 10);
@@ -966,31 +1148,40 @@ public class PrologueCutsceneRenderer {
         drawVine(pm, 38, 14, 18);
         drawVine(pm, 122, 15, 22);
 
-        // Underground cenote lake surface (y = 58..89)
-        pm.setColor(PAL_BLACK);
+        // Shimmering reflective cenote lake water (y = 58..89) with deep emerald-aqua reflection
+        pm.setColor(PAL_UMBER);
         pm.fillRectangle(0, 58, PANEL_W, PANEL_H - 58);
         for (int y = 58; y < PANEL_H; y++) {
-            int rippleSpread = 16 + (y - 58);
+            for (int x = 0; x < PANEL_W; x++) {
+                if ((x + y) % 2 == 0) {
+                    pm.setColor(PAL_EMERALD_DEEP);
+                    pm.drawPixel(x, y);
+                }
+            }
+            int rippleSpread = 20 + (y - 58);
             for (int x = 80 - rippleSpread; x <= 80 + rippleSpread; x++) {
                 if (x >= 0 && x < PANEL_W && (y % 2 == 0)) {
                     int d = Math.abs(x - 80);
-                    if (d < 8 && (y % 4 == 0)) {
+                    if (d < 9 && (y % 4 == 0)) {
+                        pm.setColor(PAL_AQUA_BRIGHT);
+                        pm.drawPixel(x, y);
+                    } else if (d < 16 && ((x + y) % 3 == 0)) {
                         pm.setColor(PAL_GOLD);
                         pm.drawPixel(x, y);
                     } else if (d < rippleSpread - 4 && ((x + y * 3) % 4 == 0)) {
-                        pm.setColor(PAL_AMBER);
+                        pm.setColor(PAL_EMERALD);
                         pm.drawPixel(x, y);
                     } else if ((x + y) % 5 == 0) {
-                        pm.setColor(PAL_BRONZE);
+                        pm.setColor(PAL_AMBER);
                         pm.drawPixel(x, y);
                     }
                 }
             }
         }
 
-        // Concentric calm water ripples in the lake
-        for (int r = 10; r <= 28; r += 9) {
-            pm.setColor(r == 10 ? PAL_GOLD : PAL_AMBER);
+        // Concentric calm water ripples gleaming across the cenote
+        for (int r = 10; r <= 30; r += 10) {
+            pm.setColor(r == 10 ? PAL_AQUA_BRIGHT : (r == 20 ? PAL_GOLD : PAL_EMERALD));
             for (int x = 80 - r; x <= 80 + r; x += 2) {
                 pm.drawPixel(x, 66 + (r / 5));
             }
@@ -1018,26 +1209,36 @@ public class PrologueCutsceneRenderer {
         pm.fillRectangle(ex - 2, ey - 16, 5, 5);
         pm.setColor(PAL_AMBER);
         pm.fillRectangle(ex - 3, ey - 10, 2, 6);
+        pm.setColor(PAL_GOLD);
         pm.drawPixel(ex - 1, ey - 16);
         pm.drawPixel(ex, ey - 16);
-        pm.setColor(PAL_GOLD);
         pm.drawPixel(ex + 2, ey - 14);
 
-        // Right shore & faintly lit cavern tunnel archway ahead (the only way forward)
+        // Right shore & warmly lit cavern tunnel archway ahead (the only way forward into Lush Caves)
         for (int x = 114; x < PANEL_W; x++) {
             int bankY = 56 - Math.min(8, (x - 114) / 2);
             pm.setColor(PAL_BROWN);
             pm.fillRectangle(x, bankY, 1, PANEL_H - bankY);
             pm.setColor(PAL_BRONZE);
             pm.fillRectangle(x, bankY, 1, 2);
+            pm.setColor(PAL_AMBER);
+            pm.drawPixel(x, bankY);
         }
-        // Cavern tunnel entrance archway on right
-        pm.setColor(PAL_BLACK);
+        // Cavern tunnel entrance archway on right with welcoming emerald-aqua beckoning glow
+        pm.setColor(PAL_UMBER);
         pm.fillRectangle(132, 34, 18, 18);
         pm.fillCircle(141, 34, 9);
+        pm.setColor(PAL_EMERALD_DEEP);
+        pm.fillCircle(141, 39, 6);
         pm.setColor(PAL_AMBER);
         pm.drawCircle(141, 34, 9);
         pm.setColor(PAL_GOLD);
+        pm.drawPixel(141, 25);
+        pm.setColor(PAL_EMERALD);
+        pm.drawPixel(141, 38);
+        pm.drawPixel(139, 41);
+        pm.drawPixel(143, 41);
+        pm.setColor(PAL_AQUA_BRIGHT);
         pm.drawPixel(141, 40);
         pm.drawPixel(140, 42);
         pm.drawPixel(142, 42);
