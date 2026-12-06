@@ -36,6 +36,7 @@ public class MenuOverlayRenderer {
         OPEN_MAIN_MENU,
         START_STAGE_1,
         START_STAGE_2,
+        START_STAGE_3,
         NEXT_LEVEL,
         PLAY_AGAIN,
         RESUME,
@@ -628,12 +629,14 @@ public class MenuOverlayRenderer {
 
         if (mainView == MainView.LEVEL_SELECT) {
             String[] labels = {
-                "TUTORIAL: STAGE 1 - LUSH CAVERNS",
-                "BOSS FIGHT: STAGE 2 - FAKE DRAGON",
+                "STAGE 1: LUSH CAVERNS",
+                "STAGE 2: OBSIDIAN DESCENT",
+                "STAGE 3: CRYSTAL CAVE (EOCAECILIA)",
                 "BACK"
             };
             Texture[] icons = {
                 MenuPixelTextures.stage1Icon,
+                MenuPixelTextures.stage2Icon,
                 MenuPixelTextures.stage2Icon,
                 null
             };
@@ -645,7 +648,8 @@ public class MenuOverlayRenderer {
             }
             if (clicked == 0) return MenuAction.START_STAGE_1;
             if (clicked == 1) return MenuAction.START_STAGE_2;
-            if (clicked == 2) {
+            if (clicked == 2) return MenuAction.START_STAGE_3;
+            if (clicked == 3) {
                 mainView = MainView.ROOT;
                 selectedIndex = 0;
             }

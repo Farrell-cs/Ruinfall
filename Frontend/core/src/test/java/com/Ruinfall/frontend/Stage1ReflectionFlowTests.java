@@ -16,6 +16,7 @@ import com.Ruinfall.frontend.visuals.PrologueCutsceneRenderer;
 import com.Ruinfall.frontend.visuals.StageIntroSequencer;
 import com.Ruinfall.frontend.visuals.StageTransitionRenderer;
 import com.Ruinfall.frontend.world.LushCaveStage;
+import com.Ruinfall.frontend.world.ObsidianDescentStage;
 import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -58,6 +59,8 @@ public class Stage1ReflectionFlowTests {
         testStageIntroSequencerAndIntroLock();
         testRoom1RoofEntryShaftClearAndSealsAfterLanding();
         testFakeDragonIntroVisualsRoarAndReset();
+        testObsidianDescentSixRoomsRoofCapStrawberriesAndTrigger();
+        testWaveMantisPhase2EnrageLeapSlamDazedCapAndReset();
     }
 
     private static void testPickaxeUnlockAndRoom6Discovery() {
@@ -935,6 +938,150 @@ public class Stage1ReflectionFlowTests {
         assertEqual(0f, dragon.getHeadAnimTimer(), 0.0001f,
                 "resetIntroRoar() resets headAnimTimer to 0");
         System.out.println("[PASS] testFakeDragonIntroVisualsRoarAndReset");
+    }
+
+    private static void testObsidianDescentSixRoomsRoofCapStrawberriesAndTrigger() {
+        ObsidianDescentStage obs = new ObsidianDescentStage();
+        assertEqual(6, obs.getRooms().size(), 0.0f, "ObsidianDescentStage has exactly 6 rooms");
+        assertTrue(!obs.isRoom1RoofSealed(), "ObsidianDescentStage R1 roof cap starts unsealed");
+
+        // Verify Room 1 roof shaft is clear initially
+        float sx = obs.getStartSpawnX();
+        float sy = obs.getStartSpawnY();
+        Rectangle dropShaft = new Rectangle(sx - 0.35f, sy + 0.1f, 0.7f, StageIntroSequencer.ROOF_DROP_HEIGHT_OFFSET);
+        for (SolidBlock b : obs.getBlocks()) {
+            assertTrue(!dropShaft.overlaps(b.getBounds()),
+                    "Obsidian R1 roof shaft must be clear initially, hit: " + b.getBounds());
+        }
+
+        // Seal roof cap and verify solidsDirty + blocked shaft
+        obs.sealRoom1RoofCap();
+        assertTrue(obs.isRoom1RoofSealed(), "sealRoom1RoofCap() marks R1 roof sealed");
+        assertTrue(obs.consumeSolidsDirty(), "sealRoom1RoofCap() marks solidsDirty");
+        boolean shaftBlocked = false;
+        for (SolidBlock b : obs.getBlocks()) {
+            if (dropShaft.overlaps(b.getBounds())) {
+                shaftBlocked = true;
+                break;
+            }
+        }
+        assertTrue(shaftBlocked, "Obsidian R1 roof shaft is blocked after sealRoom1RoofCap()");
+
+        // Verify 3 Strawberries follow-then-collect on safe ground
+        assertEqual(3, obs.getTotalStrawberryCount(), 0.0f, "ObsidianDescentStage has 3 collectible Strawberries");
+        assertEqual(0, obs.getCollectedStrawberryCount(), 0.0f, "0 Strawberries collected initially");
+        ObsidianDescentStage.Strawberry sb0 = obs.getStrawberries().get(0);
+        // Touch airborne -> follows, not yet collected
+        boolean collectedAir = sb0.tryCollect(0.016f, sb0.getHomeX(), sb0.getHomeY() - 0.5f, false, false);
+        assertTrue(!collectedAir, "Strawberry must not collect while player is airborne");
+        assertTrue(sb0.isFollowing(), "Strawberry enters follow state when touched");
+        // Grounded in hazard -> still not collected
+        boolean collectedHazard = sb0.tryCollect(0.016f, sb0.getHomeX(), sb0.getHomeY() - 0.5f, true, true);
+        assertTrue(!collectedHazard, "Strawberry must not collect while player is in hazard");
+        // Grounded on safe ground -> collects!
+        boolean collectedSafe = sb0.tryCollect(0.016f, sb0.getHomeX(), sb0.getHomeY() - 0.5f, true, false);
+        assertTrue(collectedSafe, "Strawberry collects on safe ground");
+        assertTrue(sb0.isCollected(), "Strawberry marked collected");
+        assertEqual(1, obs.getCollectedStrawberryCount(), 0.0f, "Collected count increments to 1");
+
+        // Verify R4 rock barrier clearing removes backing solid block
+        int initialBlocks = obs.getBlocks().size();
+        Rock r4Rock = null;
+        for (Rock r : obs.getBreakables()) {
+            if (!(r instanceof Barrels)) {
+                r4Rock = r;
+                break;
+            }
+        }
+        assertTrue(r4Rock != null, "ObsidianDescentStage R4 has at least one Rock barricade");
+        r4Rock.takeHit(Math.max(1, r4Rock.getHealth()));
+        obs.update(0.016f);
+        assertTrue(obs.consumeSolidsDirty(), "Breaking R4 Rock barricade marks solidsDirty");
+        assertTrue(obs.getBlocks().size() < initialBlocks, "Breaking R4 Rock barricade removes backing SolidBlock");
+
+        // Verify R6 Stage 3 plunge trigger
+        assertTrue(!obs.isInStage3Trigger(ObsidianDescentStage.START_SPAWN_X, ObsidianDescentStage.START_SPAWN_Y),
+                "Start spawn is not inside Stage 3 trigger");
+        assertTrue(obs.isInStage3Trigger(261.0f, ObsidianDescentStage.STAGE3_TRIGGER_Y - 1.0f),
+                "Caldera plunge shaft bottom triggers Stage 3");
+
+        System.out.println("[PASS] testObsidianDescentSixRoomsRoofCapStrawberriesAndTrigger");
+    }
+
+    private static void testWaveMantisPhase2EnrageLeapSlamDazedCapAndReset() {
+        WaveMantis boss = new WaveMantis(100.0f, 10.0f);
+        boss.setArenaBounds(80.0f, 120.0f);
+        boss.activate();
+        assertTrue(!boss.isPhase2(), "WaveMantis starts in Phase 1");
+
+        // 1. P1 DAZED hit cap = 3 hits -> exits DAZED early (DEFENSIVE_HOP)
+        for (int i = 0; i < 360 && boss.getState() != WaveMantis.State.DASH_ATTACK; i++) {
+            boss.updateBoss(1.0f / 60.0f, 92.0f, 10.0f);
+        }
+        assertTrue(boss.tryParry(boss.getCoreHitbox()), "Parry during DASH_ATTACK dazes WaveMantis in P1");
+        assertTrue(boss.getState() == WaveMantis.State.DAZED, "WaveMantis enters DAZED");
+        assertTrue(boss.onPlayerSwingHit(), "P1 DAZED hit 1 succeeds");
+        boss.updateBoss(0.30f, 95.0f, 10.0f);
+        assertTrue(boss.onPlayerSwingHit(), "P1 DAZED hit 2 succeeds");
+        assertTrue(boss.getState() == WaveMantis.State.DAZED, "Still DAZED after 2 hits in P1");
+        boss.updateBoss(0.30f, 95.0f, 10.0f);
+        assertTrue(boss.onPlayerSwingHit(), "P1 DAZED hit 3 succeeds"); // hit 3 -> cap reached!
+        assertTrue(boss.getState() == WaveMantis.State.DEFENSIVE_HOP,
+                "P1 DAZED caps at 3 hits and transitions to DEFENSIVE_HOP, got: " + boss.getState());
+
+        // 2. Drop HP <= 50% -> enters Phase 2 + PHASE_ROAR + consumePhase2RoarEvent()
+        int halfHp = boss.getMaxHP() / 2;
+        if (boss.getHp() > halfHp) {
+            boss.takeDamage(boss.getHp() - halfHp);
+        }
+        boss.updateBoss(0.016f, 95.0f, 10.0f);
+        assertTrue(boss.isPhase2(), "WaveMantis enters Phase 2 at <= 50% HP");
+        assertTrue(boss.consumePhase2RoarEvent(), "consumePhase2RoarEvent() fires once on Phase 2 transition");
+        assertTrue(!boss.consumePhase2RoarEvent(), "consumePhase2RoarEvent() clears after consumption");
+
+        // 3. P2 DAZED hit cap = 2 hits -> exits DAZED early
+        for (int i = 0; i < 420 && boss.getState() != WaveMantis.State.DASH_ATTACK; i++) {
+            boss.updateBoss(1.0f / 60.0f, 92.0f, 10.0f);
+        }
+        assertTrue(boss.tryParry(boss.getCoreHitbox()), "Parry during DASH_ATTACK dazes WaveMantis in P2");
+        assertTrue(boss.getState() == WaveMantis.State.DAZED, "WaveMantis enters DAZED in P2");
+        assertTrue(boss.onPlayerSwingHit(), "P2 DAZED hit 1 succeeds");
+        assertTrue(boss.getState() == WaveMantis.State.DAZED, "Still DAZED after 1 hit in P2");
+        boss.updateBoss(0.30f, 95.0f, 10.0f);
+        assertTrue(boss.onPlayerSwingHit(), "P2 DAZED hit 2 succeeds"); // hit 2 -> cap reached in P2!
+        assertTrue(boss.getState() == WaveMantis.State.DEFENSIVE_HOP,
+                "P2 DAZED caps at 2 hits and transitions to DEFENSIVE_HOP, got: " + boss.getState());
+
+        // 4. High-camping player triggers LEAP_SLAM and emits arena tremor X on landing
+        boolean sawLeapSlam = false;
+        boolean sawTremor = false;
+        for (int i = 0; i < 240; i++) {
+            boss.updateBoss(0.05f, boss.getCenterX() + 2.0f, boss.getArenaFloorY() + 6.5f);
+            WaveMantis.State st = boss.getState();
+            if (st == WaveMantis.State.LEAP_SLAM_ASCEND
+                    || st == WaveMantis.State.LEAP_SLAM_LOCK
+                    || st == WaveMantis.State.LEAP_SLAM_DROP) {
+                sawLeapSlam = true;
+            }
+            float tremorX = boss.consumeArenaTremorX();
+            if (!Float.isNaN(tremorX)) {
+                sawTremor = true;
+                if (sawLeapSlam) {
+                    break;
+                }
+            }
+        }
+        assertTrue(sawLeapSlam, "High-camping player triggers WaveMantis LEAP_SLAM");
+        assertTrue(sawTremor, "WaveMantis LEAP_SLAM landing emits arena tremor X");
+
+        // 5. Clean reset() restores P1, full HP, SLEEPING, and clears events
+        boss.reset();
+        assertTrue(!boss.isPhase2(), "reset() clears Phase 2 flag");
+        assertEqual(boss.getMaxHP(), boss.getHp(), 0.0f, "reset() restores full HP");
+        assertTrue(boss.getState() == WaveMantis.State.SLEEPING, "reset() returns to SLEEPING");
+        assertTrue(!boss.consumePhase2RoarEvent(), "reset() clears phase2RoarEvent");
+        assertTrue(Float.isNaN(boss.consumeArenaTremorX()), "reset() clears pendingArenaTremorX");
+        System.out.println("[PASS] testWaveMantisPhase2EnrageLeapSlamDazedCapAndReset");
     }
 
     private static boolean hasSolidFloorAt(List<SolidBlock> blocks, float x, float y, float tol) {
