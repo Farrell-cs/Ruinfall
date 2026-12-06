@@ -341,10 +341,8 @@ public class CrystalOvergrowthStage {
         addBlock(114.0f, 14.0f, 12.0f, 1.5f); // rest ledge 1 (top y=15.5)
         addSpike(115.0f, 9.5f, 9.5f, 0.75f);  // forgiving spikes on chimney floor under ledge
 
-        // Tier 2: West wall-climb + crystal spike pogo ledge + CrystalStalactite #1
+        // Tier 2: West wall-climb + CrystalStalactite #1 (clear jump/dash approach up to Tier 1 rest ledge)
         addBlock(100.0f, 20.5f, 7.5f, 1.5f);  // Stamina Rest Ledge #2 (top y=22.0)
-        addAltCrystal(108.5f, 14.0f, 5.5f, 1.5f); // solid crystal shelf anchoring pogo spikes flush
-        addSpike(108.5f, 15.5f, 4.5f, 0.75f); // optional pogo spikes on inner lip
         stalactites.add(StalactiteFactory.createCrystal(111.0f, 26.5f));
         addCeiling(109.5f, 27.5f, 4.0f, 1.5f); // crystal overhang holding stalactite #1
 
