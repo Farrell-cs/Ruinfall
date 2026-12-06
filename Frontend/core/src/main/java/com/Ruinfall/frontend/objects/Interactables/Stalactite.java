@@ -5,13 +5,20 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
 import com.Ruinfall.frontend.PlayerController;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.GameObject;
+import com.Ruinfall.frontend.objects.hazards.LavaHazard;
+import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
+import com.Ruinfall.frontend.objects.items.Item;
+import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.objects.patterns.FallBehavior;
 import com.Ruinfall.frontend.objects.patterns.StandardFallBehavior;
 import com.Ruinfall.frontend.systems.AssetManager;
+import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.SolidBlock;
 
 import java.util.List;
@@ -33,6 +40,10 @@ public abstract class Stalactite extends GameObject {
     protected final int spriteVariant;
     protected boolean volcanicTint = false;
     protected final Color prevBatchColor = new Color();
+    protected BoxRoom dropRoom;
+    protected List<SpikeHazard> dropSpikes;
+    protected List<LavaHazard> dropLavas;
+    protected final Vector2 scratchDropPos = new Vector2();
 
     protected FallBehavior fallBehavior;
 
@@ -175,6 +186,23 @@ public abstract class Stalactite extends GameObject {
     public int getSpriteVariant() { return spriteVariant; }
     public boolean isVolcanicTint() { return volcanicTint; }
     public void setVolcanicTint(boolean volcanicTint) { this.volcanicTint = volcanicTint; }
+
+    public void setDropRoomContext(BoxRoom room, List<SpikeHazard> spikes, List<LavaHazard> lavas) {
+        this.dropRoom = room;
+        this.dropSpikes = spikes;
+        this.dropLavas = lavas;
+    }
+
+    protected Item createSafeDropItem(ItemType type) {
+        float desiredX = x + Math.max(0f, (width - 0.6f) * 0.5f);
+        float desiredY = y + BoxRoom.ITEM_SURFACE_CLEARANCE;
+        if (dropRoom != null) {
+            return EntityFactory.createSafeItem(
+                dropRoom, desiredX, desiredY, type, dropSpikes, dropLavas, scratchDropPos
+            );
+        }
+        return EntityFactory.createItem(desiredX, desiredY, type);
+    }
     public void setFallBehavior(FallBehavior fallBehavior) { this.fallBehavior = fallBehavior; }
     public FallBehavior getFallBehavior() { return fallBehavior; }
 

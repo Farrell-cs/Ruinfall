@@ -567,7 +567,9 @@ public class LushCaveStage {
         dashCrystals.add(new DashCrystal(158.5f, 12.5f));
         dashCrystals.add(new DashCrystal(169.0f, 16.5f));
         grapplePoints.add(new GrapplePoint(174.0f, 17.5f, 0.55f, 0.55f, 6.5f));
-        breakables.add(new Rock(180.0f, 16.0f, ItemType.LIFE));
+        Rock canopyRock = new Rock(180.0f, 16.0f, ItemType.LIFE);
+        canopyRock.setSolids(blocks);
+        breakables.add(canopyRock);
         dashCrystals.add(new DashCrystal(187.5f, 16.5f));
         grapplePoints.add(new GrapplePoint(192.5f, 17.5f, 0.55f, 0.55f, 6.5f));
         dashCrystals.add(new DashCrystal(196.5f, 15.5f));
@@ -575,6 +577,7 @@ public class LushCaveStage {
         // --- R6: Whispering Grotto (Optional Barrels Cache + Exit Cracked Boulder) ---
         breakables.add(new Barrels(218.5f, 5.0f));
         r6BarrierRock = new Rock(231.5f, 4.5f, 1.4f, 1.9f, 1, ItemType.LIFE, new Color(0.42f, 0.50f, 0.44f, 1f));
+        r6BarrierRock.setSolids(blocks);
         breakables.add(r6BarrierRock);
 
         // --- R7: Dripstone Antechamber (Stalactite Drop Tutorial directly over anchored Barrel) ---

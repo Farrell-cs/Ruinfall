@@ -5,11 +5,9 @@ package com.Ruinfall.frontend.objects.items;
  */
 public enum ItemType {
     BOMB(500L, 0, 1, 0),         // +500 score, +1 bomb
-    LIFE(2000L, 0, 0, 1),        // +2000 score, +2 HP bonus (clamped to maxHP)
+    LIFE(2000L, 0, 0, 1),        // +2000 score, +1 HP bonus (clamped to maxHP)
     SHIELD(300L, 0, 1, 0),       // +300 score, shield protection
-    MANTIS_CLAW(1500L, 1, 0, 0), // +1500 score, mantis claw wall-climb/reach upgrade
-    POWER(100L, 1, 0, 0),        // legacy compatibility
-    POINT(1000L, 0, 0, 0);       // legacy compatibility
+    MANTIS_CLAW(1500L, 1, 0, 0); // +1500 score, mantis claw wall-climb/reach upgrade
 
     private final long scoreValue;
     private final int powerBonus;

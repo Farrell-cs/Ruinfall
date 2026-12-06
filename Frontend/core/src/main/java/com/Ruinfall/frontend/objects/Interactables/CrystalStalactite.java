@@ -15,8 +15,10 @@ import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.systems.AssetManager;
-import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.world.SolidBlock;
+
+import java.util.List;
 
 /**
  * CrystalStalactite: Variant of Stalactite that blocks & refracts projectiles
@@ -37,8 +39,8 @@ public class CrystalStalactite extends Stalactite {
     }
 
     @Override
-    public void update(float delta) {
-        super.update(delta);
+    public void update(float delta, List<SolidBlock> solids) {
+        super.update(delta, solids);
         if (refractionFlashTimer > 0f) {
             refractionFlashTimer = Math.max(0f, refractionFlashTimer - delta);
         }
@@ -59,7 +61,7 @@ public class CrystalStalactite extends Stalactite {
             seg.takeDamage(30, FakeDragon.DamageSource.STALACTITE, x + width * 0.5f, y + height * 0.5f, 0f, -1f);
         }
 
-        Item drop = EntityFactory.createItem(x, y, ItemType.SHIELD);
+        Item drop = createSafeDropItem(ItemType.SHIELD);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.CRYSTAL_SHATTERED, drop);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.STALACTITE_LANDED, this);
         destroy();
@@ -70,8 +72,8 @@ public class CrystalStalactite extends Stalactite {
         if (!active) return;
         System.out.println("[CrystalStalactite] Shattered on ground impact!");
 
-        ItemType dropType = Math.random() < 0.5 ? ItemType.SHIELD : ItemType.MANTIS_CLAW;
-        Item drop = EntityFactory.createItem(x, y, dropType);
+        ItemType dropType = Math.random() < 0.5 ? ItemType.SHIELD : ItemType.LIFE;
+        Item drop = createSafeDropItem(dropType);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.CRYSTAL_SHATTERED, drop);
         GameEventBus.getInstance().publish(GameEventBus.GameEvent.STALACTITE_LANDED, this);
         destroy();

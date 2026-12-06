@@ -831,6 +831,33 @@ public class EffectManager {
         );
     }
 
+    /**
+     * Emits a quick toxic fizzle/pop particle burst when falling acid hits spikes or lava
+     * and self-deletes, intentionally adding zero screen shake.
+     */
+    public void onSlimeFizzle(float x, float y) {
+        particles.emitDirectional(
+            x, y + 0.08f, 90f, 80f, 6,
+            2.0f, 5.6f, 2.2f, 18f,
+            0.12f, 0.22f, COL_SLIME_DEBUFF
+        );
+        for (int i = 0; i < 4; i++) {
+            float angle = MathUtils.random(0.35f, MathUtils.PI - 0.35f);
+            float spd = MathUtils.random(1.8f, 4.4f);
+            particles.emitSpark(
+                x + MathUtils.random(-0.18f, 0.18f),
+                y + 0.08f,
+                MathUtils.cos(angle) * spd,
+                MathUtils.sin(angle) * spd,
+                MathUtils.random(0.08f, 0.14f),
+                MathUtils.random(0.14f, 0.22f),
+                COL_SLIME_DEBUFF,
+                Color.WHITE,
+                false
+            );
+        }
+    }
+
     public int getActiveSpriteBurstCount() {
         int count = 0;
         for (int i = 0; i < spriteBursts.length; i++) {
