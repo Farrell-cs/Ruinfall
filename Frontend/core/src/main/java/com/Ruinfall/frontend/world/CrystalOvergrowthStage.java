@@ -194,11 +194,15 @@ public class CrystalOvergrowthStage {
     private final List<float[]> hangingVines = new ArrayList<>();
     // anchorChains: {centerX, anchorY, ceilingY}
     private final List<float[]> anchorChains = new ArrayList<>();
-    // decals / bgDecals: {x, y, type, flipX}
+    // decals / bgDecals: {x, y, type, flipX, flipY}
     // type: 0=decalGrassTuft, 1=decalCrystalA, 2=decalCrystalB,
-    //       3=decalMossWrappedCrystal, 4=decalCyanCrystalCluster, 5=decalVioletCrystalBig
+    //       3=decalMossWrappedCrystal, 4=decalCyanCrystalCluster, 5=decalVioletCrystalBig,
+    //       6=decalDarkCrystalClusterWide, 7=decalBerryVine, 8=decalRuneTablet,
+    //       9=decalBrazier (animated 0/1), 10=decalShrineStatue
     private final List<float[]> bgDecals = new ArrayList<>();
     private final List<float[]> fgDecals = new ArrayList<>();
+    // prismLightShafts: {x, y, width, height, angleDeg, isLavender, phase}
+    private final List<float[]> prismLightShafts = new ArrayList<>();
 
     // Pre-allocated scratch objects (ZERO per-frame allocations in update/render/collision)
     private final Rectangle scratchSpikeRect = new Rectangle();
@@ -219,6 +223,7 @@ public class CrystalOvergrowthStage {
         buildBackgroundWalls();
         buildHangingVinesAndChains();
         buildDecals();
+        buildPrismLightShafts();
     }
 
     // ------------------------------------------------------------------ //
@@ -287,6 +292,7 @@ public class CrystalOvergrowthStage {
         // Wide chasm floor + shimmering reflective crystal water
         addBlock(50.5f, 0f, 40.5f, 1.5f);
         waterPools.add(new LushCaveStage.WaterPool(50.5f, 1.5f, 40.5f, 1.4f));
+        waterfalls.add(new LushCaveStage.Waterfall(72.5f, 1.5f, 19.5f, 1.8f, false));
 
         // Forgiving crystal spikes along chasm floor
         addSpike(51.5f, 1.5f, 16.0f, 0.75f);
@@ -627,18 +633,18 @@ public class CrystalOvergrowthStage {
     }
 
     private void buildBackgroundWalls() {
-        // Zone A (R1–R2): Lush bgFoliageTile framing
+        // Zone A (R1–R2): Lush bgFoliageTile framing interlocked with subtle dark crystal backing
         bgFoliageRects.add(new float[]{2.0f, 5.0f, 8.0f, 8.5f, 0.92f});
         bgFoliageRects.add(new float[]{36.0f, 5.0f, 8.0f, 8.5f, 0.90f});
         bgFoliageRects.add(new float[]{44.0f, 5.0f, 7.5f, 14.5f, 0.88f});
         bgFoliageRects.add(new float[]{65.0f, 14.0f, 10.0f, 5.5f, 0.85f});
         bgFoliageRects.add(new float[]{89.0f, 9.5f, 9.0f, 10.0f, 0.85f});
 
-        // Zone B (R3–R4): Blended bgFoliageTile + bgCrystalWallTile
-        bgFoliageRects.add(new float[]{98.0f, 9.5f, 7.0f, 12.0f, 0.72f});
-        bgCrystalWallRects.add(new float[]{105.0f, 9.5f, 21.0f, 26.0f, 0.78f});
-        bgFoliageRects.add(new float[]{128.0f, 27.5f, 12.0f, 8.0f, 0.65f});
-        bgCrystalWallRects.add(new float[]{140.0f, 27.5f, 42.0f, 8.0f, 0.85f});
+        // Zone B (R3–R4): Layered bgCrystalWallTile behind geode shafts + receding foliage
+        bgFoliageRects.add(new float[]{98.0f, 9.5f, 6.5f, 12.0f, 0.70f});
+        bgCrystalWallRects.add(new float[]{100.0f, 9.5f, 26.0f, 26.0f, 0.80f});
+        bgFoliageRects.add(new float[]{128.0f, 27.5f, 10.5f, 8.0f, 0.62f});
+        bgCrystalWallRects.add(new float[]{136.0f, 27.5f, 46.0f, 8.0f, 0.86f});
 
         // Zone C (R5–R6): Full bgCrystalWallTile (zero foliage)
         bgCrystalWallRects.add(new float[]{182.0f, 18.0f, 50.0f, 16.5f, 0.92f});
@@ -647,51 +653,138 @@ public class CrystalOvergrowthStage {
     }
 
     private void buildHangingVinesAndChains() {
-        // Hanging crystal vines in Zone A (R1–R2) and Zone B (R3–R4)
+        // Hanging crystal vines in Zone A (R1–R2, lush) and Zone B (R3–R4, sparse)
+        hangingVines.add(new float[]{8.5f, 13.5f, 2.4f, 1f});
         hangingVines.add(new float[]{10.5f, 13.5f, 3.0f, 0f});
+        hangingVines.add(new float[]{18.0f, 13.5f, 2.2f, 0f});
         hangingVines.add(new float[]{23.5f, 13.5f, 3.5f, 1f});
+        hangingVines.add(new float[]{31.0f, 13.5f, 2.5f, 1f});
         hangingVines.add(new float[]{38.5f, 13.5f, 2.8f, 0f});
         hangingVines.add(new float[]{48.5f, 19.5f, 4.0f, 0f});
+        hangingVines.add(new float[]{53.0f, 19.5f, 2.8f, 1f});
         hangingVines.add(new float[]{62.0f, 19.5f, 2.5f, 1f});
         hangingVines.add(new float[]{72.5f, 19.5f, 4.2f, 0f});
+        hangingVines.add(new float[]{83.5f, 19.5f, 3.0f, 0f});
         hangingVines.add(new float[]{89.5f, 19.5f, 3.5f, 1f});
         hangingVines.add(new float[]{102.5f, 35.5f, 4.0f, 0f});
         hangingVines.add(new float[]{133.5f, 35.5f, 2.6f, 1f});
         hangingVines.add(new float[]{155.5f, 35.5f, 2.8f, 0f});
     }
 
+    private void addBgDecal(float x, float y, int type, boolean flipX, boolean flipY) {
+        bgDecals.add(new float[]{x, y, type, flipX ? 1f : 0f, flipY ? 1f : 0f});
+    }
+
+    private void addFgDecal(float x, float y, int type, boolean flipX, boolean flipY) {
+        fgDecals.add(new float[]{x, y, type, flipX ? 1f : 0f, flipY ? 1f : 0f});
+    }
+
     private void buildDecals() {
-        // Zone A (R1–R2): Mossy grass tufts + first cyan crystal outcrops
-        fgDecals.add(new float[]{3.2f, 5.0f, 0f, 0f});
-        fgDecals.add(new float[]{7.8f, 5.0f, 0f, 1f});
-        bgDecals.add(new float[]{9.5f, 5.0f, 1f, 0f});
-        fgDecals.add(new float[]{22.5f, 6.0f, 0f, 0f});
-        bgDecals.add(new float[]{24.8f, 6.0f, 4f, 0f});
-        bgDecals.add(new float[]{39.5f, 5.0f, 3f, 0f});
+        // Zone A (R1–R2): 60% moss / 40% dark crystals
+        // Grass tufts, curled berry vines, and dense dark crystal clusters along ledge bases & ceiling overhangs
+        addFgDecal(3.2f, 5.0f, 0, false, false);
+        addFgDecal(7.8f, 5.0f, 0, true, false);
+        addBgDecal(2.2f, 5.0f, 6, false, false);   // R1 spawn ledge base dark crystal cluster
+        addBgDecal(8.8f, 5.0f, 6, true, false);
+        addBgDecal(9.5f, 5.0f, 1, false, false);
+        addBgDecal(13.0f, 12.1f, 6, false, true);  // R1 ceiling overhang dark crystal
+        addBgDecal(27.5f, 12.1f, 6, true, true);   // R1 ceiling overhang dark crystal
+        addFgDecal(22.5f, 6.0f, 0, false, false);
+        addBgDecal(24.8f, 6.0f, 4, false, false);
+        addBgDecal(21.8f, 3.2f, 7, false, false);  // curled berry vine under breather island
+        addBgDecal(37.8f, 5.0f, 6, false, false);  // R1 east terrace base dark crystal
+        addBgDecal(39.5f, 5.0f, 3, false, false);
+        addFgDecal(41.5f, 5.0f, 7, true, false);
 
-        fgDecals.add(new float[]{46.0f, 5.0f, 0f, 0f});
-        bgDecals.add(new float[]{48.2f, 5.0f, 4f, 1f});
-        bgDecals.add(new float[]{69.0f, 7.5f, 3f, 0f});
-        bgDecals.add(new float[]{93.0f, 9.5f, 4f, 0f});
+        // R2: Vined Prism Span
+        addFgDecal(46.0f, 5.0f, 0, false, false);
+        addBgDecal(44.5f, 5.0f, 6, false, false);
+        addBgDecal(48.2f, 5.0f, 4, true, false);
+        addBgDecal(46.0f, 18.1f, 6, false, true);  // R2 ceiling overhang dark crystal
+        addBgDecal(59.0f, 18.1f, 7, false, false); // R2 upper berry vine near alcove
+        addBgDecal(68.2f, 7.5f, 6, true, false);   // R2 breather ledge dark crystal
+        addBgDecal(69.0f, 7.5f, 3, false, false);
+        addBgDecal(76.0f, 18.1f, 6, true, true);   // R2 ceiling overhang dark crystal
+        addBgDecal(91.2f, 9.5f, 6, false, false);  // R2 exit pillar dark crystal
+        addBgDecal(93.0f, 9.5f, 4, false, false);
+        addFgDecal(95.2f, 9.5f, 7, true, false);
 
-        // Zone B (R3–R4): Moss-wrapped crystals + cyan crystal clusters
-        bgDecals.add(new float[]{101.5f, 9.5f, 3f, 0f});
-        bgDecals.add(new float[]{118.0f, 15.5f, 3f, 1f});
-        bgDecals.add(new float[]{102.0f, 22.0f, 4f, 0f});
-        bgDecals.add(new float[]{123.0f, 27.5f, 5f, 0f});
-        bgDecals.add(new float[]{132.0f, 27.5f, 3f, 0f});
-        bgDecals.add(new float[]{152.5f, 27.5f, 4f, 1f});
-        bgDecals.add(new float[]{179.0f, 27.5f, 5f, 0f});
+        // Zone B (R3–R4): 40% moss / 60% dark crystals
+        // Weathered rune tablets + flickering magenta braziers in breather alcoves + dark crystals
+        addBgDecal(101.5f, 9.5f, 3, false, false);
+        addBgDecal(105.0f, 9.5f, 6, false, false);
+        addBgDecal(115.2f, 15.5f, 8, false, false); // R3 Rest Ledge #1 rune tablet
+        addBgDecal(117.0f, 15.5f, 9, false, false); // R3 Rest Ledge #1 flickering brazier
+        addBgDecal(118.5f, 15.5f, 3, true, false);
+        addBgDecal(122.0f, 15.5f, 6, true, false);
+        addBgDecal(100.8f, 22.0f, 8, true, false);  // R3 Rest Ledge #2 rune tablet
+        addBgDecal(102.6f, 22.0f, 9, false, false); // R3 Rest Ledge #2 flickering brazier
+        addBgDecal(104.2f, 22.0f, 4, false, false);
+        addBgDecal(110.2f, 26.1f, 6, false, true);  // R3 overhang ceiling dark crystal
+        addBgDecal(121.8f, 27.5f, 9, false, false); // R3 upper exit brazier
+        addBgDecal(123.0f, 27.5f, 5, false, false);
 
-        // Zone C (R5–R6): Pure cyan crystal clusters & big violet crystals (zero moss)
-        bgDecals.add(new float[]{183.5f, 27.5f, 5f, 0f});
-        bgDecals.add(new float[]{185.5f, 27.5f, 4f, 1f});
-        bgDecals.add(new float[]{209.8f, 24.5f, 4f, 0f});
-        bgDecals.add(new float[]{227.5f, 24.5f, 5f, 1f});
-        bgDecals.add(new float[]{233.5f, 24.5f, 4f, 0f});
-        bgDecals.add(new float[]{250.5f, 23.5f, 5f, 0f});
-        bgDecals.add(new float[]{267.5f, 24.5f, 5f, 1f});
-        bgDecals.add(new float[]{270.2f, 24.5f, 4f, 0f});
+        // R4: Geode Shatter Run
+        addBgDecal(129.0f, 27.5f, 8, false, false); // R4 entry rune tablet
+        addBgDecal(132.0f, 27.5f, 3, false, false);
+        addBgDecal(134.5f, 27.5f, 6, true, false);
+        addBgDecal(150.4f, 27.5f, 9, false, false); // R4 breather pad brazier
+        addBgDecal(151.8f, 27.5f, 8, false, false); // R4 breather pad rune tablet
+        addBgDecal(153.2f, 27.5f, 4, true, false);
+        addBgDecal(154.6f, 27.5f, 9, true, false);  // R4 breather pad flanking brazier
+        addBgDecal(158.0f, 34.1f, 6, false, true);  // R4 ceiling dark crystal
+        addBgDecal(170.0f, 34.1f, 6, true, true);   // R4 ceiling dark crystal
+        addBgDecal(179.0f, 27.5f, 5, false, false);
+        addBgDecal(179.6f, 27.5f, 6, true, false);
+
+        // Zone C (R5–R6): 20% moss / 80% dense dark crystals (packed bases, corners, ceilings)
+        // R5: Refraction Gauntlet
+        addBgDecal(182.2f, 27.5f, 6, false, false);
+        addBgDecal(183.5f, 27.5f, 5, false, false);
+        addBgDecal(185.5f, 27.5f, 4, true, false);
+        addBgDecal(186.0f, 33.1f, 6, false, true);  // R5 ceiling dark crystal
+        addBgDecal(194.8f, 33.1f, 6, true, true);
+        addBgDecal(204.0f, 33.1f, 6, false, true);
+        addBgDecal(209.0f, 24.5f, 6, false, false); // R5 mid-canyon perch
+        addBgDecal(209.8f, 24.5f, 4, false, false);
+        addBgDecal(211.0f, 24.5f, 5, true, false);
+        addBgDecal(216.0f, 31.5f, 4, false, false); // R5 upper strawberry alcove
+        addBgDecal(224.0f, 33.1f, 6, true, true);
+        addBgDecal(226.2f, 24.5f, 6, false, false); // R5 east exit terrace
+        addBgDecal(227.5f, 24.5f, 5, true, false);
+        addBgDecal(229.6f, 24.5f, 4, false, false);
+
+        // R6: The Crystal Plunge
+        addBgDecal(232.2f, 24.5f, 6, false, false);
+        addBgDecal(233.5f, 24.5f, 4, false, false);
+        addBgDecal(235.2f, 24.5f, 5, true, false);
+        addBgDecal(238.0f, 33.1f, 6, false, true);  // R6 ceiling dark crystals
+        addBgDecal(247.5f, 33.1f, 6, true, true);
+        addBgDecal(249.6f, 23.5f, 6, false, false); // R6 Breather Pad #1
+        addBgDecal(250.5f, 23.5f, 5, false, false);
+        addBgDecal(252.2f, 23.5f, 4, true, false);
+        addBgDecal(259.0f, 33.1f, 6, false, true);
+        addBgDecal(268.0f, 33.1f, 6, true, true);
+
+        // R6 Calm Crystal Overlook (x=266..273, top y=24.5):
+        // Glowing Shrine Statue + flanking magenta braziers + dense dark crystal clusters
+        addBgDecal(266.0f, 24.5f, 6, false, false);
+        addBgDecal(266.8f, 24.5f, 9, false, false);  // Left flanking magenta brazier
+        addBgDecal(268.3f, 24.5f, 10, false, false); // Glowing Shrine Statue
+        addBgDecal(270.8f, 24.5f, 9, true, false);   // Right flanking magenta brazier
+        addBgDecal(271.2f, 24.5f, 4, false, false);
+        addFgDecal(271.5f, 24.5f, 6, true, false);
+    }
+
+    private void buildPrismLightShafts() {
+        // Subtle angled translucent cyan & lavender prism light shafts diagonally across R3–R4 grottos
+        // {x, y, width, height, angleDeg, isLavender, phase}
+        prismLightShafts.add(new float[]{103.5f, 12.0f, 2.6f, 24.0f, -22f, 0f, 0.0f});
+        prismLightShafts.add(new float[]{112.0f, 15.0f, 2.2f, 21.0f, -24f, 1f, 1.4f});
+        prismLightShafts.add(new float[]{120.0f, 18.0f, 2.0f, 18.0f, -20f, 0f, 2.6f});
+        prismLightShafts.add(new float[]{135.0f, 27.0f, 2.4f, 11.0f, -25f, 1f, 0.8f});
+        prismLightShafts.add(new float[]{150.5f, 27.0f, 2.8f, 11.0f, -22f, 0f, 2.1f});
+        prismLightShafts.add(new float[]{166.0f, 27.0f, 2.2f, 11.0f, -24f, 1f, 3.5f});
     }
 
     // ------------------------------------------------------------------ //
@@ -913,6 +1006,12 @@ public class CrystalOvergrowthStage {
         // 1. Background foliage & crystal cavern walls
         renderBackgroundWalls(batch);
 
+        // 1b. Angled translucent cyan/lavender prism light shafts in R3–R4 grottos
+        renderPrismLightShafts(batch, blockTexture);
+
+        // 1c. Tall cyan pixel waterfalls (background curtains)
+        renderWaterfalls(batch, blockTexture);
+
         // 2. Glowing cyan-indigo plunge shaft ambiance in R6
         renderPlungeGlow(batch, blockTexture);
 
@@ -1041,43 +1140,138 @@ public class CrystalOvergrowthStage {
         }
     }
 
+    private void renderPrismLightShafts(SpriteBatch batch, Texture blockTexture) {
+        if (blockTexture == null || prismLightShafts.isEmpty()) return;
+        int texW = blockTexture.getWidth();
+        int texH = blockTexture.getHeight();
+        for (int i = 0; i < prismLightShafts.size(); i++) {
+            float[] s = prismLightShafts.get(i);
+            float pulse = 0.78f + 0.22f * MathUtils.sin(animTime * 1.4f + s[6]);
+            boolean isLavender = s[5] > 0.5f;
+            if (isLavender) {
+                batch.setColor(0.66f, 0.44f, 1.0f, 0.085f * pulse);
+            } else {
+                batch.setColor(0.22f, 0.85f, 1.0f, 0.095f * pulse);
+            }
+            batch.draw(blockTexture, s[0], s[1], 0f, 0f, s[2], s[3],
+                    1f, 1f, s[4], 0, 0, texW, texH, false, false);
+        }
+        batch.setColor(Color.WHITE);
+    }
+
+    private void renderWaterfalls(SpriteBatch batch, Texture blockTexture) {
+        if (blockTexture == null || waterfalls.isEmpty()) return;
+        for (int i = 0; i < waterfalls.size(); i++) {
+            LushCaveStage.Waterfall wf = waterfalls.get(i);
+            float h = wf.topY - wf.bottomY;
+            if (h <= 0.1f) continue;
+
+            // Crisp translucent cyan water curtain (#38d9ff)
+            batch.setColor(0.220f, 0.851f, 1.0f, 0.46f);
+            batch.draw(blockTexture, wf.x, wf.bottomY, wf.width, h);
+
+            // Darker cyan edge framing (#2a8fb8) for pixel-art depth
+            float edgeW = 0.125f;
+            batch.setColor(0.165f, 0.561f, 0.722f, 0.42f);
+            batch.draw(blockTexture, wf.x, wf.bottomY, edgeW, h);
+            batch.draw(blockTexture, wf.x + wf.width - edgeW, wf.bottomY, edgeW, h);
+
+            // Animated crisp white-cyan vertical foam streaks (#a8f9ff) scrolling downward
+            int streakCols = Math.max(2, Math.round(wf.width * 2.5f));
+            float colStep = (wf.width - 0.25f) / streakCols;
+            float scrollSpeed = 5.5f;
+            float segPeriod = 3.2f;
+            batch.setColor(0.659f, 0.976f, 1.0f, 0.82f);
+            for (int c = 0; c < streakCols; c++) {
+                float sx = wf.x + 0.125f + c * colStep + (c % 2) * 0.0625f;
+                float streakW = (c % 2 == 0) ? 0.09f : 0.0625f;
+                float streakLen = (c % 2 == 0) ? 1.35f : 0.95f;
+                float offset = (animTime * scrollSpeed + c * 1.15f) % segPeriod;
+                for (float y = wf.topY - offset; y > wf.bottomY - streakLen; y -= segPeriod) {
+                    float drawBottom = Math.max(wf.bottomY, y);
+                    float drawTop = Math.min(wf.topY, y + streakLen);
+                    float drawH = drawTop - drawBottom;
+                    if (drawH > 0.05f) {
+                        batch.draw(blockTexture, sx, drawBottom, streakW, drawH);
+                    }
+                }
+            }
+
+            // Crisp animated splash foam bar at waterfall base (#a8f9ff)
+            float splashPulse = 0.80f + 0.20f * MathUtils.sin(animTime * 8.0f + wf.x);
+            batch.setColor(0.659f, 0.976f, 1.0f, 0.85f * splashPulse);
+            batch.draw(blockTexture, wf.x - 0.125f, wf.bottomY, wf.width + 0.25f, 0.16f);
+        }
+        batch.setColor(Color.WHITE);
+    }
+
     private void renderDecalList(SpriteBatch batch, List<float[]> list) {
         batch.setColor(Color.WHITE);
+        boolean brazierFrame0 = (((int) (animTime / 0.22f)) & 1) == 0;
         for (int i = 0; i < list.size(); i++) {
             float[] d = list.get(i);
             int type = (int) d[2];
             boolean flipX = d[3] > 0.5f;
+            boolean flipY = d.length > 4 && d[4] > 0.5f;
             Texture tex;
             float w;
             float h;
             switch (type) {
-                case 0 -> { tex = ReflectionTileSheets.decalGrassTuft;               w = 1.0f;  h = 0.5f; }
-                case 1 -> { tex = ReflectionTileSheets.decalCrystalA;                w = 0.75f; h = 1.25f; }
-                case 2 -> { tex = ReflectionTileSheets.decalCrystalB;                w = 0.85f; h = 1.0f; }
-                case 3 -> { tex = CrystalOvergrowthTextures.decalMossWrappedCrystal; w = 1.25f; h = 1.6f; }
-                case 4 -> { tex = CrystalOvergrowthTextures.decalCyanCrystalCluster; w = 1.35f; h = 1.55f; }
-                case 5 -> { tex = CrystalOvergrowthTextures.decalVioletCrystalBig;   w = 1.25f; h = 1.9f; }
-                default -> { tex = ReflectionTileSheets.decalCrystalA;               w = 0.75f; h = 1.25f; }
+                case 0 -> { tex = ReflectionTileSheets.decalGrassTuft;                  w = 1.0f;  h = 0.5f; }
+                case 1 -> { tex = ReflectionTileSheets.decalCrystalA;                   w = 0.75f; h = 1.25f; }
+                case 2 -> { tex = ReflectionTileSheets.decalCrystalB;                   w = 0.85f; h = 1.0f; }
+                case 3 -> { tex = CrystalOvergrowthTextures.decalMossWrappedCrystal;    w = 1.25f; h = 1.6f; }
+                case 4 -> { tex = CrystalOvergrowthTextures.decalCyanCrystalCluster;    w = 1.35f; h = 1.55f; }
+                case 5 -> { tex = CrystalOvergrowthTextures.decalVioletCrystalBig;      w = 1.25f; h = 1.9f; }
+                case 6 -> { tex = CrystalOvergrowthTextures.decalDarkCrystalClusterWide; w = 2.4f; h = 1.4f; }
+                case 7 -> { tex = ReflectionTileSheets.decalBerryVine;                  w = 1.5f;  h = 1.5f; }
+                case 8 -> { tex = CrystalOvergrowthTextures.decalRuneTablet;            w = 1.2f;  h = 1.75f; }
+                case 9 -> {
+                    tex = brazierFrame0
+                            ? CrystalOvergrowthTextures.decalBrazierFrame0
+                            : CrystalOvergrowthTextures.decalBrazierFrame1;
+                    w = 1.0f;
+                    h = 1.45f;
+                }
+                case 10 -> { tex = CrystalOvergrowthTextures.decalShrineStatue;         w = 2.0f;  h = 3.0f; }
+                default -> { tex = ReflectionTileSheets.decalCrystalA;                  w = 0.75f; h = 1.25f; }
             }
             if (tex == null) continue;
-            batch.draw(tex, d[0], d[1], w, h, 0, 0, tex.getWidth(), tex.getHeight(), flipX, false);
+            batch.draw(tex, d[0], d[1], w, h, 0, 0, tex.getWidth(), tex.getHeight(), flipX, flipY);
         }
     }
 
     private void renderWaterPools(SpriteBatch batch, Texture blockTexture) {
         for (int i = 0; i < waterPools.size(); i++) {
             LushCaveStage.WaterPool pool = waterPools.get(i);
-            batch.setColor(0.10f, 0.54f, 0.78f, 0.72f);
+            // Calm #2a8fb8 reflective basin
+            batch.setColor(0.165f, 0.561f, 0.722f, 0.78f);
             batch.draw(blockTexture, pool.x, pool.y, pool.width, pool.height);
 
-            float upperH = Math.min(pool.height * 0.5f, 0.65f);
-            batch.setColor(0.28f, 0.82f, 0.96f, 0.45f);
+            // Subtle upper cyan reflection sheen
+            float upperH = Math.min(pool.height * 0.45f, 0.55f);
+            batch.setColor(0.220f, 0.851f, 1.0f, 0.32f);
             batch.draw(blockTexture, pool.x, pool.y + pool.height - upperH, pool.width, upperH);
 
-            float surfaceY = pool.y + pool.height - 0.12f;
-            float shimmer = 0.80f + 0.20f * MathUtils.sin(animTime * 2.8f + pool.x);
-            batch.setColor(0.75f, 0.98f, 1.0f, 0.88f * shimmer);
-            batch.draw(blockTexture, pool.x, surfaceY, pool.width, 0.12f);
+            // Subtle 1-pixel horizontal sine ripples across the basin
+            float pxH = 0.0625f;
+            batch.setColor(0.659f, 0.976f, 1.0f, 0.34f);
+            for (int r = 0; r < 3; r++) {
+                float ry = pool.y + pool.height - 0.28f - r * 0.24f;
+                if (ry < pool.y + 0.1f) break;
+                float rippleStep = 3.2f + r * 0.8f;
+                for (float rx = pool.x + 0.6f + r * 0.9f; rx < pool.x + pool.width - 1.4f; rx += rippleStep) {
+                    float drift = MathUtils.sin(animTime * 1.9f + rx * 0.7f + r * 1.7f) * 0.28f;
+                    float rw = 0.75f + 0.25f * MathUtils.sin(animTime * 2.4f + rx);
+                    batch.draw(blockTexture, rx + drift, ry, rw, pxH);
+                }
+            }
+
+            // Bright #a8f9ff surface line
+            float surfaceY = pool.y + pool.height - 0.09f;
+            float shimmer = 0.85f + 0.15f * MathUtils.sin(animTime * 2.6f + pool.x);
+            batch.setColor(0.659f, 0.976f, 1.0f, 0.92f * shimmer);
+            batch.draw(blockTexture, pool.x, surfaceY, pool.width, 0.09f);
         }
         batch.setColor(Color.WHITE);
     }
