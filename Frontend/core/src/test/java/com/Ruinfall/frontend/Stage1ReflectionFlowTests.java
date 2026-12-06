@@ -16,7 +16,7 @@ import com.Ruinfall.frontend.visuals.PrologueCutsceneRenderer;
 import com.Ruinfall.frontend.visuals.StageIntroSequencer;
 import com.Ruinfall.frontend.visuals.StageTransitionRenderer;
 import com.Ruinfall.frontend.world.LushCaveStage;
-import com.Ruinfall.frontend.world.ObsidianDescentStage;
+import com.Ruinfall.frontend.world.CrystalOvergrowthStage;
 import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -59,7 +59,7 @@ public class Stage1ReflectionFlowTests {
         testStageIntroSequencerAndIntroLock();
         testRoom1RoofEntryShaftClearAndSealsAfterLanding();
         testFakeDragonIntroVisualsRoarAndReset();
-        testObsidianDescentSixRoomsRoofCapStrawberriesAndTrigger();
+        testCrystalOvergrowthSixRoomsRoofCapStrawberriesAndTrigger();
         testWaveMantisPhase2EnrageLeapSlamDazedCapAndReset();
     }
 
@@ -940,72 +940,97 @@ public class Stage1ReflectionFlowTests {
         System.out.println("[PASS] testFakeDragonIntroVisualsRoarAndReset");
     }
 
-    private static void testObsidianDescentSixRoomsRoofCapStrawberriesAndTrigger() {
-        ObsidianDescentStage obs = new ObsidianDescentStage();
-        assertEqual(6, obs.getRooms().size(), 0.0f, "ObsidianDescentStage has exactly 6 rooms");
-        assertTrue(!obs.isRoom1RoofSealed(), "ObsidianDescentStage R1 roof cap starts unsealed");
+    private static void testCrystalOvergrowthSixRoomsRoofCapStrawberriesAndTrigger() {
+        CrystalOvergrowthStage stage2 = new CrystalOvergrowthStage();
+        assertEqual(6, stage2.getRooms().size(), 0.0f, "CrystalOvergrowthStage has exactly 6 rooms");
+        assertTrue(!stage2.isRoom1RoofSealed(), "CrystalOvergrowthStage R1 roof cap starts unsealed");
+
+        // Verify crystalBlend rises from Zone A (0.0) -> Zone B (~0.5) -> Zone C (1.0)
+        LushCaveStage.Room r1 = stage2.getRooms().get(0);
+        LushCaveStage.Room r4 = stage2.getRooms().get(3);
+        LushCaveStage.Room r6 = stage2.getRooms().get(5);
+        float blendR1 = stage2.getCrystalBlend(r1.minX + 4.0f, r1.minY + 4.0f);
+        float blendR4 = stage2.getCrystalBlend((r4.minX + r4.maxX) * 0.5f, (r4.minY + r4.maxY) * 0.5f);
+        float blendR6 = stage2.getCrystalBlend(r6.maxX - 4.0f, r6.minY + 4.0f);
+        assertTrue(blendR1 <= 0.15f, "Crystal blend starts near 0.0 in Room 1, got " + blendR1);
+        assertTrue(blendR4 > blendR1 && blendR4 < blendR6,
+                "Crystal blend rises monotonically across R1 -> R4 -> R6: " + blendR1 + ", " + blendR4 + ", " + blendR6);
+        assertTrue(blendR6 >= 0.85f, "Crystal blend approaches 1.0 in Room 6, got " + blendR6);
 
         // Verify Room 1 roof shaft is clear initially
-        float sx = obs.getStartSpawnX();
-        float sy = obs.getStartSpawnY();
+        float sx = stage2.getStartSpawnX();
+        float sy = stage2.getStartSpawnY();
         Rectangle dropShaft = new Rectangle(sx - 0.35f, sy + 0.1f, 0.7f, StageIntroSequencer.ROOF_DROP_HEIGHT_OFFSET);
-        for (SolidBlock b : obs.getBlocks()) {
+        for (SolidBlock b : stage2.getBlocks()) {
             assertTrue(!dropShaft.overlaps(b.getBounds()),
-                    "Obsidian R1 roof shaft must be clear initially, hit: " + b.getBounds());
+                    "Crystal Overgrowth R1 roof shaft must be clear initially, hit: " + b.getBounds());
         }
 
         // Seal roof cap and verify solidsDirty + blocked shaft
-        obs.sealRoom1RoofCap();
-        assertTrue(obs.isRoom1RoofSealed(), "sealRoom1RoofCap() marks R1 roof sealed");
-        assertTrue(obs.consumeSolidsDirty(), "sealRoom1RoofCap() marks solidsDirty");
+        stage2.sealRoom1RoofCap();
+        assertTrue(stage2.isRoom1RoofSealed(), "sealRoom1RoofCap() marks R1 roof sealed");
+        assertTrue(stage2.consumeSolidsDirty(), "sealRoom1RoofCap() marks solidsDirty");
         boolean shaftBlocked = false;
-        for (SolidBlock b : obs.getBlocks()) {
+        for (SolidBlock b : stage2.getBlocks()) {
             if (dropShaft.overlaps(b.getBounds())) {
                 shaftBlocked = true;
                 break;
             }
         }
-        assertTrue(shaftBlocked, "Obsidian R1 roof shaft is blocked after sealRoom1RoofCap()");
+        assertTrue(shaftBlocked, "Crystal Overgrowth R1 roof shaft is blocked after sealRoom1RoofCap()");
 
         // Verify 3 Strawberries follow-then-collect on safe ground
-        assertEqual(3, obs.getTotalStrawberryCount(), 0.0f, "ObsidianDescentStage has 3 collectible Strawberries");
-        assertEqual(0, obs.getCollectedStrawberryCount(), 0.0f, "0 Strawberries collected initially");
-        ObsidianDescentStage.Strawberry sb0 = obs.getStrawberries().get(0);
-        // Touch airborne -> follows, not yet collected
+        assertEqual(3, stage2.getTotalStrawberryCount(), 0.0f, "CrystalOvergrowthStage has 3 collectible Strawberries");
+        assertEqual(0, stage2.getCollectedStrawberryCount(), 0.0f, "0 Strawberries collected initially");
+        CrystalOvergrowthStage.Strawberry sb0 = stage2.getStrawberries().get(0);
         boolean collectedAir = sb0.tryCollect(0.016f, sb0.getHomeX(), sb0.getHomeY() - 0.5f, false, false);
         assertTrue(!collectedAir, "Strawberry must not collect while player is airborne");
         assertTrue(sb0.isFollowing(), "Strawberry enters follow state when touched");
-        // Grounded in hazard -> still not collected
         boolean collectedHazard = sb0.tryCollect(0.016f, sb0.getHomeX(), sb0.getHomeY() - 0.5f, true, true);
         assertTrue(!collectedHazard, "Strawberry must not collect while player is in hazard");
-        // Grounded on safe ground -> collects!
         boolean collectedSafe = sb0.tryCollect(0.016f, sb0.getHomeX(), sb0.getHomeY() - 0.5f, true, false);
         assertTrue(collectedSafe, "Strawberry collects on safe ground");
         assertTrue(sb0.isCollected(), "Strawberry marked collected");
-        assertEqual(1, obs.getCollectedStrawberryCount(), 0.0f, "Collected count increments to 1");
+        assertEqual(1, stage2.getCollectedStrawberryCount(), 0.0f, "Collected count increments to 1");
+
+        // Verify stalactites exist in R3/R4
+        assertTrue(!stage2.getStalactites().isEmpty(), "CrystalOvergrowthStage has CrystalStalactites in R3/R4");
+
+        // Verify forgiving inset spike hitbox
+        assertTrue(!stage2.getSpikes().isEmpty(), "CrystalOvergrowthStage has spike hazards");
+        LushCaveStage.SpikeHazard firstSpike = stage2.getSpikes().get(0);
+        Rectangle inset = stage2.getInsetSpikeHitbox(firstSpike);
+        assertTrue(inset.width < firstSpike.bounds.width || inset.height < firstSpike.bounds.height,
+                "Spike hitbox is inset for forgiving Celeste-style feel");
+        Rectangle grazingEdge = new Rectangle(firstSpike.bounds.x - 0.05f, firstSpike.bounds.y, 0.06f, 0.06f);
+        assertTrue(!stage2.isPlayerHittingSpike(grazingEdge), "Grazing outer spike edge does not kill player");
+        Rectangle coreHit = new Rectangle(inset.x + inset.width * 0.25f, inset.y + inset.height * 0.25f,
+                Math.max(0.05f, inset.width * 0.5f), Math.max(0.05f, inset.height * 0.5f));
+        assertTrue(stage2.isPlayerHittingSpike(coreHit), "Core spike overlap kills player");
 
         // Verify R4 rock barrier clearing removes backing solid block
-        int initialBlocks = obs.getBlocks().size();
+        int initialBlocks = stage2.getBlocks().size();
         Rock r4Rock = null;
-        for (Rock r : obs.getBreakables()) {
+        for (Rock r : stage2.getBreakables()) {
             if (!(r instanceof Barrels)) {
                 r4Rock = r;
                 break;
             }
         }
-        assertTrue(r4Rock != null, "ObsidianDescentStage R4 has at least one Rock barricade");
+        assertTrue(r4Rock != null, "CrystalOvergrowthStage R4 has at least one Rock barricade");
         r4Rock.takeHit(Math.max(1, r4Rock.getHealth()));
-        obs.update(0.016f);
-        assertTrue(obs.consumeSolidsDirty(), "Breaking R4 Rock barricade marks solidsDirty");
-        assertTrue(obs.getBlocks().size() < initialBlocks, "Breaking R4 Rock barricade removes backing SolidBlock");
+        stage2.update(0.016f);
+        assertTrue(stage2.consumeSolidsDirty(), "Breaking R4 Rock barricade marks solidsDirty");
+        assertTrue(stage2.getBlocks().size() < initialBlocks, "Breaking R4 Rock barricade removes backing SolidBlock");
 
         // Verify R6 Stage 3 plunge trigger
-        assertTrue(!obs.isInStage3Trigger(ObsidianDescentStage.START_SPAWN_X, ObsidianDescentStage.START_SPAWN_Y),
+        assertTrue(!stage2.isInStage3Trigger(CrystalOvergrowthStage.START_SPAWN_X, CrystalOvergrowthStage.START_SPAWN_Y),
                 "Start spawn is not inside Stage 3 trigger");
-        assertTrue(obs.isInStage3Trigger(261.0f, ObsidianDescentStage.STAGE3_TRIGGER_Y - 1.0f),
-                "Caldera plunge shaft bottom triggers Stage 3");
+        float plungeMidX = (CrystalOvergrowthStage.PLUNGE_MIN_X + CrystalOvergrowthStage.PLUNGE_MAX_X) * 0.5f;
+        assertTrue(stage2.isInStage3Trigger(plungeMidX, CrystalOvergrowthStage.STAGE3_TRIGGER_Y - 1.0f),
+                "Crystal plunge shaft bottom triggers Stage 3");
 
-        System.out.println("[PASS] testObsidianDescentSixRoomsRoofCapStrawberriesAndTrigger");
+        System.out.println("[PASS] testCrystalOvergrowthSixRoomsRoofCapStrawberriesAndTrigger");
     }
 
     private static void testWaveMantisPhase2EnrageLeapSlamDazedCapAndReset() {

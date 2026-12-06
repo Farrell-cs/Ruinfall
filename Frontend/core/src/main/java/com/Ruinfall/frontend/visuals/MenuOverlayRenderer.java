@@ -630,7 +630,7 @@ public class MenuOverlayRenderer {
         if (mainView == MainView.LEVEL_SELECT) {
             String[] labels = {
                 "STAGE 1: LUSH CAVERNS",
-                "STAGE 2: OBSIDIAN DESCENT",
+                "STAGE 2: CRYSTAL OVERGROWTH",
                 "STAGE 3: CRYSTAL CAVE (EOCAECILIA)",
                 "BACK"
             };

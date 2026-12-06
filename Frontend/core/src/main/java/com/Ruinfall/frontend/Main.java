@@ -36,7 +36,7 @@ import com.Ruinfall.frontend.visuals.CaveAtmosphereRenderer;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.Ruinfall.frontend.visuals.GameHUD;
 import com.Ruinfall.frontend.visuals.LushCaveParallaxTextures;
-import com.Ruinfall.frontend.visuals.ObsidianDescentTextures;
+import com.Ruinfall.frontend.visuals.CrystalOvergrowthTextures;
 import com.Ruinfall.frontend.visuals.MenuOverlayRenderer;
 import com.Ruinfall.frontend.visuals.ParticleSystem;
 import com.Ruinfall.frontend.visuals.PlayerVisuals;
@@ -50,7 +50,7 @@ import com.Ruinfall.frontend.visuals.VfxManager;
 import com.Ruinfall.frontend.visuals.WorldHintRenderer;
 import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.LushCaveStage;
-import com.Ruinfall.frontend.world.ObsidianDescentStage;
+import com.Ruinfall.frontend.world.CrystalOvergrowthStage;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -85,7 +85,7 @@ public class Main extends ApplicationAdapter {
 
     public enum StageId {
         STAGE_1_LUSH_CAVE,
-        STAGE_2_OBSIDIAN_DESCENT,
+        STAGE_2_CRYSTAL_OVERGROWTH,
         STAGE_3_FAKE_DRAGON
     }
 
@@ -174,10 +174,10 @@ public class Main extends ApplicationAdapter {
     private static final Color COLOR_CRYSTAL_SHATTER_MINT = new Color(0.32f, 0.98f, 0.72f, 0.98f);
     private static final Color COLOR_CRYSTAL_SHATTER_PALE = new Color(0.85f, 1.0f, 0.92f, 1.0f);
     private static final Color COLOR_CRYSTAL_SHATTER_END  = new Color(0.22f, 0.85f, 0.68f, 0.0f);
-    private static final Color COLOR_OBSIDIAN_SPORE = new Color(0.32f, 0.94f, 0.78f, 0.72f);
-    private static final Color COLOR_OBSIDIAN_EMBER_START = new Color(1.0f, 0.62f, 0.16f, 0.92f);
-    private static final Color COLOR_OBSIDIAN_EMBER_END = new Color(0.95f, 0.22f, 0.06f, 0.0f);
-    private float obsidianAmbientTimer = 0f;
+    private static final Color COLOR_CRYSTAL_SPORE = new Color(0.28f, 0.94f, 0.68f, 0.72f);
+    private static final Color COLOR_CRYSTAL_MOTE_CYAN = new Color(0.32f, 0.92f, 1.0f, 0.88f);
+    private static final Color COLOR_CRYSTAL_MOTE_VIOLET = new Color(0.72f, 0.45f, 1.0f, 0.85f);
+    private float crystalAmbientTimer = 0f;
     private final Map<Stalactite, Float> arenaStalactiteRespawnTimers = new HashMap<>();
 
     private AppState appState = AppState.TITLE_SCREEN;
@@ -187,9 +187,9 @@ public class Main extends ApplicationAdapter {
     private int leaderboardRequestSeq = 0;
     private float menuTime = 0f;
 
-    // Stage 2: Obsidian Descent (6-room pure-parkour gauntlet)
+    // Stage 2: Crystal Overgrowth (6-room pure-parkour gauntlet)
     private StageId activeStage = StageId.STAGE_1_LUSH_CAVE;
-    private ObsidianDescentStage obsidianStage;
+    private CrystalOvergrowthStage crystalStage;
 
     // Stage 3: Crystal Cave + FakeDragon (Eocaecilia)
     private BoxRoom boxRoom;
@@ -232,8 +232,8 @@ public class Main extends ApplicationAdapter {
         viewport = new ExtendViewport(STAGE1_VIEW_W, STAGE1_VIEW_H, camera);
 
         LushCaveParallaxTextures.ensureLoaded();
-        ObsidianDescentTextures.ensureLoaded();
-        obsidianAmbientTimer = 0f;
+        CrystalOvergrowthTextures.ensureLoaded();
+        crystalAmbientTimer = 0f;
         stage = new LushCaveStage();
         player = new PlayerController();
         waveMantis = EntityFactory.createWaveMantis(stage.getBossSpawnX(), stage.getBossSpawnY());
@@ -291,7 +291,11 @@ public class Main extends ApplicationAdapter {
             @Override
             public void onDashed(Vector2 dir) {
                 visuals.onDashed(dir);
-                AssetManager.getInstance().playSound("sfx_dash");
+                if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+                    AssetManager.getInstance().playSound("sfx_dash", 1.0f, MathUtils.random(0.93f, 1.07f));
+                } else {
+                    AssetManager.getInstance().playSound("sfx_dash");
+                }
                 cameraFollow.triggerShake(dir);
                 float px = player.getMotor().getPosition().x;
                 float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
@@ -317,14 +321,14 @@ public class Main extends ApplicationAdapter {
                     return;
                 }
 
-                if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT) {
-                    if (!handlingControlledRespawn && obsidianStage != null) {
+                if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+                    if (!handlingControlledRespawn && crystalStage != null) {
                         float rpx = player.getMotor().getPosition().x;
                         float rpy = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
-                        LushCaveStage.Room room = obsidianStage.findRoomAt(rpx, rpy);
-                        obsidianStage.resetRoomInteractables(room);
-                        if (obsidianStage.consumeSolidsDirty()) {
-                            player.getMotor().setSolids(obsidianStage.getBlocks());
+                        LushCaveStage.Room room = crystalStage.findRoomAt(rpx, rpy);
+                        crystalStage.resetRoomInteractables(room);
+                        if (crystalStage.consumeSolidsDirty()) {
+                            player.getMotor().setSolids(crystalStage.getBlocks());
                         }
                         if (room != null && room != cameraFollow.getCurrentRoom()) {
                             cameraFollow.setInitialRoom(room);
@@ -442,7 +446,11 @@ public class Main extends ApplicationAdapter {
             if (payload instanceof Item item) {
                 addSafeItem(item);
                 emitShatterBurst(item.getX() + 0.3f, item.getY() + 0.3f, COLOR_ROCK_SHATTER, 12);
-                AssetManager.getInstance().playSound("sfx_rock_break");
+                if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+                    AssetManager.getInstance().playSound("sfx_rock_break", 1.0f, MathUtils.random(0.93f, 1.07f));
+                } else {
+                    AssetManager.getInstance().playSound("sfx_rock_break");
+                }
             }
         });
         bus.subscribe(GameEventBus.GameEvent.CRYSTAL_SHATTERED, (event, payload) -> {
@@ -480,7 +488,11 @@ public class Main extends ApplicationAdapter {
                 }
                 emitShatterBurst(rock.getX() + rock.getWidth() * 0.5f, rock.getY() + rock.getHeight() * 0.5f,
                         COLOR_ROCK_BREAK, 16);
-                AssetManager.getInstance().playSound("sfx_rock_break");
+                if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+                    AssetManager.getInstance().playSound("sfx_rock_break", 1.0f, MathUtils.random(0.93f, 1.07f));
+                } else {
+                    AssetManager.getInstance().playSound("sfx_rock_break");
+                }
             }
         });
         bus.subscribe(GameEventBus.GameEvent.BARREL_EXPLODED, (event, payload) -> {
@@ -517,7 +529,11 @@ public class Main extends ApplicationAdapter {
             float ppx = player.getMotor().getPosition().x;
             float ppy = player.getMotor().getPosition().y;
             emitSparkBurst(ppx, ppy, COLOR_POGO_START, COLOR_POGO_END, 12);
-            AssetManager.getInstance().playSound("sfx_pogo");
+            if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+                AssetManager.getInstance().playSound("sfx_pogo", 1.0f, MathUtils.random(0.93f, 1.07f));
+            } else {
+                AssetManager.getInstance().playSound("sfx_pogo");
+            }
         });
         bus.subscribe(GameEventBus.GameEvent.BOSS_SHOCKWAVE, (event, payload) -> {
             if (payload instanceof WaveMantis boss) {
@@ -765,8 +781,8 @@ public class Main extends ApplicationAdapter {
         viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
 
         LushCaveParallaxTextures.ensureLoaded();
-        ObsidianDescentTextures.ensureLoaded();
-        obsidianAmbientTimer = 0f;
+        CrystalOvergrowthTextures.ensureLoaded();
+        crystalAmbientTimer = 0f;
         stage = new LushCaveStage();
         waveMantis = EntityFactory.createWaveMantis(stage.getBossSpawnX(), stage.getBossSpawnY());
         waveMantis.setArenaBounds(stage.getArenaMinX(), stage.getArenaMaxX());
@@ -840,22 +856,22 @@ public class Main extends ApplicationAdapter {
         showBanner("STAGE 1: LUSH CAVERNS", "REACH THE WAVE MANTIS ARENA", 3.0f);
     }
 
-    public void enterStage2ObsidianDescent() {
+    public void enterStage2CrystalOvergrowth() {
         appState = AppState.PLAYING;
         isPaused = false;
         isLevelComplete = false;
         leaderboardRequestSeq++;
         levelTimer.resetStopped();
-        activeStage = StageId.STAGE_2_OBSIDIAN_DESCENT;
+        activeStage = StageId.STAGE_2_CRYSTAL_OVERGROWTH;
         bossSession.reset();
         player.setHitInvulnerabilityEnabled(false);
         viewport.setWorldSize(STAGE1_VIEW_W, STAGE1_VIEW_H);
         viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
 
         LushCaveParallaxTextures.ensureLoaded();
-        ObsidianDescentTextures.ensureLoaded();
-        obsidianAmbientTimer = 0f;
-        obsidianStage = new ObsidianDescentStage();
+        CrystalOvergrowthTextures.ensureLoaded();
+        crystalAmbientTimer = 0f;
+        crystalStage = new CrystalOvergrowthStage();
         arenaStalactiteRespawnTimers.clear();
         activeItems.clear();
         playerBombs.clear();
@@ -865,20 +881,20 @@ public class Main extends ApplicationAdapter {
         atmosphere.reset();
         EffectManager.getInstance().clearAll();
 
-        LushCaveStage.Room startRoom = obsidianStage.getStartRoom();
-        List<GrapplePoint> grapples = obsidianStage.getGrapplePoints();
+        LushCaveStage.Room startRoom = crystalStage.getStartRoom();
+        List<GrapplePoint> grapples = crystalStage.getGrapplePoints();
         for (int i = 0, n = grapples.size(); i < n; i++) {
             grapples.get(i).resetCooldown();
         }
         player.setGrappleNetwork(grapples);
-        player.getMotor().setSolids(obsidianStage.getBlocks());
+        player.getMotor().setSolids(crystalStage.getBlocks());
         player.setHasPickaxe(true);
         player.setBombsEnabled(false);
         player.resetHealth();
         playerHurtCooldown = 0f;
 
-        float spawnX = obsidianStage.getStartSpawnX();
-        float spawnY = obsidianStage.getStartSpawnY();
+        float spawnX = crystalStage.getStartSpawnX();
+        float spawnY = crystalStage.getStartSpawnY();
         handlingControlledRespawn = true;
         player.respawnAt(spawnX, spawnY + StageIntroSequencer.ROOF_DROP_HEIGHT_OFFSET);
         handlingControlledRespawn = false;
@@ -898,9 +914,9 @@ public class Main extends ApplicationAdapter {
                 false, 0f, 0f, 1f, 0f,
                 null, null,
                 () -> {
-                    obsidianStage.sealRoom1RoofCap();
-                    if (obsidianStage.consumeSolidsDirty()) {
-                        player.getMotor().setSolids(obsidianStage.getBlocks());
+                    crystalStage.sealRoom1RoofCap();
+                    if (crystalStage.consumeSolidsDirty()) {
+                        player.getMotor().setSolids(crystalStage.getBlocks());
                     }
                     AssetManager.getInstance().playSound("sfx_land");
                     cameraFollow.addTrauma(0.45f);
@@ -912,16 +928,16 @@ public class Main extends ApplicationAdapter {
                 },
                 null,
                 () -> {
-                    obsidianStage.sealRoom1RoofCap();
-                    if (obsidianStage.consumeSolidsDirty()) {
-                        player.getMotor().setSolids(obsidianStage.getBlocks());
+                    crystalStage.sealRoom1RoofCap();
+                    if (crystalStage.consumeSolidsDirty()) {
+                        player.getMotor().setSolids(crystalStage.getBlocks());
                     }
                     player.setIntroLocked(false);
                     visuals.setIntroAnimOverride(null);
                     levelTimer.resetAndStart();
                 }
         );
-        showBanner("STAGE 2: OBSIDIAN DESCENT", "SURVIVE THE VOLCANIC GAUNTLET", 3.0f);
+        showBanner("STAGE 2: CRYSTAL OVERGROWTH", "DESCEND TO THE CRYSTAL CAVERN", 3.0f);
     }
 
     public void enterStage1To2Transition() {
@@ -1169,7 +1185,7 @@ public class Main extends ApplicationAdapter {
             if (Gdx.input.isKeyJustPressed(Input.Keys.F1)) {
                 enterStage1LushCave();
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.F2)) {
-                enterStage2ObsidianDescent();
+                enterStage2CrystalOvergrowth();
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.F3)) {
                 enterStage2FakeDragon();
             }
@@ -1235,8 +1251,8 @@ public class Main extends ApplicationAdapter {
                     StageId prevStage = activeStage;
                     if (activeStage == StageId.STAGE_3_FAKE_DRAGON) {
                         stepStage2Simulation(FIXED_DT);
-                    } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT) {
-                        stepStage2ObsidianSimulation(FIXED_DT);
+                    } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+                        stepStage2CrystalSimulation(FIXED_DT);
                     } else {
                         stepStage1Simulation(FIXED_DT);
                     }
@@ -1271,8 +1287,8 @@ public class Main extends ApplicationAdapter {
                     stage2BgParticles.clear();
                     stage2FgParticles.clear();
                 }
-            } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT) {
-                // Stage 2 ambient spores/embers are emitted in stepStage2ObsidianSimulation(dt)
+            } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+                // Stage 2 ambient spores/crystal motes are emitted in stepStage2CrystalSimulation(dt)
             } else {
                 if (ambientScale > 0f) {
                     atmosphere.updateParticles(dt * ambientScale, camera, stage, particles);
@@ -1308,12 +1324,12 @@ public class Main extends ApplicationAdapter {
             } else {
                 ScreenUtils.clear(0.08f, 0.10f, 0.16f, 1.0f);
             }
-        } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT && obsidianStage != null) {
-            float vb = obsidianStage.getVolcanicBlend(camera.position.x, camera.position.y);
+        } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH && crystalStage != null) {
+            float cb = crystalStage.getCrystalBlend(camera.position.x, camera.position.y);
             ScreenUtils.clear(
-                    MathUtils.lerp(0.03f, 0.14f, vb),
-                    MathUtils.lerp(0.08f, 0.04f, vb),
-                    MathUtils.lerp(0.10f, 0.04f, vb),
+                    MathUtils.lerp(0.03f, 0.05f, cb),
+                    MathUtils.lerp(0.08f, 0.07f, cb),
+                    MathUtils.lerp(0.10f, 0.16f, cb),
                     1.0f
             );
         } else {
@@ -1329,8 +1345,8 @@ public class Main extends ApplicationAdapter {
 
         if (activeStage == StageId.STAGE_3_FAKE_DRAGON) {
             renderStage2World(px, py);
-        } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT) {
-            renderStage2Obsidian(px, py);
+        } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+            renderStage2Crystal(px, py);
         } else {
             renderStage1World(px, py);
         }
@@ -1341,10 +1357,10 @@ public class Main extends ApplicationAdapter {
         EffectManager.getInstance().renderWorldSprites(batch);
         if (activeStage == StageId.STAGE_1_LUSH_CAVE) {
             atmosphere.renderForeground(batch, camera, stage);
-        } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT && obsidianStage != null) {
-            ObsidianDescentTextures.renderForeground(
+        } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH && crystalStage != null) {
+            CrystalOvergrowthTextures.renderForeground(
                     batch, camera,
-                    obsidianStage.getVolcanicBlend(camera.position.x, camera.position.y),
+                    crystalStage.getCrystalBlend(camera.position.x, camera.position.y),
                     visualTime
             );
         }
@@ -1451,8 +1467,8 @@ public class Main extends ApplicationAdapter {
         batch.begin();
         if (stageTransition.hasSwapped()) {
             renderStage2World(px, py);
-        } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT && obsidianStage != null) {
-            renderStage2Obsidian(px, py);
+        } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH && crystalStage != null) {
+            renderStage2Crystal(px, py);
         } else {
             renderStage1World(px, py);
         }
@@ -1545,7 +1561,7 @@ public class Main extends ApplicationAdapter {
                 break;
             case START_STAGE_2:
                 isLevelComplete = false;
-                enterStage2ObsidianDescent();
+                enterStage2CrystalOvergrowth();
                 break;
             case START_STAGE_3:
                 isLevelComplete = false;
@@ -1554,7 +1570,7 @@ public class Main extends ApplicationAdapter {
             case NEXT_LEVEL:
                 isLevelComplete = false;
                 if (activeStage == StageId.STAGE_1_LUSH_CAVE) {
-                    enterStage2ObsidianDescent();
+                    enterStage2CrystalOvergrowth();
                 } else {
                     enterStage1To2Transition();
                 }
@@ -1563,8 +1579,8 @@ public class Main extends ApplicationAdapter {
                 isLevelComplete = false;
                 if (activeStage == StageId.STAGE_3_FAKE_DRAGON) {
                     enterStage2FakeDragon();
-                } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT) {
-                    enterStage2ObsidianDescent();
+                } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+                    enterStage2CrystalOvergrowth();
                 } else {
                     enterStage1LushCave();
                 }
@@ -1576,8 +1592,8 @@ public class Main extends ApplicationAdapter {
                 isPaused = false;
                 if (activeStage == StageId.STAGE_3_FAKE_DRAGON) {
                     enterStage2FakeDragon();
-                } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT) {
-                    enterStage2ObsidianDescent();
+                } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
+                    enterStage2CrystalOvergrowth();
                 } else {
                     enterStage1LushCave();
                 }
@@ -1617,7 +1633,7 @@ public class Main extends ApplicationAdapter {
                 stage1BossHud.remainingPillars = 0;
                 GameEventBus.getInstance().publish(GameEventBus.GameEvent.HUD_BOSS_UPDATED, stage1BossHud);
             }
-        } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT) {
+        } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
             stage1BossHud.bossAwake = false;
             stage1BossHud.bossHp = 0;
             stage1BossHud.bossMaxHp = 1;
@@ -1645,7 +1661,7 @@ public class Main extends ApplicationAdapter {
         timerHudPayload.completed = levelTimer.isCompleted();
         if (activeStage == StageId.STAGE_3_FAKE_DRAGON) {
             timerHudPayload.levelLabel = "STAGE 3";
-        } else if (activeStage == StageId.STAGE_2_OBSIDIAN_DESCENT) {
+        } else if (activeStage == StageId.STAGE_2_CRYSTAL_OVERGROWTH) {
             timerHudPayload.levelLabel = "STAGE 2";
         } else {
             timerHudPayload.levelLabel = "STAGE 1";
@@ -1668,8 +1684,8 @@ public class Main extends ApplicationAdapter {
         }
 
         LushCaveParallaxTextures.ensureLoaded();
-        ObsidianDescentTextures.ensureLoaded();
-        obsidianAmbientTimer = 0f;
+        CrystalOvergrowthTextures.ensureLoaded();
+        crystalAmbientTimer = 0f;
         for (DashCrystal dc : stage.getDashCrystals()) {
             float cx = dc.getX();
             float cy = dc.getY() + dc.getBobOffset();
@@ -1740,17 +1756,17 @@ public class Main extends ApplicationAdapter {
         waveMantis.render(batch, blockTexture);
     }
 
-    private void renderStage2Obsidian(float px, float py) {
-        if (obsidianStage == null) return;
-        ObsidianDescentTextures.ensureLoaded();
-        ObsidianDescentTextures.renderBackground(
+    private void renderStage2Crystal(float px, float py) {
+        if (crystalStage == null) return;
+        CrystalOvergrowthTextures.ensureLoaded();
+        CrystalOvergrowthTextures.renderBackground(
                 batch, camera,
-                obsidianStage.getVolcanicBlend(camera.position.x, camera.position.y),
+                crystalStage.getCrystalBlend(camera.position.x, camera.position.y),
                 visualTime
         );
-        obsidianStage.render(batch, blockTexture);
+        crystalStage.render(batch, blockTexture);
 
-        List<GrapplePoint> grapples = obsidianStage.getGrapplePoints();
+        List<GrapplePoint> grapples = crystalStage.getGrapplePoints();
         for (int i = 0, n = grapples.size(); i < n; i++) {
             GrapplePoint gp = grapples.get(i);
             gp.render(batch, blockTexture);
@@ -1758,9 +1774,7 @@ public class Main extends ApplicationAdapter {
         }
 
         LushCaveParallaxTextures.ensureLoaded();
-        ObsidianDescentTextures.ensureLoaded();
-        obsidianAmbientTimer = 0f;
-        for (DashCrystal dc : obsidianStage.getDashCrystals()) {
+        for (DashCrystal dc : crystalStage.getDashCrystals()) {
             float cx = dc.getX();
             float cy = dc.getY() + dc.getBobOffset();
             float size = 1.0f;
@@ -1784,13 +1798,13 @@ public class Main extends ApplicationAdapter {
         }
         batch.setColor(Color.WHITE);
 
-        for (Stalactite s : obsidianStage.getStalactites()) {
+        for (Stalactite s : crystalStage.getStalactites()) {
             if (s.isActive()) {
                 s.render(batch, blockTexture);
             }
         }
 
-        for (Rock r : obsidianStage.getBreakables()) {
+        for (Rock r : crystalStage.getBreakables()) {
             if (r instanceof Barrels barrel) {
                 if (barrel.isActive() || barrel.isPlayingBreakAnim()) {
                     barrel.render(batch, blockTexture);
@@ -2054,19 +2068,19 @@ public class Main extends ApplicationAdapter {
     }
 
     // ------------------------------------------------------------------ //
-    //  Stage 2 Simulation & Collisions (ObsidianDescentStage)
+    //  Stage 2 Simulation & Collisions (CrystalOvergrowthStage)
     // ------------------------------------------------------------------ //
 
-    private void stepStage2ObsidianSimulation(float dt) {
-        if (obsidianStage == null) return;
-        if (obsidianStage.consumeSolidsDirty()) {
-            player.getMotor().setSolids(obsidianStage.getBlocks());
+    private void stepStage2CrystalSimulation(float dt) {
+        if (crystalStage == null) return;
+        if (crystalStage.consumeSolidsDirty()) {
+            player.getMotor().setSolids(crystalStage.getBlocks());
         }
 
         float px = player.getMotor().getPosition().x;
         float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
 
-        LushCaveStage.Room currentRoom = obsidianStage.findRoomAt(px, py);
+        LushCaveStage.Room currentRoom = crystalStage.findRoomAt(px, py);
         if (currentRoom != null && !stageIntro.isActive()) {
             player.setSpawnPosition(currentRoom.spawnX, currentRoom.spawnY);
             if (currentRoom != cameraFollow.getCurrentRoom()) {
@@ -2074,12 +2088,12 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        updateGrappleNetwork(obsidianStage.getGrapplePoints(), dt, px, py);
+        updateGrappleNetwork(crystalStage.getGrapplePoints(), dt, px, py);
 
         boolean isGrappling = player.getStateMachine().getCurrentState() == player.getGrappleState();
         if (isGrappling && !wasGrappling) {
             lastEngagedGrapple = player.getGrappleState().getActiveTarget();
-            AssetManager.getInstance().playSound("sfx_grapple");
+            AssetManager.getInstance().playSound("sfx_grapple", 1.0f, MathUtils.random(0.93f, 1.07f));
             emitSparkBurst(px, py, COLOR_GRAPPLE_SPARK, Color.WHITE, 12);
             if (lastEngagedGrapple != null) {
                 emitSparkBurst(lastEngagedGrapple.getCenter().x, lastEngagedGrapple.getCenter().y,
@@ -2095,17 +2109,17 @@ public class Main extends ApplicationAdapter {
         boolean emitStalactiteDust = stalactiteDustTimer <= 0f;
         if (emitStalactiteDust) stalactiteDustTimer = 0.055f;
 
-        for (Stalactite s : obsidianStage.getStalactites()) {
+        for (Stalactite s : crystalStage.getStalactites()) {
             if (!s.isActive()) continue;
             if (!stageIntro.isActive()
                     && !s.isTriggered()
                     && Math.abs(px - (s.getX() + s.getWidth() * 0.5f)) < 1.8f
                     && py < s.getY()
                     && (s.getY() - py) < 15.0f
-                    && obsidianStage.findRoomAt(s.getInitialX(), s.getInitialY()) == currentRoom) {
+                    && crystalStage.findRoomAt(s.getInitialX(), s.getInitialY()) == currentRoom) {
                 s.trigger();
             }
-            s.update(dt, obsidianStage.getBlocks());
+            s.update(dt, crystalStage.getBlocks());
             if (emitStalactiteDust && s.isTriggered() && !s.isFalling()) {
                 particles.emitDust(
                         s.getX() + MathUtils.random(0.05f, s.getWidth() - 0.05f),
@@ -2117,7 +2131,7 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        for (Rock r : obsidianStage.getBreakables()) {
+        for (Rock r : crystalStage.getBreakables()) {
             if (r.isActive()) {
                 r.update(dt);
             } else if (r instanceof Barrels barrel) {
@@ -2130,63 +2144,64 @@ public class Main extends ApplicationAdapter {
         player.drainDroppedBombs();
 
         if (!isLevelComplete
-                && obsidianStage.isInStage3Trigger(player.getMotor().getPosition().x, player.getMotor().getPosition().y)) {
+                && crystalStage.isInStage3Trigger(player.getMotor().getPosition().x, player.getMotor().getPosition().y)) {
             levelTimer.stopOnComplete();
-            openLevelCompleteOverlay(LevelIds.STAGE_2_OBSIDIAN_DESCENT, "STAGE 2: OBSIDIAN DESCENT", true);
+            openLevelCompleteOverlay(LevelIds.STAGE_2_CRYSTAL_OVERGROWTH, "STAGE 2: CRYSTAL OVERGROWTH", true);
             return;
         }
 
         if (!stageIntro.isActive()) {
-            checkStage2ObsidianCollisions(dt);
+            checkStage2CrystalCollisions(dt);
         }
 
-        obsidianStage.update(dt);
-        if (obsidianStage.consumeSolidsDirty()) {
-            player.getMotor().setSolids(obsidianStage.getBlocks());
+        crystalStage.update(dt);
+        if (crystalStage.consumeSolidsDirty()) {
+            player.getMotor().setSolids(crystalStage.getBlocks());
         }
 
         float ambientScale = GameSettings.getInstance().getVfxIntensity().getAmbientParticleScale();
         if (ambientScale > 0f) {
-            obsidianAmbientTimer -= dt * ambientScale;
-            if (obsidianAmbientTimer <= 0f) {
-                obsidianAmbientTimer = 0.09f;
-                float vb = obsidianStage.getVolcanicBlend(camera.position.x, camera.position.y);
+            crystalAmbientTimer -= dt * ambientScale;
+            if (crystalAmbientTimer <= 0f) {
+                crystalAmbientTimer = 0.09f;
+                float cb = crystalStage.getCrystalBlend(camera.position.x, camera.position.y);
                 float halfW = camera.viewportWidth * 0.55f;
                 float halfH = camera.viewportHeight * 0.55f;
                 float sx = camera.position.x + MathUtils.random(-halfW, halfW);
                 float sy = camera.position.y + MathUtils.random(-halfH, halfH);
-                if (MathUtils.random() >= vb) {
+                if (MathUtils.random() >= cb) {
                     particles.emitSpore(
                             sx, sy,
                             MathUtils.random(-0.35f, 0.35f), MathUtils.random(-0.15f, 0.35f),
                             MathUtils.random(0.08f, 0.14f), MathUtils.random(1.8f, 3.0f),
-                            COLOR_OBSIDIAN_SPORE
+                            COLOR_CRYSTAL_SPORE
                     );
                 } else {
-                    particles.emitEmber(
-                            sx, camera.position.y - halfH * 0.85f + MathUtils.random(0f, halfH * 0.9f),
-                            MathUtils.random(-0.45f, 0.45f), MathUtils.random(0.9f, 2.1f),
-                            MathUtils.random(0.09f, 0.16f), MathUtils.random(1.4f, 2.4f),
-                            COLOR_OBSIDIAN_EMBER_START, COLOR_OBSIDIAN_EMBER_END
+                    Color moteColor = MathUtils.randomBoolean(0.6f) ? COLOR_CRYSTAL_MOTE_CYAN : COLOR_CRYSTAL_MOTE_VIOLET;
+                    particles.emitSpore(
+                            sx, sy,
+                            MathUtils.random(-0.28f, 0.28f), MathUtils.random(0.18f, 0.65f),
+                            MathUtils.random(0.07f, 0.13f), MathUtils.random(1.6f, 2.8f),
+                            moteColor
                     );
                 }
             }
         }
     }
 
-    private void triggerObsidianInstantDeath() {
+    private void triggerCrystalInstantDeath() {
         AssetManager.getInstance().playSound("sfx_dead");
         cameraFollow.addTrauma(0.55f);
         float deathX = player.getMotor().getPosition().x;
         float deathY = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
-        LushCaveStage.Room room = obsidianStage.findRoomAt(deathX, deathY);
-        float spawnX = (room != null) ? room.spawnX : obsidianStage.getStartSpawnX();
-        float spawnY = (room != null) ? room.spawnY : obsidianStage.getStartSpawnY();
+        LushCaveStage.Room room = crystalStage.findRoomAt(deathX, deathY);
+        float spawnX = (room != null) ? room.spawnX : crystalStage.getStartSpawnX();
+        float spawnY = (room != null) ? room.spawnY : crystalStage.getStartSpawnY();
         emitSparkBurst(deathX, deathY, COLOR_CYAN_SPARK, Color.WHITE, 18);
         vfx.triggerDeathBurst(deathX, deathY, () -> {
-            obsidianStage.resetRoomInteractables(room);
-            if (obsidianStage.consumeSolidsDirty()) {
-                player.getMotor().setSolids(obsidianStage.getBlocks());
+            crystalStage.resetRoomInteractables(room);
+            if (crystalStage.consumeSolidsDirty()) {
+                player.getMotor().setSolids(crystalStage.getBlocks());
             }
             handlingControlledRespawn = true;
             player.respawnAt(spawnX, spawnY);
@@ -2194,28 +2209,20 @@ public class Main extends ApplicationAdapter {
         });
     }
 
-    private void checkStage2ObsidianCollisions(float dt) {
+    private void checkStage2CrystalCollisions(float dt) {
         Rectangle playerCore = player.getCoreHitbox();
         Rectangle swingRect = player.getActiveSwingHitbox(scratchSwingRect);
         boolean inHazard = false;
 
-        if (obsidianStage.isPlayerHittingSpike(playerCore)) {
+        if (crystalStage.isPlayerHittingSpike(playerCore)) {
             inHazard = true;
-            triggerObsidianInstantDeath();
+            triggerCrystalInstantDeath();
             return;
         }
 
-        for (LavaHazard lava : obsidianStage.getLavaHazards()) {
-            if (playerCore.overlaps(lava.getCoreHitbox())) {
-                inHazard = true;
-                triggerObsidianInstantDeath();
-                return;
-            }
-        }
-
-        for (DashCrystal crystal : obsidianStage.getDashCrystals()) {
+        for (DashCrystal crystal : crystalStage.getDashCrystals()) {
             if (crystal.tryCollect(player)) {
-                AssetManager.getInstance().playSound("sfx_crystal");
+                AssetManager.getInstance().playSound("sfx_crystal", 1.0f, MathUtils.random(0.93f, 1.07f));
                 vfx.triggerHitStop(0.045f);
                 cameraFollow.addTrauma(0.22f);
                 vfx.triggerImpactRing(crystal.getX(), crystal.getY() + crystal.getBobOffset(),
@@ -2224,13 +2231,13 @@ public class Main extends ApplicationAdapter {
             }
         }
 
-        for (Stalactite s : obsidianStage.getStalactites()) {
+        for (Stalactite s : crystalStage.getStalactites()) {
             if (!s.isActive()) continue;
             Rectangle sBounds = s.getCoreHitbox();
 
             if (s.isFalling()) {
                 boolean hitBreakable = false;
-                for (Rock r : obsidianStage.getBreakables()) {
+                for (Rock r : crystalStage.getBreakables()) {
                     if (!r.isActive()) continue;
                     if (sBounds.overlaps(r.getCoreHitbox())) {
                         float rx = r.getX() + r.getWidth() * 0.5f;
@@ -2242,7 +2249,7 @@ public class Main extends ApplicationAdapter {
                         }
                         vfx.triggerHitStop(0.055f);
                         cameraFollow.addTrauma(0.42f);
-                        vfx.triggerImpactRing(rx, ry, Color.ORANGE, 2.4f, 0.26f);
+                        vfx.triggerImpactRing(rx, ry, Color.CYAN, 2.4f, 0.26f);
                         emitShatterBurst(rx, ry, COLOR_ROCK_BREAK, 14);
                         s.onGroundHit();
                         hitBreakable = true;
@@ -2262,12 +2269,12 @@ public class Main extends ApplicationAdapter {
                 }
             } else if (s.isFalling() && playerCore.overlaps(sBounds)) {
                 s.onGroundHit();
-                triggerObsidianInstantDeath();
+                triggerCrystalInstantDeath();
                 return;
             }
         }
 
-        for (Rock r : obsidianStage.getBreakables()) {
+        for (Rock r : crystalStage.getBreakables()) {
             if (!r.isActive()) continue;
             Rectangle rBounds = r.getCoreHitbox();
             if (swingRect != null && !player.getSwingState().hasHitThisSwing() && swingRect.overlaps(rBounds)) {
@@ -2281,9 +2288,9 @@ public class Main extends ApplicationAdapter {
 
         float px = player.getMotor().getPosition().x;
         float py = player.getMotor().getPosition().y + player.getStats().normalColliderSize.y * 0.5f;
-        for (ObsidianDescentStage.Strawberry sb : obsidianStage.getStrawberries()) {
+        for (CrystalOvergrowthStage.Strawberry sb : crystalStage.getStrawberries()) {
             if (sb.tryCollect(dt, px, py, player.isGrounded(), inHazard)) {
-                AssetManager.getInstance().playSound("sfx_crystal");
+                AssetManager.getInstance().playSound("sfx_crystal", 1.0f, MathUtils.random(0.93f, 1.07f));
                 vfx.triggerImpactRing(sb.getX(), sb.getY(), COLOR_MANTIS_BOSS_BAR, 2.2f, 0.28f);
                 emitSparkBurst(sb.getX(), sb.getY(), COLOR_MANTIS_BOSS_BAR, Color.GOLD, 18);
             }
@@ -3469,7 +3476,7 @@ public class Main extends ApplicationAdapter {
         }
         ReflectionTileSheets.dispose();
         LushCaveParallaxTextures.dispose();
-        ObsidianDescentTextures.dispose();
+        CrystalOvergrowthTextures.dispose();
         hintRenderer.dispose();
         if (gameHud != null) {
             gameHud.dispose();

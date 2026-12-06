@@ -2078,10 +2078,14 @@ public class AssetManager {
     }
 
     public void playSound(String soundKey) {
-        playSound(soundKey, 1.0f);
+        playSound(soundKey, 1.0f, 1.0f);
     }
 
     public void playSound(String soundKey, float volumeScale) {
+        playSound(soundKey, volumeScale, 1.0f);
+    }
+
+    public void playSound(String soundKey, float volumeScale, float pitch) {
         if (Gdx.audio == null || soundKey == null || soundKey.isEmpty()) {
             return;
         }
@@ -2097,7 +2101,7 @@ public class AssetManager {
             entry = soundMap.get("sfx_" + soundKey);
         }
         if (entry instanceof Sound sound) {
-            sound.play(vol);
+            sound.play(vol, pitch, 0f);
         }
     }
 
