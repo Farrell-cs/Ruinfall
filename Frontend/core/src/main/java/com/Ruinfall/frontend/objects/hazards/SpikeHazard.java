@@ -43,15 +43,35 @@ public class SpikeHazard extends GameObject {
 
     @Override
     public Rectangle getCoreHitbox() {
-        // Slightly forgiving inset so grazing the outer edge feels fair
-        float insetX = Math.min(0.10f, width * 0.1f);
-        float insetY = Math.min(0.06f, height * 0.15f);
-        cachedCoreHitbox.set(
-            x + insetX,
-            y + insetY,
-            Math.max(0.1f, width - insetX * 2f),
-            Math.max(0.1f, height - insetY)
-        );
+        // Forgiving ~18-20% inset so near-misses on spike tips feel heroic instead of cheap
+        float insetX = Math.min(0.18f, width * 0.18f);
+        float insetY = Math.min(0.16f, height * 0.20f);
+        switch (orientation) {
+            case DOWN -> cachedCoreHitbox.set(
+                x + insetX,
+                y + insetY,
+                Math.max(0.1f, width - insetX * 2f),
+                Math.max(0.1f, height - insetY)
+            );
+            case LEFT -> cachedCoreHitbox.set(
+                x + insetX,
+                y + insetY * 0.5f,
+                Math.max(0.1f, width - insetX),
+                Math.max(0.1f, height - insetY)
+            );
+            case RIGHT -> cachedCoreHitbox.set(
+                x,
+                y + insetY * 0.5f,
+                Math.max(0.1f, width - insetX),
+                Math.max(0.1f, height - insetY)
+            );
+            case UP -> cachedCoreHitbox.set(
+                x + insetX,
+                y,
+                Math.max(0.1f, width - insetX * 2f),
+                Math.max(0.1f, height - insetY)
+            );
+        }
         return cachedCoreHitbox;
     }
 

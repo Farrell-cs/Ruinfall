@@ -11,6 +11,8 @@ import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.EntityFactory;
 import com.Ruinfall.frontend.visuals.EffectManager;
+import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
+import com.Ruinfall.frontend.visuals.StageDecorHelper;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -104,6 +106,10 @@ public class BoxRoom {
     private final List<Rectangle> spikePitRects = new ArrayList<>();
     private final List<OneWayPlatform> platforms = new ArrayList<>();
     private final List<SolidBlock> breakawayBarrierTiles = new ArrayList<>();
+    private final List<StageDecorHelper.CrystalCluster> crystalClusters = new ArrayList<>();
+    private final List<StageDecorHelper.OvergrowthProp> overgrowthProps = new ArrayList<>();
+    private final List<StageDecorHelper.TorchLight> torches = new ArrayList<>();
+    private float decorAnimTime = 0f;
     private final Rectangle cachedArenaBounds = new Rectangle();
     private final Rectangle cachedOuterBounds = new Rectangle();
     private final Rectangle cachedOverlapProbe = new Rectangle();
@@ -213,6 +219,7 @@ public class BoxRoom {
                 buildStage1CrystalCavern(seed, false);
                 break;
         }
+        buildChamberDecor();
     }
 
     private void clearRoomLists() {
@@ -222,6 +229,9 @@ public class BoxRoom {
         spikePitRects.clear();
         platforms.clear();
         breakawayBarrierTiles.clear();
+        crystalClusters.clear();
+        overgrowthProps.clear();
+        torches.clear();
         leftWallBlock = null;
         rightWallBlock = null;
         wallBreached = false;
@@ -279,6 +289,7 @@ public class BoxRoom {
             (maxX - minX) + WALL_THICKNESS * 2.0f,
             (maxY - minY) + WALL_THICKNESS * 2.0f
         );
+        buildChamberDecor();
     }
 
     /**
@@ -638,6 +649,10 @@ public class BoxRoom {
         return Collections.unmodifiableList(breakawayBarrierTiles);
     }
 
+    public List<StageDecorHelper.TorchLight> getTorches() {
+        return Collections.unmodifiableList(torches);
+    }
+
     public boolean isTransitionOpen() {
         return transitionOpen;
     }
@@ -958,6 +973,7 @@ public class BoxRoom {
             float sw = Math.max(2.0f, pit.width - margin * 2f);
             spikes.add(EntityFactory.createSpikeHazard(sx, activeArenaMinY, sw, 0.45f, SpikeHazard.Orientation.UP));
         }
+        StageDecorHelper.validateSpikeAnchors("BoxRoom:" + currentLayout.name(), spikes, blocks);
         return spikes;
     }
 
@@ -1339,5 +1355,89 @@ public class BoxRoom {
             }
         }
         batch.setColor(prevBatchColor);
+        decorAnimTime += com.badlogic.gdx.Gdx.graphics != null ? com.badlogic.gdx.Gdx.graphics.getDeltaTime() : 0.016f;
+        ReflectionTileSheets.ensureLoaded();
+        for (int i = 0, n = crystalClusters.size(); i < n; i++) {
+            StageDecorHelper.renderCrystalCluster(batch, crystalClusters.get(i));
+        }
+        for (int i = 0, n = overgrowthProps.size(); i < n; i++) {
+            StageDecorHelper.renderOvergrowthProp(batch, overgrowthProps.get(i));
+        }
+        StageDecorHelper.renderTorchMounts(batch, torches, decorAnimTime, -1e6f, 1e6f, -1e6f, 1e6f);
+        batch.setColor(prevBatchColor);
+    }
+
+    /**
+     * Pre-computes darker crystal formation clusters (across floor, ceiling, left/right walls)
+     * and depth-shaded overgrowth props once per layout load. Zero per-frame allocations.
+     */
+    private void buildChamberDecor() {
+        crystalClusters.clear();
+        overgrowthProps.clear();
+        torches.clear();
+
+        float minX = activeArenaMinX;
+        float maxX = activeArenaMinX + activeArenaWidth;
+        float minY = activeArenaMinY;
+        float maxY = activeArenaMinY + activeArenaHeight;
+        float cx = minX + activeArenaWidth * 0.5f;
+
+        boolean isVolcanic = volcanicTheme || currentLayout == ArenaLayout.STAGE_3_VOLCANIC_SANCTUM;
+        Color mossTint = isVolcanic ? StageDecorHelper.DEEP_SHADOW_MOSS : StageDecorHelper.DEEP_PINE_MOSS;
+        float torchBiomeBlend = isVolcanic ? 0.0f : 0.92f;
+
+        // Floor plateau crystal clusters, braziers & base rubble/mushrooms (never inside spike/lava pits)
+        for (int i = 0, n = floorPlateaus.size(); i < n; i++) {
+            Rectangle p = floorPlateaus.get(i).getBounds();
+            float topY = p.y + p.height;
+            if (p.width >= 10.0f) {
+                float leftX = p.x + 2.2f;
+                float rightX = p.x + p.width - 2.2f;
+                crystalClusters.add(StageDecorHelper.buildCrystalCluster(
+                    leftX, topY, 0.90f, StageDecorHelper.AnchorNormal.FLOOR_UP, false
+                ));
+                crystalClusters.add(StageDecorHelper.buildCrystalCluster(
+                    rightX, topY, 0.85f, StageDecorHelper.AnchorNormal.FLOOR_UP, false
+                ));
+                torches.add(StageDecorHelper.buildTorchLight(
+                    p.x + p.width * 0.5f, topY, torchBiomeBlend
+                ));
+                overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(
+                    leftX + 0.9f, topY, 0.90f, StageDecorHelper.OvergrowthKind.RUBBLE, mossTint
+                ));
+                if (!isVolcanic) {
+                    overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(
+                        rightX - 1.1f, topY, 0.90f, StageDecorHelper.OvergrowthKind.MUSHROOM, mossTint
+                    ));
+                    overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(
+                        p.x + p.width * 0.5f, topY, 0.95f, StageDecorHelper.OvergrowthKind.GRASS_TUFT, mossTint
+                    ));
+                }
+            }
+        }
+
+        // Ceiling crystal clusters & hanging algae along the chamber dome
+        float[] ceilOffsets = {-34.0f, -14.0f, 14.0f, 34.0f};
+        for (int i = 0; i < ceilOffsets.length; i++) {
+            float x = cx + ceilOffsets[i];
+            if (x > minX + 4.0f && x < maxX - 4.0f) {
+                crystalClusters.add(StageDecorHelper.buildCrystalCluster(
+                    x, maxY, 1.05f, StageDecorHelper.AnchorNormal.CEILING_DOWN, true
+                ));
+                if (!isVolcanic) {
+                    overgrowthProps.add(StageDecorHelper.buildOvergrowthProp(
+                        x + 2.4f, maxY, 1.10f, StageDecorHelper.OvergrowthKind.HANGING_ALGAE, mossTint
+                    ));
+                }
+            }
+        }
+
+        // Left & right perimeter wall crystal clusters
+        float wallLowY = minY + Math.min(10.0f, activeArenaHeight * 0.30f);
+        float wallHighY = minY + Math.min(24.0f, activeArenaHeight * 0.68f);
+        crystalClusters.add(StageDecorHelper.buildCrystalCluster(minX, wallLowY, 0.95f, StageDecorHelper.AnchorNormal.RIGHT_WALL, true));
+        crystalClusters.add(StageDecorHelper.buildCrystalCluster(minX, wallHighY, 1.00f, StageDecorHelper.AnchorNormal.RIGHT_WALL, true));
+        crystalClusters.add(StageDecorHelper.buildCrystalCluster(maxX, wallLowY, 0.95f, StageDecorHelper.AnchorNormal.LEFT_WALL, true));
+        crystalClusters.add(StageDecorHelper.buildCrystalCluster(maxX, wallHighY, 1.00f, StageDecorHelper.AnchorNormal.LEFT_WALL, true));
     }
 }

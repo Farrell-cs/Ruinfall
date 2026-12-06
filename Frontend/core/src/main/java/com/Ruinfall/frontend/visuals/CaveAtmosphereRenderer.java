@@ -57,7 +57,14 @@ public class CaveAtmosphereRenderer {
     private static final Color BG_TINT_STAGE2 = new Color(0.74f, 0.82f, 0.92f, 1.0f);
     private static final Color BG_TINT_STAGE3_VOLCANIC = new Color(1.0f, 0.42f, 0.32f, 1.0f);
 
+    // Continuous biome transition colors (Lush mossy teal -> Deep crystal indigo-violet)
+    private static final Color BIOME_MIST_LUSH = new Color(0.14f, 0.46f, 0.42f, 0.22f);
+    private static final Color BIOME_MIST_CRYSTAL = new Color(0.14f, 0.12f, 0.36f, 0.28f);
+    private static final Color BIOME_VIGNETTE_LUSH = new Color(0.88f, 1.0f, 0.96f, 1.0f);
+    private static final Color BIOME_VIGNETTE_CRYSTAL = new Color(0.76f, 0.78f, 1.0f, 1.0f);
+
     private float time = 0f;
+    private float biomeBlend = 0f;
     private float sporeAccum = 0f;
     private float shaftMoteAccum = 0f;
     private float mistAccum = 0f;
@@ -92,11 +99,11 @@ public class CaveAtmosphereRenderer {
     private final Color berryGlow = new Color(0.98f, 0.88f, 0.46f, 0.92f);
     private final Color berryCrimson = new Color(0.92f, 0.18f, 0.26f, 0.94f);
 
-    // Stage 2 Crystal Cavern backdrop palette
+    // Stage 2 Crystal Cavern backdrop palette (re-shaded darker obsidian/amethyst for crisp foreground contrast)
     private final Color bossFarRockColor = new Color(0.05f, 0.08f, 0.13f, 1.0f);
     private final Color bossMidRockColor = new Color(0.07f, 0.11f, 0.18f, 1.0f);
-    private final Color bossCrystalCore = new Color(0.38f, 0.90f, 0.96f, 0.75f);
-    private final Color bossCrystalGlow = new Color(0.32f, 0.78f, 0.95f, 0.11f);
+    private final Color bossCrystalCore = new Color(0.32f, 0.24f, 0.54f, 0.72f);
+    private final Color bossCrystalGlow = new Color(0.20f, 0.28f, 0.56f, 0.09f);
     private boolean volcanicTheme = false;
 
     public CaveAtmosphereRenderer() {
@@ -113,8 +120,40 @@ public class CaveAtmosphereRenderer {
         return volcanicTheme;
     }
 
+    public void setBiomeBlend(float biomeBlend) {
+        this.biomeBlend = MathUtils.clamp(biomeBlend, 0f, 1f);
+    }
+
+    public float getBiomeBlend() {
+        return biomeBlend;
+    }
+
+    /**
+     * Renders all pre-computed stage {@link StageDecorHelper.TorchLight}s in ONE batched additive pass.
+     * Call after opaque terrain/props and before foreground mist/vignette. Zero per-frame allocations.
+     */
+    public void renderTorchLights(
+            SpriteBatch batch,
+            OrthographicCamera camera,
+            List<StageDecorHelper.TorchLight> torches
+    ) {
+        if (batch == null || camera == null || torches == null || torches.isEmpty()) return;
+        float halfW = camera.viewportWidth * camera.zoom * 0.56f;
+        float halfH = camera.viewportHeight * camera.zoom * 0.56f;
+        StageDecorHelper.renderTorchLightingAdditive(
+                batch,
+                torches,
+                time,
+                camera.position.x - halfW,
+                camera.position.x + halfW,
+                camera.position.y - halfH,
+                camera.position.y + halfH
+        );
+    }
+
     public void reset() {
         volcanicTheme = false;
+        biomeBlend = 0f;
         sporeAccum = 0f;
         shaftMoteAccum = 0f;
         mistAccum = 0f;
@@ -553,12 +592,21 @@ public class CaveAtmosphereRenderer {
             batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         }
 
-        // --- Layer 12b: Screen-Space Edge Vignette ---
+        // --- Layer 12a: Continuous bottom-of-screen cavern mist (damp mossy teal -> deep indigo-violet) ---
+        if (plungeBlend < 0.85f) {
+            tmpColor.set(BIOME_MIST_LUSH).lerp(BIOME_MIST_CRYSTAL, biomeBlend);
+            tmpColor.a *= (1f - plungeBlend);
+            tmpColor2.set(tmpColor.r, tmpColor.g, tmpColor.b, 0f);
+            drawVerticalGradientQuad(batch, whitePixel, left, right, bottom, bottom + viewH * 0.24f, tmpColor, tmpColor2);
+        }
+
+        // --- Layer 12b: Screen-Space Edge Vignette (interpolated by biomeBlend) ---
         float vigAlpha = MathUtils.clamp(0.50f + 0.18f * bossBlend + 0.12f * plungeBlend, 0f, 0.85f);
+        tmpColor.set(BIOME_VIGNETTE_LUSH).lerp(BIOME_VIGNETTE_CRYSTAL, biomeBlend);
         batch.setColor(
-                1.0f,
-                MathUtils.clamp(1.0f - 0.22f * plungeBlend, 0f, 1f),
-                MathUtils.clamp(1.0f - 0.30f * plungeBlend, 0f, 1f),
+                tmpColor.r,
+                MathUtils.clamp(tmpColor.g - 0.22f * plungeBlend, 0f, 1f),
+                MathUtils.clamp(tmpColor.b - 0.30f * plungeBlend, 0f, 1f),
                 vigAlpha
         );
         batch.draw(LushCaveParallaxTextures.vignette, camX - viewW * 0.52f, camY - viewH * 0.52f, viewW * 1.04f, viewH * 1.04f);
@@ -841,11 +889,11 @@ public class CaveAtmosphereRenderer {
     }
 
     private void computeBackdropTint(Color out, float bossBlend, float plungeBlend, float alpha) {
-        // R1-R5 sunlit warm golden-amber + burgundy + emerald -> R6-R8 cool deepened twilight-indigo boss shadows
-        // -> R9 fiery volcanic magma-orange plunge glow
-        float r = MathUtils.lerp(1.00f, 0.42f, bossBlend);
-        float g = MathUtils.lerp(1.00f, 0.48f, bossBlend);
-        float b = MathUtils.lerp(1.00f, 0.70f, bossBlend);
+        // Continuous biomeBlend: sunlit Lush (0.0) -> cool twilight Crystal indigo (1.0)
+        float effectiveCool = MathUtils.clamp(Math.max(bossBlend, biomeBlend * 0.85f), 0f, 1f);
+        float r = MathUtils.lerp(1.00f, 0.42f, effectiveCool);
+        float g = MathUtils.lerp(1.00f, 0.48f, effectiveCool);
+        float b = MathUtils.lerp(1.00f, 0.76f, effectiveCool);
 
         r = MathUtils.lerp(r, 1.00f, plungeBlend);
         g = MathUtils.lerp(g, 0.46f, plungeBlend);
@@ -855,10 +903,11 @@ public class CaveAtmosphereRenderer {
     }
 
     private void computeMistTint(Color out, float bossBlend, float plungeBlend, float baseAlpha) {
-        // Warm golden-honey sunlit dust haze -> cool sapphire-teal boss mist -> volcanic ember heat haze
-        float r = MathUtils.lerp(1.00f, 0.40f, bossBlend);
-        float g = MathUtils.lerp(0.84f, 0.62f, bossBlend);
-        float b = MathUtils.lerp(0.52f, 0.88f, bossBlend);
+        // Warm golden-honey sunlit dust haze -> cool sapphire-violet crystal mist -> volcanic ember heat haze
+        float effectiveCool = MathUtils.clamp(Math.max(bossBlend, biomeBlend * 0.85f), 0f, 1f);
+        float r = MathUtils.lerp(1.00f, 0.42f, effectiveCool);
+        float g = MathUtils.lerp(0.84f, 0.58f, effectiveCool);
+        float b = MathUtils.lerp(0.52f, 0.92f, effectiveCool);
 
         r = MathUtils.lerp(r, 1.00f, plungeBlend);
         g = MathUtils.lerp(g, 0.46f, plungeBlend);
@@ -1386,6 +1435,8 @@ public class CaveAtmosphereRenderer {
         }
         int startCrys = (int) Math.floor(left / 14.0f) - 1;
         int endCrys = (int) Math.ceil(right / 14.0f) + 1;
+        Texture darkCrysA = (!volcanicTheme) ? ReflectionTileSheets.decalCrystalDarkA : null;
+        Texture darkCrysB = (!volcanicTheme) ? ReflectionTileSheets.decalCrystalDarkB : null;
         for (int i = startCrys; i <= endCrys; i++) {
             float cx = i * 14.0f + MathUtils.sin(i * 4.3f) * 2.5f;
             if (cx < arenaBounds.x + 2.0f || cx > arenaBounds.x + arenaBounds.width - 2.0f) continue;
@@ -1396,14 +1447,35 @@ public class CaveAtmosphereRenderer {
                 batch.setColor(1.0f, 0.26f, 0.06f, 0.20f * pulse);
                 batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
                 batch.setColor(1.0f, 0.45f, 0.12f, 0.86f * pulse);
+                batch.draw(blockTexture, cx, cy, 0.34f, 1.45f);
+                batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.95f);
+                batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.74f);
+            } else if (darkCrysA != null && darkCrysB != null) {
+                batch.setColor(bossCrystalGlow.r, bossCrystalGlow.g, bossCrystalGlow.b, bossCrystalGlow.a * pulse);
+                batch.draw(blockTexture, cx - 1.1f, cy - 0.4f, 2.5f, 2.6f);
+                // Recessed darker crystal cluster embedded into background wall
+                batch.setColor(
+                        StageDecorHelper.RECESSED_BG_CRYSTAL.r,
+                        StageDecorHelper.RECESSED_BG_CRYSTAL.g,
+                        StageDecorHelper.RECESSED_BG_CRYSTAL.b,
+                        StageDecorHelper.RECESSED_BG_CRYSTAL.a * pulse
+                );
+                batch.draw(darkCrysB, cx - 0.55f, cy, 1.05f, 1.55f);
+                batch.setColor(
+                        StageDecorHelper.OBSIDIAN_CORE.r,
+                        StageDecorHelper.OBSIDIAN_CORE.g,
+                        StageDecorHelper.OBSIDIAN_CORE.b,
+                        0.72f * pulse
+                );
+                batch.draw(darkCrysA, cx - 0.10f, cy, 0.85f, 1.20f);
             } else {
                 batch.setColor(bossCrystalGlow.r, bossCrystalGlow.g, bossCrystalGlow.b, bossCrystalGlow.a * pulse);
                 batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
                 batch.setColor(bossCrystalCore.r, bossCrystalCore.g, bossCrystalCore.b, bossCrystalCore.a * pulse);
+                batch.draw(blockTexture, cx, cy, 0.34f, 1.45f);
+                batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.95f);
+                batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.74f);
             }
-            batch.draw(blockTexture, cx, cy, 0.34f, 1.45f);
-            batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.95f);
-            batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.74f);
         }
 
         batch.setColor(Color.WHITE);

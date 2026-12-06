@@ -200,6 +200,17 @@ public final class LushCaveParallaxTextures {
             pm.drawPixel(sx, sy);
         }
 
+        // Subtle dimmed dark-teal/obsidian crystal shards embedded in the leafy canopy pillars
+        Color bgCrysOut = Color.valueOf("070c16");
+        Color bgCrysDk  = Color.valueOf("111b2e");
+        Color bgCrysMd  = Color.valueOf("182d44");
+        Color bgCrysLit = Color.valueOf("224456");
+        Color bgCrysRim = Color.valueOf("336370");
+        drawBurgundyCrystalShard(pm, w, h, 36, 98, 52, 82, 4.2f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 38, 106, 50, 96, 3.2f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 166, 112, 150, 96, 4.2f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 168, 120, 156, 110, 3.0f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
+
         Texture tex = toNearestTexture(pm, true, false);
         pm.dispose();
         return tex;
@@ -325,6 +336,27 @@ public final class LushCaveParallaxTextures {
         // Lower-left smaller jutting crystal accents peeking out of the cavern wall
         drawBurgundyCrystalShard(pm, w, h, 14, 138, 34, 108, 6.5f,   crysOutline, crysDark, crysMid, crysLit, crysRim);
         drawBurgundyCrystalShard(pm, w, h, 24, 144, 48, 122, 5.5f,   crysOutline, crysDark, crysMid, crysLit, crysRim);
+
+        // Recessed darker obsidian-amethyst crystal clusters embedded into lower cavern walls
+        Color darkCrysOut = Color.valueOf("0b0c18");
+        Color darkCrysDk  = Color.valueOf("181930");
+        Color darkCrysMd  = Color.valueOf("262148");
+        Color darkCrysLit = Color.valueOf("3a2b63");
+        Color darkCrysRim = Color.valueOf("524482");
+        drawBurgundyCrystalShard(pm, w, h, 178, 152, 166, 124, 5.5f, darkCrysOut, darkCrysDk, darkCrysMd, darkCrysLit, darkCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 186, 154, 196, 130, 4.5f, darkCrysOut, darkCrysDk, darkCrysMd, darkCrysLit, darkCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 226, 150, 214, 128, 5.0f, darkCrysOut, darkCrysDk, darkCrysMd, darkCrysLit, darkCrysRim);
+
+        // Subtle dimmed dark-teal/obsidian crystal shards embedded in the leafy canopy pillars
+        Color bgCrysOut = Color.valueOf("070c16");
+        Color bgCrysDk  = Color.valueOf("111b2e");
+        Color bgCrysMd  = Color.valueOf("182d44");
+        Color bgCrysLit = Color.valueOf("224456");
+        Color bgCrysRim = Color.valueOf("336370");
+        drawBurgundyCrystalShard(pm, w, h, 36, 98, 52, 82, 4.2f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 38, 106, 50, 96, 3.2f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 166, 112, 150, 96, 4.2f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 168, 120, 156, 110, 3.0f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
 
         Texture tex = toNearestTexture(pm, true, false);
         pm.dispose();
@@ -564,6 +596,17 @@ public final class LushCaveParallaxTextures {
                 }
             }
         }
+
+        // Subtle dimmed dark-teal/obsidian crystal shards embedded in the leafy canopy pillars
+        Color bgCrysOut = Color.valueOf("070c16");
+        Color bgCrysDk  = Color.valueOf("111b2e");
+        Color bgCrysMd  = Color.valueOf("182d44");
+        Color bgCrysLit = Color.valueOf("224456");
+        Color bgCrysRim = Color.valueOf("336370");
+        drawBurgundyCrystalShard(pm, w, h, 36, 98, 52, 82, 4.2f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 38, 106, 50, 96, 3.2f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 166, 112, 150, 96, 4.2f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
+        drawBurgundyCrystalShard(pm, w, h, 168, 120, 156, 110, 3.0f, bgCrysOut, bgCrysDk, bgCrysMd, bgCrysLit, bgCrysRim);
 
         Texture tex = toNearestTexture(pm, true, false);
         pm.dispose();

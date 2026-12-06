@@ -15,7 +15,10 @@ import com.Ruinfall.frontend.systems.StalactiteFactory;
 import com.Ruinfall.frontend.visuals.PrologueCutsceneRenderer;
 import com.Ruinfall.frontend.visuals.StageIntroSequencer;
 import com.Ruinfall.frontend.visuals.StageTransitionRenderer;
+import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.world.LushCaveStage;
+import com.Ruinfall.frontend.world.CrystalOvergrowthStage;
+import com.Ruinfall.frontend.world.ObsidianDescentStage;
 import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -58,6 +61,9 @@ public class Stage1ReflectionFlowTests {
         testStageIntroSequencerAndIntroLock();
         testRoom1RoofEntryShaftClearAndSealsAfterLanding();
         testFakeDragonIntroVisualsRoarAndReset();
+        testCrystalOvergrowthSixRoomsRoofCapStrawberriesAndTrigger();
+        testWaveMantisPhase2EnrageLeapSlamDazedCapAndReset();
+        testAllStagesSpikeAnchorsZeroFloating();
     }
 
     private static void testPickaxeUnlockAndRoom6Discovery() {
@@ -935,6 +941,196 @@ public class Stage1ReflectionFlowTests {
         assertEqual(0f, dragon.getHeadAnimTimer(), 0.0001f,
                 "resetIntroRoar() resets headAnimTimer to 0");
         System.out.println("[PASS] testFakeDragonIntroVisualsRoarAndReset");
+    }
+
+    private static void testCrystalOvergrowthSixRoomsRoofCapStrawberriesAndTrigger() {
+        CrystalOvergrowthStage stage2 = new CrystalOvergrowthStage();
+        assertEqual(6, stage2.getRooms().size(), 0.0f, "CrystalOvergrowthStage has exactly 6 rooms");
+        assertTrue(!stage2.isRoom1RoofSealed(), "CrystalOvergrowthStage R1 roof cap starts unsealed");
+
+        // Verify crystalBlend rises from Zone A (0.0) -> Zone B (~0.5) -> Zone C (1.0)
+        LushCaveStage.Room r1 = stage2.getRooms().get(0);
+        LushCaveStage.Room r4 = stage2.getRooms().get(3);
+        LushCaveStage.Room r6 = stage2.getRooms().get(5);
+        float blendR1 = stage2.getCrystalBlend(r1.minX + 4.0f, r1.minY + 4.0f);
+        float blendR4 = stage2.getCrystalBlend((r4.minX + r4.maxX) * 0.5f, (r4.minY + r4.maxY) * 0.5f);
+        float blendR6 = stage2.getCrystalBlend(r6.maxX - 4.0f, r6.minY + 4.0f);
+        assertTrue(blendR1 <= 0.15f, "Crystal blend starts near 0.0 in Room 1, got " + blendR1);
+        assertTrue(blendR4 > blendR1 && blendR4 < blendR6,
+                "Crystal blend rises monotonically across R1 -> R4 -> R6: " + blendR1 + ", " + blendR4 + ", " + blendR6);
+        assertTrue(blendR6 >= 0.85f, "Crystal blend approaches 1.0 in Room 6, got " + blendR6);
+
+        // Verify Room 1 roof shaft is clear initially
+        float sx = stage2.getStartSpawnX();
+        float sy = stage2.getStartSpawnY();
+        Rectangle dropShaft = new Rectangle(sx - 0.35f, sy + 0.1f, 0.7f, StageIntroSequencer.ROOF_DROP_HEIGHT_OFFSET);
+        for (SolidBlock b : stage2.getBlocks()) {
+            assertTrue(!dropShaft.overlaps(b.getBounds()),
+                    "Crystal Overgrowth R1 roof shaft must be clear initially, hit: " + b.getBounds());
+        }
+
+        // Seal roof cap and verify solidsDirty + blocked shaft
+        stage2.sealRoom1RoofCap();
+        assertTrue(stage2.isRoom1RoofSealed(), "sealRoom1RoofCap() marks R1 roof sealed");
+        assertTrue(stage2.consumeSolidsDirty(), "sealRoom1RoofCap() marks solidsDirty");
+        boolean shaftBlocked = false;
+        for (SolidBlock b : stage2.getBlocks()) {
+            if (dropShaft.overlaps(b.getBounds())) {
+                shaftBlocked = true;
+                break;
+            }
+        }
+        assertTrue(shaftBlocked, "Crystal Overgrowth R1 roof shaft is blocked after sealRoom1RoofCap()");
+
+        // Verify 3 Strawberries follow-then-collect on safe ground
+        assertEqual(3, stage2.getTotalStrawberryCount(), 0.0f, "CrystalOvergrowthStage has 3 collectible Strawberries");
+        assertEqual(0, stage2.getCollectedStrawberryCount(), 0.0f, "0 Strawberries collected initially");
+        CrystalOvergrowthStage.Strawberry sb0 = stage2.getStrawberries().get(0);
+        boolean collectedAir = sb0.tryCollect(0.016f, sb0.getHomeX(), sb0.getHomeY() - 0.5f, false, false);
+        assertTrue(!collectedAir, "Strawberry must not collect while player is airborne");
+        assertTrue(sb0.isFollowing(), "Strawberry enters follow state when touched");
+        boolean collectedHazard = sb0.tryCollect(0.016f, sb0.getHomeX(), sb0.getHomeY() - 0.5f, true, true);
+        assertTrue(!collectedHazard, "Strawberry must not collect while player is in hazard");
+        boolean collectedSafe = sb0.tryCollect(0.016f, sb0.getHomeX(), sb0.getHomeY() - 0.5f, true, false);
+        assertTrue(collectedSafe, "Strawberry collects on safe ground");
+        assertTrue(sb0.isCollected(), "Strawberry marked collected");
+        assertEqual(1, stage2.getCollectedStrawberryCount(), 0.0f, "Collected count increments to 1");
+
+        // Verify stalactites exist in R3/R4
+        assertTrue(!stage2.getStalactites().isEmpty(), "CrystalOvergrowthStage has CrystalStalactites in R3/R4");
+
+        // Verify forgiving inset spike hitbox
+        assertTrue(!stage2.getSpikes().isEmpty(), "CrystalOvergrowthStage has spike hazards");
+        LushCaveStage.SpikeHazard firstSpike = stage2.getSpikes().get(0);
+        Rectangle inset = stage2.getInsetSpikeHitbox(firstSpike);
+        assertTrue(inset.width < firstSpike.bounds.width || inset.height < firstSpike.bounds.height,
+                "Spike hitbox is inset for forgiving Celeste-style feel");
+        Rectangle grazingEdge = new Rectangle(firstSpike.bounds.x - 0.05f, firstSpike.bounds.y, 0.06f, 0.06f);
+        assertTrue(!stage2.isPlayerHittingSpike(grazingEdge), "Grazing outer spike edge does not kill player");
+        Rectangle coreHit = new Rectangle(inset.x + inset.width * 0.25f, inset.y + inset.height * 0.25f,
+                Math.max(0.05f, inset.width * 0.5f), Math.max(0.05f, inset.height * 0.5f));
+        assertTrue(stage2.isPlayerHittingSpike(coreHit), "Core spike overlap kills player");
+
+        // Verify R4 rock barrier clearing removes backing solid block
+        int initialBlocks = stage2.getBlocks().size();
+        Rock r4Rock = null;
+        for (Rock r : stage2.getBreakables()) {
+            if (!(r instanceof Barrels)) {
+                r4Rock = r;
+                break;
+            }
+        }
+        assertTrue(r4Rock != null, "CrystalOvergrowthStage R4 has at least one Rock barricade");
+        r4Rock.takeHit(Math.max(1, r4Rock.getHealth()));
+        stage2.update(0.016f);
+        assertTrue(stage2.consumeSolidsDirty(), "Breaking R4 Rock barricade marks solidsDirty");
+        assertTrue(stage2.getBlocks().size() < initialBlocks, "Breaking R4 Rock barricade removes backing SolidBlock");
+
+        // Verify R6 Stage 3 plunge trigger
+        assertTrue(!stage2.isInStage3Trigger(CrystalOvergrowthStage.START_SPAWN_X, CrystalOvergrowthStage.START_SPAWN_Y),
+                "Start spawn is not inside Stage 3 trigger");
+        float plungeMidX = (CrystalOvergrowthStage.PLUNGE_MIN_X + CrystalOvergrowthStage.PLUNGE_MAX_X) * 0.5f;
+        assertTrue(stage2.isInStage3Trigger(plungeMidX, CrystalOvergrowthStage.STAGE3_TRIGGER_Y - 1.0f),
+                "Crystal plunge shaft bottom triggers Stage 3");
+
+        System.out.println("[PASS] testCrystalOvergrowthSixRoomsRoofCapStrawberriesAndTrigger");
+    }
+
+    private static void testWaveMantisPhase2EnrageLeapSlamDazedCapAndReset() {
+        WaveMantis boss = new WaveMantis(100.0f, 10.0f);
+        boss.setArenaBounds(80.0f, 120.0f);
+        boss.activate();
+        assertTrue(!boss.isPhase2(), "WaveMantis starts in Phase 1");
+
+        // 1. P1 DAZED hit cap = 3 hits -> exits DAZED early (DEFENSIVE_HOP)
+        for (int i = 0; i < 360 && boss.getState() != WaveMantis.State.DASH_ATTACK; i++) {
+            boss.updateBoss(1.0f / 60.0f, 92.0f, 10.0f);
+        }
+        assertTrue(boss.tryParry(boss.getCoreHitbox()), "Parry during DASH_ATTACK dazes WaveMantis in P1");
+        assertTrue(boss.getState() == WaveMantis.State.DAZED, "WaveMantis enters DAZED");
+        assertTrue(boss.onPlayerSwingHit(), "P1 DAZED hit 1 succeeds");
+        boss.updateBoss(0.30f, 95.0f, 10.0f);
+        assertTrue(boss.onPlayerSwingHit(), "P1 DAZED hit 2 succeeds");
+        assertTrue(boss.getState() == WaveMantis.State.DAZED, "Still DAZED after 2 hits in P1");
+        boss.updateBoss(0.30f, 95.0f, 10.0f);
+        assertTrue(boss.onPlayerSwingHit(), "P1 DAZED hit 3 succeeds"); // hit 3 -> cap reached!
+        assertTrue(boss.getState() == WaveMantis.State.DEFENSIVE_HOP,
+                "P1 DAZED caps at 3 hits and transitions to DEFENSIVE_HOP, got: " + boss.getState());
+
+        // 2. Drop HP <= 50% -> enters Phase 2 + PHASE_ROAR + consumePhase2RoarEvent()
+        int halfHp = boss.getMaxHP() / 2;
+        if (boss.getHp() > halfHp) {
+            boss.takeDamage(boss.getHp() - halfHp);
+        }
+        boss.updateBoss(0.016f, 95.0f, 10.0f);
+        assertTrue(boss.isPhase2(), "WaveMantis enters Phase 2 at <= 50% HP");
+        assertTrue(boss.consumePhase2RoarEvent(), "consumePhase2RoarEvent() fires once on Phase 2 transition");
+        assertTrue(!boss.consumePhase2RoarEvent(), "consumePhase2RoarEvent() clears after consumption");
+
+        // 3. P2 DAZED hit cap = 2 hits -> exits DAZED early
+        for (int i = 0; i < 420 && boss.getState() != WaveMantis.State.DASH_ATTACK; i++) {
+            boss.updateBoss(1.0f / 60.0f, 92.0f, 10.0f);
+        }
+        assertTrue(boss.tryParry(boss.getCoreHitbox()), "Parry during DASH_ATTACK dazes WaveMantis in P2");
+        assertTrue(boss.getState() == WaveMantis.State.DAZED, "WaveMantis enters DAZED in P2");
+        assertTrue(boss.onPlayerSwingHit(), "P2 DAZED hit 1 succeeds");
+        assertTrue(boss.getState() == WaveMantis.State.DAZED, "Still DAZED after 1 hit in P2");
+        boss.updateBoss(0.30f, 95.0f, 10.0f);
+        assertTrue(boss.onPlayerSwingHit(), "P2 DAZED hit 2 succeeds"); // hit 2 -> cap reached in P2!
+        assertTrue(boss.getState() == WaveMantis.State.DEFENSIVE_HOP,
+                "P2 DAZED caps at 2 hits and transitions to DEFENSIVE_HOP, got: " + boss.getState());
+
+        // 4. High-camping player triggers LEAP_SLAM and emits arena tremor X on landing
+        boolean sawLeapSlam = false;
+        boolean sawTremor = false;
+        for (int i = 0; i < 240; i++) {
+            boss.updateBoss(0.05f, boss.getCenterX() + 2.0f, boss.getArenaFloorY() + 6.5f);
+            WaveMantis.State st = boss.getState();
+            if (st == WaveMantis.State.LEAP_SLAM_ASCEND
+                    || st == WaveMantis.State.LEAP_SLAM_LOCK
+                    || st == WaveMantis.State.LEAP_SLAM_DROP) {
+                sawLeapSlam = true;
+            }
+            float tremorX = boss.consumeArenaTremorX();
+            if (!Float.isNaN(tremorX)) {
+                sawTremor = true;
+                if (sawLeapSlam) {
+                    break;
+                }
+            }
+        }
+        assertTrue(sawLeapSlam, "High-camping player triggers WaveMantis LEAP_SLAM");
+        assertTrue(sawTremor, "WaveMantis LEAP_SLAM landing emits arena tremor X");
+
+        // 5. Clean reset() restores P1, full HP, SLEEPING, and clears events
+        boss.reset();
+        assertTrue(!boss.isPhase2(), "reset() clears Phase 2 flag");
+        assertEqual(boss.getMaxHP(), boss.getHp(), 0.0f, "reset() restores full HP");
+        assertTrue(boss.getState() == WaveMantis.State.SLEEPING, "reset() returns to SLEEPING");
+        assertTrue(!boss.consumePhase2RoarEvent(), "reset() clears phase2RoarEvent");
+        assertTrue(Float.isNaN(boss.consumeArenaTremorX()), "reset() clears pendingArenaTremorX");
+        System.out.println("[PASS] testWaveMantisPhase2EnrageLeapSlamDazedCapAndReset");
+    }
+
+    private static void testAllStagesSpikeAnchorsZeroFloating() {
+        java.io.PrintStream origErr = System.err;
+        java.io.ByteArrayOutputStream errBuf = new java.io.ByteArrayOutputStream();
+        System.setErr(new java.io.PrintStream(errBuf));
+        try {
+            new LushCaveStage();
+            new CrystalOvergrowthStage();
+            new ObsidianDescentStage();
+            BoxRoom boxRoom = new BoxRoom();
+            for (BoxRoom.ArenaLayout layout : BoxRoom.ArenaLayout.values()) {
+                boxRoom.loadLayout(layout);
+            }
+        } finally {
+            System.setErr(origErr);
+        }
+        String errText = errBuf.toString();
+        assertTrue(!errText.contains("Unanchored SpikeHazard"),
+                "Zero floating spikes across all 4 stages, but got:\n" + errText);
+        System.out.println("[PASS] testAllStagesSpikeAnchorsZeroFloating");
     }
 
     private static boolean hasSolidFloorAt(List<SolidBlock> blocks, float x, float y, float tol) {

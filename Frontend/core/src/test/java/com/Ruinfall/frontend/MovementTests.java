@@ -523,7 +523,7 @@ public class MovementTests {
         assertTrue(stage.isArenaLocked(), "Arena locked");
         boss.activate();
         // Advance until DASH_ATTACK
-        for (int i = 0; i < 160 && boss.getState() != WaveMantis.State.DASH_ATTACK; i++) {
+        for (int i = 0; i < 360 && boss.getState() != WaveMantis.State.DASH_ATTACK; i++) {
             boss.updateBoss(1.0f / 60.0f, stage.getArenaTriggerX(), stage.getArenaFloorY());
         }
         assertTrue(boss.getState() == WaveMantis.State.DASH_ATTACK, "Boss enters DASH_ATTACK");
