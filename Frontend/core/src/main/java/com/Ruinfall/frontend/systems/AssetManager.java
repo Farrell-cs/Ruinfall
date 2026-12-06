@@ -1597,8 +1597,23 @@ public class AssetManager {
         "bgm_menu"
     };
 
+    private static final String[] AUDIO_EXTENSIONS = { ".ogg", ".wav", ".mp3" };
+
+    private static FileHandle resolveAudioFile(String key) {
+        if (Gdx.files == null || key == null || key.isEmpty()) {
+            return null;
+        }
+        for (String ext : AUDIO_EXTENSIONS) {
+            FileHandle fh = Gdx.files.internal("audio/" + key + ext);
+            if (fh.exists()) {
+                return fh;
+            }
+        }
+        return null;
+    }
+
     /**
-     * Loads all synthesized SFX and looping BGM WAV assets from assets/audio/.
+     * Loads all curated SFX and looping BGM assets (.ogg/.wav/.mp3) from assets/audio/.
      * Completely headless-safe (no-ops when Gdx.audio or Gdx.files is null).
      */
     public void loadAudio() {
@@ -1608,8 +1623,8 @@ public class AssetManager {
         audioLoaded = true;
 
         for (String key : SFX_KEYS) {
-            FileHandle fh = Gdx.files.internal("audio/" + key + ".wav");
-            if (fh.exists()) {
+            FileHandle fh = resolveAudioFile(key);
+            if (fh != null) {
                 try {
                     soundMap.put(key, Gdx.audio.newSound(fh));
                 } catch (Exception ignored) {
@@ -1619,8 +1634,8 @@ public class AssetManager {
         }
 
         for (String key : BGM_KEYS) {
-            FileHandle fh = Gdx.files.internal("audio/" + key + ".wav");
-            if (fh.exists()) {
+            FileHandle fh = resolveAudioFile(key);
+            if (fh != null) {
                 try {
                     Music music = Gdx.audio.newMusic(fh);
                     music.setLooping(true);
