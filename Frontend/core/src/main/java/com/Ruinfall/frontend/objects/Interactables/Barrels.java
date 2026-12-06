@@ -472,7 +472,7 @@ public class Barrels extends Rock {
      * Rolls the secondary barrel pickup drop. In the FakeDragon boss stage, LIFE (60%) and
      * SHIELD (35%) probabilities are boosted so players can sustain multi-phase bullet patterns.
      */
-    public static ItemType rollSecondaryDrop(boolean bossStage, double roll) {
+    public static ItemType rollDrop(boolean bossStage, double roll) {
         if (bossStage) {
             if (roll < 0.60) return ItemType.LIFE;
             if (roll < 0.95) return ItemType.SHIELD;
@@ -489,19 +489,17 @@ public class Barrels extends Rock {
 
         // Spawn drops cleanly in place at the barrel's anchor coordinates using EntityFactory
         float dropY = initialY + 0.25f;
-        Item berry = EntityFactory.createItem(initialX + width * 0.12f, dropY, ItemType.LIFE);
-        drops.add(berry);
 
-        ItemType second = rollSecondaryDrop(bossStage, Math.random());
-        Item secondItem = EntityFactory.createItem(initialX + width * 0.55f, dropY, second);
-        drops.add(secondItem);
+        ItemType item = rollDrop(bossStage, Math.random());
+        Item itemDrop = EntityFactory.createItem(initialX + width * 0.55f, dropY, item);
+        drops.add(itemDrop);
 
         // Notify: barrel exploded (visual effect hook)
         GameEventBus.getInstance().publish(
                 GameEventBus.GameEvent.BARREL_EXPLODED,
                 new BarrelExplosionPayload(drops, initialX, initialY));
 
-        System.out.println("[Barrel] EXPLODED — dropped BOMB + " + second
+        System.out.println("[Barrel] EXPLODED — dropped BOMB + " + item
                 + " at (" + initialX + ", " + initialY + ")");
     }
 

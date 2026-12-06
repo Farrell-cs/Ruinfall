@@ -31,6 +31,13 @@ public class AssetManager {
     public static final int TILESET_POOL_EDGES_Y = 160;
     public static final int TILESET_WOOD_STONE_EDGES_X = 400;
     public static final int TILESET_WOOD_STONE_EDGES_Y = 504;
+    public static final int TILESET_VOLCANIC_X = 248;
+    public static final int TILESET_VOLCANIC_Y = 304;
+    public static final int TILESET_COLS = 6;
+    public static final int TILESET_ROWS = 15;
+    public static final int TILESET_CENTER_COL = 5;
+    public static final int TILESET_CENTER_START_ROW = 12;
+    public static final int TILESET_CENTER_ROW_COUNT = 3;
     public static final int SWORD_SWING_FRAME_WIDTH = 64;
     public static final int SWORD_SWING_START_FRAME = 4;
     public static final int SWORD_SWING_END_FRAME = 11;
@@ -38,11 +45,17 @@ public class AssetManager {
     public static final int ROCK_VARIANT_COUNT = 6;
     public static final int STALACTITE_STRIDE = 36;
     public static final int STALACTITE_CELL_SIZE = 32;
+    public static final int PURPLE_GEM_FRAME_COUNT = 7;
+    public static final int PURPLE_GEM_FRAME_SIZE = 32;
+    public static final int ACID1_FRAME_SIZE = 32;
+    public static final int ACID2_FRAME_WIDTH = 56;
+    public static final int ACID2_FRAME_HEIGHT = 32;
 
     /**
      * Pre-sliced 8x8 Celeste foreground autotile regions (excluding sheet labels/portraits).
      */
     public static final class TileSetSlice {
+        public final TextureRegion[][] grid;
         public final TextureRegion[] topLeft;
         public final TextureRegion[] top;
         public final TextureRegion[] topRight;
@@ -59,38 +72,54 @@ public class AssetManager {
         public final TextureRegion[] thinVMid;
         public final TextureRegion[] thinVBottom;
         public final TextureRegion[] single;
+        public final TextureRegion[] innerCorners;
+        public final TextureRegion[] padding;
 
         public TileSetSlice(Texture sheet, int originX, int originY) {
-            this.top = sliceRow(sheet, originX, originY, 0, 4);
-            this.bottom = sliceRow(sheet, originX, originY, 1, 4);
-            this.left = sliceRow(sheet, originX, originY, 2, 4);
-            this.right = sliceRow(sheet, originX, originY, 3, 4);
-            this.thinHMid = sliceRow(sheet, originX, originY, 4, 4);
-            this.thinVMid = sliceRow(sheet, originX, originY, 5, 4);
-            this.thinVTop = sliceRow(sheet, originX, originY, 6, 4);
-            this.thinVBottom = sliceRow(sheet, originX, originY, 7, 4);
-            this.thinHLeft = sliceRow(sheet, originX, originY, 8, 4);
-            this.thinHRight = sliceRow(sheet, originX, originY, 9, 4);
-            this.single = sliceRow(sheet, originX, originY, 10, 4);
-            this.topLeft = sliceRow(sheet, originX, originY, 11, 4);
-            this.topRight = sliceRow(sheet, originX, originY, 12, 4);
-            this.bottomLeft = sliceRow(sheet, originX, originY, 13, 4);
-            this.bottomRight = sliceRow(sheet, originX, originY, 14, 4);
-            this.center = sliceCol(sheet, originX, originY, 4, 0, 4);
+            this.grid = new TextureRegion[TILESET_COLS][TILESET_ROWS];
+            for (int c = 0; c < TILESET_COLS; c++) {
+                for (int r = 0; r < TILESET_ROWS; r++) {
+                    this.grid[c][r] = new TextureRegion(sheet, originX + c * 8, originY + r * 8, 8, 8);
+                }
+            }
+            this.top = sliceRow(this.grid, 0, 4);
+            this.bottom = sliceRow(this.grid, 1, 4);
+            this.left = sliceRow(this.grid, 2, 4);
+            this.right = sliceRow(this.grid, 3, 4);
+            this.thinHMid = sliceRow(this.grid, 4, 4);
+            this.thinVMid = sliceRow(this.grid, 5, 4);
+            this.thinVTop = sliceRow(this.grid, 6, 4);
+            this.thinVBottom = sliceRow(this.grid, 7, 4);
+            this.thinHLeft = sliceRow(this.grid, 8, 4);
+            this.thinHRight = sliceRow(this.grid, 9, 4);
+            this.single = sliceRow(this.grid, 10, 4);
+            this.topLeft = sliceRow(this.grid, 11, 4);
+            this.topRight = sliceRow(this.grid, 12, 4);
+            this.bottomLeft = sliceRow(this.grid, 13, 4);
+            this.bottomRight = sliceRow(this.grid, 14, 4);
+            this.innerCorners = sliceCol(this.grid, 4, 0, TILESET_ROWS);
+            this.padding = sliceCol(this.grid, 5, 0, TILESET_CENTER_START_ROW);
+            this.center = sliceCol(this.grid, TILESET_CENTER_COL, TILESET_CENTER_START_ROW, TILESET_CENTER_ROW_COUNT);
         }
 
-        private static TextureRegion[] sliceRow(Texture sheet, int originX, int originY, int row, int cols) {
+        public TextureRegion getTile(int col, int row) {
+            int safeCol = Math.max(0, Math.min(TILESET_COLS - 1, col));
+            int safeRow = Math.max(0, Math.min(TILESET_ROWS - 1, row));
+            return grid[safeCol][safeRow];
+        }
+
+        private static TextureRegion[] sliceRow(TextureRegion[][] grid, int row, int cols) {
             TextureRegion[] out = new TextureRegion[cols];
             for (int c = 0; c < cols; c++) {
-                out[c] = new TextureRegion(sheet, originX + c * 8, originY + row * 8, 8, 8);
+                out[c] = grid[c][row];
             }
             return out;
         }
 
-        private static TextureRegion[] sliceCol(Texture sheet, int originX, int originY, int col, int startRow, int rows) {
+        private static TextureRegion[] sliceCol(TextureRegion[][] grid, int col, int startRow, int rows) {
             TextureRegion[] out = new TextureRegion[rows];
             for (int r = 0; r < rows; r++) {
-                out[r] = new TextureRegion(sheet, originX + col * 8, originY + (startRow + r) * 8, 8, 8);
+                out[r] = grid[col][startRow + r];
             }
             return out;
         }
@@ -129,6 +158,11 @@ public class AssetManager {
     private TextureRegion[] stoneStalactiteRegions;
     private TextureRegion[] volcanicStalactiteRegions;
     private TextureRegion[] crystalStalactiteRegions;
+    private Animation<TextureRegion> acidBlobAnimation;
+    private Animation<TextureRegion> acidSplashAnimation;
+    private Animation<TextureRegion> acidPuddleAnimation;
+    private Animation<TextureRegion> acidPuddleEndAnimation;
+    private Animation<TextureRegion> purpleGemAnimation;
     private boolean spritesLoaded = false;
     private boolean bossSpritesLoaded = false;
     private boolean environmentLoaded = false;
@@ -526,7 +560,7 @@ public class AssetManager {
             poolEdgesTileSet = new TileSetSlice(tilesetTex, TILESET_POOL_EDGES_X, TILESET_POOL_EDGES_Y);
             woodStoneEdgesTileSet = new TileSetSlice(tilesetTex, TILESET_WOOD_STONE_EDGES_X, TILESET_WOOD_STONE_EDGES_Y);
             crystalTileSet = poolEdgesTileSet;
-            volcanicTileSet = new TileSetSlice(tilesetTex, 248, 304);
+            volcanicTileSet = new TileSetSlice(tilesetTex, TILESET_VOLCANIC_X, TILESET_VOLCANIC_Y);
             lushTileSet = new TileSetSlice(tilesetTex, 352, 160);
         }
 
@@ -1502,6 +1536,167 @@ public class AssetManager {
                 stitched.dispose();
             }
         }
+
+        // 4. Acid VFX 01 - 02 (falling blob + landing splash + looping bubbling acid puddle)
+        loadAcidSprites();
+
+        // 5. Pixel purple gem.png (224x32 = 7 horizontal 32x32 spinning crystal frames)
+        FileHandle gemFile = Gdx.files.internal("misc/Pixel purple gem.png");
+        if (gemFile.exists()) {
+            Texture gemTex = loadNearestTexture("interactables_purple_gem", "misc/Pixel purple gem.png");
+            if (gemTex != null && gemTex.getWidth() >= PURPLE_GEM_FRAME_SIZE && gemTex.getHeight() >= PURPLE_GEM_FRAME_SIZE) {
+                int cols = Math.min(PURPLE_GEM_FRAME_COUNT, gemTex.getWidth() / PURPLE_GEM_FRAME_SIZE);
+                TextureRegion[] gemFrames = new TextureRegion[cols];
+                for (int i = 0; i < cols; i++) {
+                    gemFrames[i] = new TextureRegion(gemTex, i * PURPLE_GEM_FRAME_SIZE, 0, PURPLE_GEM_FRAME_SIZE, PURPLE_GEM_FRAME_SIZE);
+                }
+                purpleGemAnimation = new Animation<>(0.095f, gemFrames);
+                purpleGemAnimation.setPlayMode(Animation.PlayMode.LOOP);
+            }
+        }
+    }
+
+    private void loadAcidSprites() {
+        // Acid VFX 1: packed horizontal strip (512x32 = 16 frames of 32x32: 0..9 falling blob, 10..14 splash, 15 empty)
+        FileHandle acid1File = Gdx.files.internal("interactables/Acid VFX 01 - 02/Acid VFX 1/Acid VFX 01.png");
+        if (acid1File.exists()) {
+            Texture acid1Tex = new Texture(acid1File);
+            acid1Tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("interactables_acid1", acid1Tex);
+
+            int totalCols = acid1Tex.getWidth() / ACID1_FRAME_SIZE;
+            if (totalCols >= 10) {
+                TextureRegion[] blobFrames = new TextureRegion[10];
+                for (int i = 0; i < 10; i++) {
+                    // Tightly crop the 20x20 core blob inside the 32x32 cell
+                    blobFrames[i] = new TextureRegion(acid1Tex, i * ACID1_FRAME_SIZE + 6, 6, 20, 20);
+                }
+                acidBlobAnimation = new Animation<>(0.075f, blobFrames);
+                acidBlobAnimation.setPlayMode(Animation.PlayMode.LOOP);
+            }
+            if (totalCols >= 15) {
+                TextureRegion[] splashFrames = new TextureRegion[5];
+                for (int i = 0; i < 5; i++) {
+                    splashFrames[i] = new TextureRegion(acid1Tex, (10 + i) * ACID1_FRAME_SIZE, 0, ACID1_FRAME_SIZE, ACID1_FRAME_SIZE);
+                }
+                acidSplashAnimation = new Animation<>(0.055f, splashFrames);
+                acidSplashAnimation.setPlayMode(Animation.PlayMode.NORMAL);
+            }
+        } else {
+            loadAcid1SeparatedFallback();
+        }
+
+        // Acid VFX 2: packed vertical strips (56x384 = 12 loop frames; 56x192 = 5 non-empty fade frames)
+        FileHandle acid2LoopFile = Gdx.files.internal("interactables/Acid VFX 01 - 02/Acid VFX 2/Acid VFX 02Repeatable.png");
+        if (acid2LoopFile.exists()) {
+            Texture acid2LoopTex = new Texture(acid2LoopFile);
+            acid2LoopTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("interactables_acid2_loop", acid2LoopTex);
+
+            int rows = Math.max(1, acid2LoopTex.getHeight() / ACID2_FRAME_HEIGHT);
+            TextureRegion[] loopFrames = new TextureRegion[rows];
+            for (int r = 0; r < rows; r++) {
+                // Crop vertical padding so the liquid base sits flush on the surface with zero gap
+                loopFrames[r] = new TextureRegion(acid2LoopTex, 0, r * ACID2_FRAME_HEIGHT + 5, ACID2_FRAME_WIDTH, 20);
+            }
+            acidPuddleAnimation = new Animation<>(0.070f, loopFrames);
+            acidPuddleAnimation.setPlayMode(Animation.PlayMode.LOOP);
+        } else {
+            acidPuddleAnimation = loadAcid2SeparatedFallback("Repeatable", "interactables_acid2_loop_sep", 0.070f, Animation.PlayMode.LOOP, 12);
+        }
+
+        FileHandle acid2EndFile = Gdx.files.internal("interactables/Acid VFX 01 - 02/Acid VFX 2/Acid VFX 02Ending.png");
+        if (acid2EndFile.exists()) {
+            Texture acid2EndTex = new Texture(acid2EndFile);
+            acid2EndTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put("interactables_acid2_end", acid2EndTex);
+
+            int rows = Math.min(5, Math.max(1, acid2EndTex.getHeight() / ACID2_FRAME_HEIGHT));
+            TextureRegion[] endFrames = new TextureRegion[rows];
+            for (int r = 0; r < rows; r++) {
+                endFrames[r] = new TextureRegion(acid2EndTex, 0, r * ACID2_FRAME_HEIGHT + 5, ACID2_FRAME_WIDTH, 20);
+            }
+            acidPuddleEndAnimation = new Animation<>(0.065f, endFrames);
+            acidPuddleEndAnimation.setPlayMode(Animation.PlayMode.NORMAL);
+        } else {
+            acidPuddleEndAnimation = loadAcid2SeparatedFallback("Ending", "interactables_acid2_end_sep", 0.065f, Animation.PlayMode.NORMAL, 5);
+        }
+    }
+
+    private void loadAcid1SeparatedFallback() {
+        FileHandle sepDir = Gdx.files.internal("interactables/Acid VFX 01 - 02/Acid VFX 1/Separated Frames");
+        if (!sepDir.exists() || !sepDir.isDirectory()) return;
+
+        List<FileHandle> repFiles = new ArrayList<>();
+        List<FileHandle> hitFiles = new ArrayList<>();
+        for (FileHandle child : sepDir.list()) {
+            String name = child.name();
+            if (!child.isDirectory() && name.toLowerCase().endsWith(".png")) {
+                if (name.contains("Repeatable")) {
+                    repFiles.add(child);
+                } else if (name.contains("Hit")) {
+                    hitFiles.add(child);
+                }
+            }
+        }
+        repFiles.sort((a, b) -> compareNatural(a.name(), b.name()));
+        hitFiles.sort((a, b) -> compareNatural(a.name(), b.name()));
+
+        if (!repFiles.isEmpty()) {
+            TextureRegion[] frames = new TextureRegion[repFiles.size()];
+            for (int i = 0; i < repFiles.size(); i++) {
+                Texture tex = new Texture(repFiles.get(i));
+                tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+                textures.put("interactables_acid1_rep_" + i, tex);
+                frames[i] = new TextureRegion(tex, 6, 6, 20, 20);
+            }
+            acidBlobAnimation = new Animation<>(0.075f, frames);
+            acidBlobAnimation.setPlayMode(Animation.PlayMode.LOOP);
+        }
+        if (!hitFiles.isEmpty()) {
+            int count = Math.min(5, hitFiles.size());
+            TextureRegion[] frames = new TextureRegion[count];
+            for (int i = 0; i < count; i++) {
+                Texture tex = new Texture(hitFiles.get(i));
+                tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+                textures.put("interactables_acid1_hit_" + i, tex);
+                frames[i] = new TextureRegion(tex);
+            }
+            acidSplashAnimation = new Animation<>(0.055f, frames);
+            acidSplashAnimation.setPlayMode(Animation.PlayMode.NORMAL);
+        }
+    }
+
+    private Animation<TextureRegion> loadAcid2SeparatedFallback(
+        String token,
+        String texKeyPrefix,
+        float frameDuration,
+        Animation.PlayMode playMode,
+        int maxCount
+    ) {
+        FileHandle sepDir = Gdx.files.internal("interactables/Acid VFX 01 - 02/Acid VFX 2/Separated Frames");
+        if (!sepDir.exists() || !sepDir.isDirectory()) return null;
+
+        List<FileHandle> files = new ArrayList<>();
+        for (FileHandle child : sepDir.list()) {
+            String name = child.name();
+            if (!child.isDirectory() && name.toLowerCase().endsWith(".png") && name.contains(token)) {
+                files.add(child);
+            }
+        }
+        if (files.isEmpty()) return null;
+        files.sort((a, b) -> compareNatural(a.name(), b.name()));
+        int count = Math.min(maxCount, files.size());
+        TextureRegion[] frames = new TextureRegion[count];
+        for (int i = 0; i < count; i++) {
+            Texture tex = new Texture(files.get(i));
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            textures.put(texKeyPrefix + "_" + i, tex);
+            frames[i] = new TextureRegion(tex, 0, 5, Math.min(ACID2_FRAME_WIDTH, tex.getWidth()), Math.min(20, tex.getHeight() - 5));
+        }
+        Animation<TextureRegion> anim = new Animation<>(frameDuration, frames);
+        anim.setPlayMode(playMode);
+        return anim;
     }
 
     private static void copyStalactiteColumn(Pixmap src, Pixmap dst, int srcCol, int dstSlot) {
@@ -1572,6 +1767,55 @@ public class AssetManager {
             loadInteractableSprites();
         }
         return barrelDamageRegions != null && rockRegions != null && stoneStalactiteRegions != null;
+    }
+
+    public Animation<TextureRegion> getAcidBlobAnimation() {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        return acidBlobAnimation;
+    }
+
+    public Animation<TextureRegion> getAcidSplashAnimation() {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        return acidSplashAnimation;
+    }
+
+    public Animation<TextureRegion> getAcidPuddleAnimation() {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        return acidPuddleAnimation;
+    }
+
+    public Animation<TextureRegion> getAcidPuddleEndAnimation() {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        return acidPuddleEndAnimation;
+    }
+
+    public boolean hasAcidSprites() {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        return acidBlobAnimation != null && acidPuddleAnimation != null;
+    }
+
+    public Animation<TextureRegion> getPurpleGemAnimation() {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        return purpleGemAnimation;
+    }
+
+    public boolean hasPurpleGemSprites() {
+        if (!interactablesLoaded) {
+            loadInteractableSprites();
+        }
+        return purpleGemAnimation != null;
     }
 
     private static final String[] SFX_KEYS = {
@@ -1800,6 +2044,11 @@ public class AssetManager {
         stoneStalactiteRegions = null;
         volcanicStalactiteRegions = null;
         crystalStalactiteRegions = null;
+        acidBlobAnimation = null;
+        acidSplashAnimation = null;
+        acidPuddleAnimation = null;
+        acidPuddleEndAnimation = null;
+        purpleGemAnimation = null;
         soundMap.clear();
         spritesLoaded = false;
         bossSpritesLoaded = false;

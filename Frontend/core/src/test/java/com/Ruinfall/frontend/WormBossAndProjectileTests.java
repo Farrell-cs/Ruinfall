@@ -66,6 +66,8 @@ import com.Ruinfall.frontend.world.OneWayPlatform;
 import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.g2d.Animation;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 
@@ -108,6 +110,7 @@ public class WormBossAndProjectileTests {
         testVerticalStage2SpreadGrapplesAndRecentUseAutoTarget();
         testStage2ShakeDampingBossHpSplitAndInteractableSprites();
         testStage2RarerHomingAndDenseLongWalkways();
+        testAcidGemSpritesNeighborTilingAndStage3BarrierVfx();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -584,7 +587,7 @@ public class WormBossAndProjectileTests {
         // Third slash -> breaks and drops items cleanly in place near anchor
         barrel.takeHit(1);
         assertTrue(!barrel.isActive(), "Barrel detonates on 3rd hit");
-        assertEqual(2, barrel.getDrops().size(), "Broken barrel spawns 2 drops");
+        assertEqual(1, barrel.getDrops().size(), "Broken barrel spawns 1 rolled drop");
         for (Item drop : barrel.getDrops()) {
             assertTrue(Math.abs(drop.getX() - (-5.0f)) <= 1.5f, "Barrel drop spawns in place near anchor X");
         }
@@ -1546,12 +1549,12 @@ public class WormBossAndProjectileTests {
         fx.clearAll();
 
         // 1. Barrel boss-stage loot table & EntityFactory spawning
-        assertEqual(ItemType.LIFE, Barrels.rollSecondaryDrop(true, 0.25),
-            "Boss-stage barrel secondary drop produces LIFE at boosted roll < 0.60");
-        assertEqual(ItemType.SHIELD, Barrels.rollSecondaryDrop(true, 0.75),
-            "Boss-stage barrel secondary drop produces SHIELD at reliable roll [0.60, 0.95)");
-        assertEqual(ItemType.BOMB, Barrels.rollSecondaryDrop(true, 0.97),
-            "Boss-stage barrel secondary drop produces BOMB at roll >= 0.95");
+        assertEqual(ItemType.LIFE, Barrels.rollDrop(true, 0.25),
+            "Boss-stage barrel drop produces LIFE at boosted roll < 0.60");
+        assertEqual(ItemType.SHIELD, Barrels.rollDrop(true, 0.75),
+            "Boss-stage barrel drop produces SHIELD at reliable roll [0.60, 0.95)");
+        assertEqual(ItemType.BOMB, Barrels.rollDrop(true, 0.97),
+            "Boss-stage barrel drop produces BOMB at roll >= 0.95");
 
         BoxRoom room = new BoxRoom(808L);
         List<Barrels> bossBarrels = room.createBarrels();
@@ -1562,8 +1565,10 @@ public class WormBossAndProjectileTests {
 
         Barrels testBarrel = bossBarrels.get(0);
         testBarrel.takeHit(3);
-        assertEqual(2, testBarrel.getDrops().size(), "Breaking a boss-stage barrel spawns 2 floating items");
-        assertEqual(ItemType.LIFE, testBarrel.getDrops().get(0).getItemTypeEnum(), "Primary barrel drop is LIFE");
+        assertEqual(1, testBarrel.getDrops().size(), "Breaking a boss-stage barrel spawns 1 floating item");
+        ItemType rolledDrop = testBarrel.getDrops().get(0).getItemTypeEnum();
+        assertTrue(rolledDrop == ItemType.LIFE || rolledDrop == ItemType.SHIELD || rolledDrop == ItemType.BOMB,
+            "Boss-stage barrel drop comes from boss loot table (got " + rolledDrop + ")");
 
         Item createdShield = com.Ruinfall.frontend.systems.EntityFactory.createItem(0f, 1f, ItemType.SHIELD);
         assertEqual(ItemType.SHIELD, createdShield.getItemTypeEnum(), "EntityFactory.createItem creates ItemType.SHIELD");
@@ -1583,9 +1588,11 @@ public class WormBossAndProjectileTests {
             "LIFE pickup restores player HP cleanly");
         assertTrue(fx.getParticles().getActiveParticleCount() > 0, "LIFE pickup emits heal particle burst");
 
-        // Ensure clamping at maxHp
-        Item extraLife = com.Ruinfall.frontend.systems.EntityFactory.createItem(0f, 1.5f, ItemType.LIFE);
-        extraLife.onCollision(player);
+        // Ensure clamping at maxHp regardless of LIFE hpBonus
+        for (int i = 0; i < player.getMaxHp() + 1; i++) {
+            Item extraLife = com.Ruinfall.frontend.systems.EntityFactory.createItem(0f, 1.5f, ItemType.LIFE);
+            extraLife.onCollision(player);
+        }
         assertEqual(player.getMaxHp(), player.getHp(), "LIFE pickup clamps player HP to maxHp");
 
         // 3. ItemType.SHIELD activates protective aura & absorbs next hit (bullet, spike, or boss contact)
@@ -3951,6 +3958,228 @@ public class WormBossAndProjectileTests {
             }
             assertTrue(!overlapsPlatform, "Stage 2 grapple anchor #" + i + " stays in open air clear of platforms");
         }
+
+        bm.clearAll();
+        fx.clearAll();
+    }
+
+    private static void testAcidGemSpritesNeighborTilingAndStage3BarrierVfx() {
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+
+        // 1. Headless loader safety & verified tileset / sprite strip constants
+        AssetManager am = AssetManager.getInstance();
+        am.init();
+        assertTrue(am.getAcidBlobAnimation() == null
+                && am.getAcidSplashAnimation() == null
+                && am.getAcidPuddleAnimation() == null
+                && am.getAcidPuddleEndAnimation() == null,
+            "Headless Acid VFX getters return null safely without OpenGL");
+        assertTrue(am.getPurpleGemAnimation() == null
+                && !am.hasAcidSprites()
+                && !am.hasPurpleGemSprites(),
+            "Headless purple gem and sprite readiness flags stay false cleanly without OpenGL");
+        assertEqual(5, AssetManager.TILESET_CENTER_COL,
+            "Tileset interior column targets Celeste solid fill col 5 (not inner corners col 4)");
+        assertEqual(12, AssetManager.TILESET_CENTER_START_ROW,
+            "Tileset interior start row targets solid dark fill rows 12..14");
+        assertEqual(3, AssetManager.TILESET_CENTER_ROW_COUNT,
+            "Tileset interior row count covers 3 solid dark fill variants");
+        assertEqual(7, AssetManager.PURPLE_GEM_FRAME_COUNT,
+            "Pixel purple gem strip slices 7 frames");
+
+        // 2. SlimeHazard landing triggers splash burst with ZERO trauma & headless-safe rendering
+        java.util.List<SolidBlock> slimeFloor = new java.util.ArrayList<>();
+        slimeFloor.add(new SolidBlock(0f, 0f, 20f, 2.0f, Color.GRAY));
+        SlimeHazard slime = EntityFactory.createSlimeHazard(8.0f, 3.5f, 0.90f, 0.70f, 0.45f, 5.0f);
+        slime.setSolids(slimeFloor);
+        for (int i = 0; i < 60 && !slime.isLanded(); i++) {
+            slime.update(1f / 60f);
+        }
+        assertTrue(slime.isLanded(), "SlimeHazard lands on solid platform below");
+        assertTrue(fx.getActiveSpriteBurstCount() >= 1,
+            "SlimeHazard landing spawns animated world-space acid splash burst");
+        assertNear(0f, fx.getCameraShake().getTrauma(), 0.0001f,
+            "SlimeHazard splash adds zero camera trauma");
+        fx.update(0.5f);
+        assertEqual(0, fx.getActiveSpriteBurstCount(),
+            "Acid splash sprite burst expires cleanly after playback");
+        slime.render(null, null);
+        fx.renderWorldSprites(null);
+
+        // 3. ShieldPillar hovering purple gem anchor tracks rock stack height & guards nulls
+        ShieldPillar gemPillar = new ShieldPillar(60f, 1.8f);
+        float gemY3 = gemPillar.getGemCenterY();
+        assertTrue(gemY3 > gemPillar.getY() + gemPillar.getHeight() * 0.90f,
+            "ShieldPillar hovering purple gem floats cleanly above 3-HP rock stack");
+        gemPillar.takeHit(1);
+        float gemY2 = gemPillar.getGemCenterY();
+        gemPillar.takeHit(1);
+        float gemY1 = gemPillar.getGemCenterY();
+        assertTrue(gemY3 > gemY2 && gemY2 > gemY1,
+            "ShieldPillar purple gem focus tracks pillar damage height (3 -> 2 -> 1)");
+        gemPillar.render(null, null);
+        new GrapplePoint(10f, 10f, 0.65f, 0.65f, 10f).render(null, null);
+
+        // Regression test: negative world coordinates (Stage 1 left side) must never yield negative animation indices
+        TextureRegion[] gemFrames = new TextureRegion[AssetManager.PURPLE_GEM_FRAME_COUNT];
+        for (int i = 0; i < gemFrames.length; i++) {
+            gemFrames[i] = new TextureRegion();
+        }
+        Animation<TextureRegion> gemAnim = new Animation<>(0.095f, gemFrames);
+        gemAnim.setPlayMode(Animation.PlayMode.LOOP);
+        BoxRoom stageGemRoom = new BoxRoom(1337L);
+        for (BoxRoom.ArenaLayout gemLayout : new BoxRoom.ArenaLayout[] {
+            BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN,
+            BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER
+        }) {
+            stageGemRoom.loadLayout(gemLayout);
+            List<GrapplePoint> grapples = stageGemRoom.createGrappleNetwork();
+            for (int i = 0; i < grapples.size(); i++) {
+                GrapplePoint gp = grapples.get(i);
+                float t = GrapplePoint.computeGemAnimationTime(0f, gp.getX(), gp.getY());
+                assertTrue(t >= 0f && gemAnim.getKeyFrame(t, true) != null,
+                    gemLayout + " grapple #" + i + " (x=" + gp.getX() + ") samples non-negative gem frame");
+            }
+        }
+        float negPillarTime = ShieldPillar.computeGemAnimationTime(0f, -40f);
+        assertTrue(negPillarTime >= 0f && gemAnim.getKeyFrame(negPillarTime, true) != null,
+            "Negative-X ShieldPillar samples non-negative gem frame");
+
+        // 4. Neighbor-aware SolidBlock & BoxRoom autotiling
+        assertNear(0.5f, BoxRoom.TILE_WORLD_SIZE, 0.001f,
+            "BoxRoom matches Stage 1 Tutorial 0.5f tile world scale");
+        SolidBlock iso = new SolidBlock(0f, 0f, 3.0f, 3.0f, Color.GRAY); // 6x6 cells
+        int isoCenter = SolidBlock.resolveBlockCellCoord(iso, 2, 2, 6, 6, null, null);
+        assertTrue(SolidBlock.unpackCol(isoCenter) == 5
+                && SolidBlock.unpackRow(isoCenter) >= 12
+                && SolidBlock.unpackRow(isoCenter) <= 14,
+            "Surrounded block interior cell selects solid col 5 rows 12..14 fill");
+        assertEqual(0, SolidBlock.unpackRow(SolidBlock.resolveBlockCellCoord(iso, 2, 5, 6, 6, null, null)),
+            "Exposed top face uses row 0 top trim");
+        assertEqual(1, SolidBlock.unpackRow(SolidBlock.resolveBlockCellCoord(iso, 2, 0, 6, 6, null, null)),
+            "Exposed bottom face uses row 1 bottom trim");
+        assertEqual(2, SolidBlock.unpackRow(SolidBlock.resolveBlockCellCoord(iso, 0, 2, 6, 6, null, null)),
+            "Exposed left face uses row 2 left trim");
+        assertEqual(3, SolidBlock.unpackRow(SolidBlock.resolveBlockCellCoord(iso, 5, 2, 6, 6, null, null)),
+            "Exposed right face uses row 3 right trim");
+
+        BoxRoom tilingRoom = new BoxRoom(1337L);
+        for (BoxRoom.ArenaLayout layout : BoxRoom.ArenaLayout.values()) {
+            tilingRoom.loadLayout(layout);
+            java.util.List<SolidBlock> blocks = tilingRoom.getBlocks();
+            Rectangle outer = tilingRoom.getOuterBounds();
+            SolidBlock plateau = tilingRoom.getFloorPlateaus().get(0);
+            Rectangle pb = plateau.getBounds();
+            int pCols = Math.max(1, Math.round(pb.width / BoxRoom.TILE_WORLD_SIZE));
+            int pRows = Math.max(1, Math.round(pb.height / BoxRoom.TILE_WORLD_SIZE));
+            int plateauSeam = SolidBlock.resolveBlockCellCoord(plateau, 4, 0, pCols, pRows, blocks, outer);
+            assertTrue(SolidBlock.unpackCol(plateauSeam) == 5
+                    && SolidBlock.unpackRow(plateauSeam) >= 12
+                    && SolidBlock.unpackRow(plateauSeam) <= 14,
+                layout + ": flush bottom row of plateau suppresses seam using col 5 interior fill");
+
+            SolidBlock baseFloor = null;
+            for (SolidBlock blk : blocks) {
+                if (blk.isOneWay()) continue;
+                Rectangle rb = blk.getBounds();
+                if (rb.y + rb.height <= pb.y + 0.01f
+                    && rb.y + rb.height >= pb.y - 0.05f
+                    && rb.x <= pb.x + 2.0f
+                    && rb.x + rb.width >= pb.x + 2.0f) {
+                    baseFloor = blk;
+                    break;
+                }
+            }
+            assertTrue(baseFloor != null, layout + ": found base floor beneath plateau");
+            Rectangle fb = baseFloor.getBounds();
+            int fCols = Math.max(1, Math.round(fb.width / BoxRoom.TILE_WORLD_SIZE));
+            int fRows = Math.max(1, Math.round(fb.height / BoxRoom.TILE_WORLD_SIZE));
+            float cellW = fb.width / fCols;
+            int coveredCol = Math.max(1, Math.min(fCols - 2, (int) ((pb.x + 2.0f - fb.x) / cellW)));
+            int floorUnderPlateau = SolidBlock.resolveBlockCellCoord(
+                baseFloor, coveredCol, fRows - 1, fCols, fRows, blocks, outer
+            );
+            assertTrue(SolidBlock.unpackCol(floorUnderPlateau) == 5
+                    && SolidBlock.unpackRow(floorUnderPlateau) >= 12
+                    && SolidBlock.unpackRow(floorUnderPlateau) <= 14,
+                layout + ": covered base floor top under plateau suppresses seam using col 5 interior fill");
+
+            if (!tilingRoom.getSpikePitRects().isEmpty()) {
+                Rectangle pit = tilingRoom.getSpikePitRects().get(0);
+                int pitCol = Math.max(1, Math.min(fCols - 2, (int) ((pit.x + pit.width * 0.5f - fb.x) / cellW)));
+                int exposedPitFloor = SolidBlock.resolveBlockCellCoord(
+                    baseFloor, pitCol, fRows - 1, fCols, fRows, blocks, outer
+                );
+                assertTrue(SolidBlock.unpackCol(exposedPitFloor) <= 3 && SolidBlock.unpackRow(exposedPitFloor) == 0,
+                    layout + ": exposed pit floor retains row 0 surface lip");
+
+                int cornerCol = Math.max(1, Math.min(fCols - 2, (int) ((pit.x - 0.25f - fb.x) / cellW)));
+                int stepJunction = SolidBlock.resolveBlockCellCoord(
+                    baseFloor, cornerCol, fRows - 1, fCols, fRows, blocks, outer
+                );
+                assertEqual(4, SolidBlock.unpackCol(stepJunction),
+                    layout + ": plateau-to-pit step junction resolves to concave inner corner col 4");
+            }
+
+            if (!tilingRoom.getPlatforms().isEmpty()) {
+                OneWayPlatform plat = tilingRoom.getPlatforms().get(0);
+                int platCols = Math.max(1, Math.round(plat.getBounds().width / BoxRoom.TILE_WORLD_SIZE));
+                assertEqual(8, SolidBlock.unpackRow(SolidBlock.resolveBlockCellCoord(plat, 0, 0, platCols, 1, null, null)),
+                    layout + ": one-way platform left cap uses thinHLeft");
+                assertEqual(4, SolidBlock.unpackRow(SolidBlock.resolveBlockCellCoord(plat, 2, 0, platCols, 1, null, null)),
+                    layout + ": one-way platform span uses thinHMid");
+                assertEqual(9, SolidBlock.unpackRow(SolidBlock.resolveBlockCellCoord(plat, platCols - 1, 0, platCols, 1, null, null)),
+                    layout + ": one-way platform right cap uses thinHRight");
+            }
+        }
+
+        // 5. Stage 3 FakeDragon barrier progressive integrity, deflect ripple & shatter
+        tilingRoom.loadLayout(BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(tilingRoom.getBlocks());
+        player.getMotor().teleport(tilingRoom.getPlayerSpawnX(), tilingRoom.getPlayerSpawnY());
+        BulletManager bm = new BulletManager();
+
+        FakeDragon dragon = EntityFactory.createFakeDragon(
+            BoxRoom.STAGE3_CENTER_X, BoxRoom.STAGE3_MIN_Y + 8.0f,
+            "BarrierTestDragon", FakeDragon.DEFAULT_MAX_HP, tilingRoom.getArenaBounds()
+        );
+        dragon.setArenaSolids(tilingRoom.getBlocks());
+        dragon.setShieldPillarSupplier(tilingRoom::createShieldPillars);
+        dragon.startAtStage(3);
+
+        assertEqual(4, dragon.getShieldPillars().size(), "Stage 3 barrier binds 4 ShieldPillars");
+        assertNear(1.0f, dragon.getShieldIntegrityRatio(), 0.001f, "Full barrier starts at 1.0 integrity");
+
+        boolean hitDamaged = dragon.takeDamage(
+            25, FakeDragon.DamageSource.MELEE_SWING,
+            dragon.getHeadCenterX() - 1.5f, dragon.getHeadCenterY(), 1f, 0f
+        );
+        assertTrue(!hitDamaged && dragon.getShieldFlashTimer() > 0f && dragon.getShieldDeflectRippleTimer() > 0f,
+            "Blocked Stage 3 hit flashes barrier and spawns expanding deflect ripple");
+        dragon.updateBoss(FakeDragon.SHIELD_DEFLECT_RIPPLE_DURATION + 0.05f, player, bm);
+        assertNear(0f, dragon.getShieldDeflectRippleTimer(), 0.0001f,
+            "Stage 3 deflect ripple timer decays cleanly to 0");
+
+        java.util.List<ShieldPillar> pillars = dragon.getShieldPillars();
+        pillars.get(0).takeHit(10);
+        dragon.updateBoss(1f / 60f, player, bm);
+        assertNear(0.75f, dragon.getShieldIntegrityRatio(), 0.001f, "3/4 pillars -> 0.75 integrity");
+
+        pillars.get(1).takeHit(10);
+        dragon.updateBoss(1f / 60f, player, bm);
+        assertNear(0.50f, dragon.getShieldIntegrityRatio(), 0.001f, "2/4 pillars -> 0.50 integrity");
+
+        pillars.get(2).takeHit(10);
+        dragon.updateBoss(1f / 60f, player, bm);
+        assertNear(0.25f, dragon.getShieldIntegrityRatio(), 0.001f, "1/4 pillars -> 0.25 integrity");
+
+        pillars.get(3).takeHit(10);
+        dragon.updateBoss(1f / 60f, player, bm);
+        assertTrue(!dragon.isShieldActive() && dragon.getShieldIntegrityRatio() == 0f,
+            "Breaking final ShieldPillar drops barrier integrity to 0 and lowers shield");
+        dragon.render(null, null);
 
         bm.clearAll();
         fx.clearAll();

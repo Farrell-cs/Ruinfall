@@ -1056,6 +1056,7 @@ public class Main extends ApplicationAdapter {
         visuals.render(batch, blockTexture);
 
         particles.render(batch, camera);
+        EffectManager.getInstance().renderWorldSprites(batch);
         if (!inStage2) {
             atmosphere.renderForeground(batch, camera, stage);
         }

@@ -87,7 +87,7 @@ public class BoxRoom {
     private static final Color JAGGED_WALL_COLOR = new Color(0.26f, 0.19f, 0.28f, 1.0f);
     private static final Color ALCOVE_STONE_COLOR = new Color(0.19f, 0.14f, 0.22f, 1.0f);
 
-    private static final float TILE_WORLD_SIZE = 0.8f;
+    public static final float TILE_WORLD_SIZE = 0.5f;
     private static final Color CRYSTAL_TILE_TINT = new Color(0.94f, 0.96f, 1.0f, 1.0f);
     private static final Color CRYSTAL_PLATFORM_TINT = new Color(1.0f, 1.0f, 1.0f, 1.0f);
     private static final Color CRYSTAL_BREAKAWAY_TINT = new Color(0.84f, 0.94f, 1.0f, 1.0f);
@@ -1109,12 +1109,34 @@ public class BoxRoom {
         return layoutSeed;
     }
 
+    private Rectangle getRenderOuterBounds() {
+        if (transitionOpen) {
+            return cachedTransitionUnionOuter;
+        }
+        float minX = activeArenaMinX - WALL_THICKNESS;
+        float maxX = activeArenaMinX + activeArenaWidth + WALL_THICKNESS;
+        if (wallBreached) {
+            if (breachedWallSide < 0) {
+                minX -= BREACH_ALCOVE_DEPTH;
+            } else if (breachedWallSide > 0) {
+                maxX += BREACH_ALCOVE_DEPTH;
+            }
+        }
+        return cachedOuterBounds.set(
+            minX,
+            activeArenaMinY - WALL_THICKNESS,
+            maxX - minX,
+            activeArenaHeight + WALL_THICKNESS * 2.0f
+        );
+    }
+
     public void render(SpriteBatch batch, Texture blockTexture) {
         prevBatchColor.set(batch.getColor());
         AssetManager assets = AssetManager.getInstance();
         AssetManager.TileSetSlice poolEdgesSet = assets.getPoolEdgesTileSet();
         AssetManager.TileSetSlice woodStoneSet = assets.getWoodStoneEdgesTileSet();
         AssetManager.TileSetSlice volcanicSet = assets.getVolcanicTileSet();
+        Rectangle renderOuter = getRenderOuterBounds();
 
         int totalBlocks = blocks.size();
         for (int i = 0; i < totalBlocks; i++) {
@@ -1127,13 +1149,19 @@ public class BoxRoom {
             if (blockVolcanic) {
                 if (volcanicSet != null) {
                     Color tint = block.isOneWay() ? VOLCANIC_PLATFORM_TINT : VOLCANIC_TILE_TINT;
-                    block.renderTiled(batch, blockTexture, volcanicSet, tint, TILE_WORLD_SIZE);
+                    if (block.isOneWay()) {
+                        block.renderTiled(batch, blockTexture, volcanicSet, tint, TILE_WORLD_SIZE);
+                    } else {
+                        block.renderTiled(batch, blockTexture, volcanicSet, tint, TILE_WORLD_SIZE, blocks, renderOuter);
+                    }
                 } else {
                     batch.setColor(0.24f, 0.11f, 0.11f, 1.0f);
                     batch.draw(blockTexture, b.x, b.y, b.width, b.height);
                 }
-                batch.setColor(0.92f, 0.30f, 0.12f, 0.45f);
-                batch.draw(blockTexture, b.x, b.y + b.height - 0.10f, b.width, 0.10f);
+                if (volcanicSet == null || block.isOneWay()) {
+                    batch.setColor(0.92f, 0.30f, 0.12f, 0.45f);
+                    batch.draw(blockTexture, b.x, b.y + b.height - 0.10f, b.width, 0.10f);
+                }
             } else {
                 AssetManager.TileSetSlice chosenSet = (block.isOneWay() && woodStoneSet != null)
                     ? woodStoneSet
@@ -1142,7 +1170,11 @@ public class BoxRoom {
                     Color tint = block.isBreakable()
                         ? CRYSTAL_BREAKAWAY_TINT
                         : (block.isOneWay() ? CRYSTAL_PLATFORM_TINT : CRYSTAL_TILE_TINT);
-                    block.renderTiled(batch, blockTexture, chosenSet, tint, TILE_WORLD_SIZE);
+                    if (block.isOneWay()) {
+                        block.renderTiled(batch, blockTexture, chosenSet, tint, TILE_WORLD_SIZE);
+                    } else {
+                        block.renderTiled(batch, blockTexture, chosenSet, tint, TILE_WORLD_SIZE, blocks, renderOuter);
+                    }
                 } else {
                     block.render(batch, blockTexture);
                 }
