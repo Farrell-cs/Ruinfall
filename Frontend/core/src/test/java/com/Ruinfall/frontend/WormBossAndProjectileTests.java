@@ -111,6 +111,7 @@ public class WormBossAndProjectileTests {
         testStage2ShakeDampingBossHpSplitAndInteractableSprites();
         testStage2RarerHomingAndDenseLongWalkways();
         testAcidGemSpritesNeighborTilingAndStage3BarrierVfx();
+        testHeadNeckOffsetRockPogoSafeDropsAcidFizzleAndCadence();
 
         System.out.println("ALL WORM BOSS & PROJECTILE TESTS PASSED!");
     }
@@ -4180,6 +4181,207 @@ public class WormBossAndProjectileTests {
         assertTrue(!dragon.isShieldActive() && dragon.getShieldIntegrityRatio() == 0f,
             "Breaking final ShieldPillar drops barrier integrity to 0 and lowers shield");
         dragon.render(null, null);
+
+        bm.clearAll();
+        fx.clearAll();
+    }
+
+    private static void testHeadNeckOffsetRockPogoSafeDropsAcidFizzleAndCadence() {
+        EffectManager fx = EffectManager.getInstance();
+        fx.clearAll();
+        BulletManager bm = new BulletManager();
+
+        // 1. FakeDragon head-to-segment-0 neck offset > segmentSpacing & pivots behind head center
+        BoxRoom room = new BoxRoom(2026L);
+        FakeDragon dragon = EntityFactory.createFakeDragon(0f, 12f, "NeckTestDragon", FakeDragon.DEFAULT_MAX_HP, room.getArenaBounds());
+        dragon.setArenaSolids(room.getBlocks());
+        DragonSegment neckSeg = dragon.getSegments().get(0);
+        DragonSegment secondSeg = dragon.getSegments().get(1);
+        float initNeckDist = (float) Math.hypot(
+            dragon.getHeadCenterX() - neckSeg.getCenterX(),
+            dragon.getHeadCenterY() - neckSeg.getCenterY()
+        );
+        float segGap = (float) Math.hypot(
+            neckSeg.getCenterX() - secondSeg.getCenterX(),
+            neckSeg.getCenterY() - secondSeg.getCenterY()
+        );
+        assertTrue(dragon.getHeadNeckSpacing() >= FakeDragon.HEAD_NECK_SPACING
+                && dragon.getHeadNeckSpacing() > dragon.getSegmentSpacing(),
+            "FakeDragon defines explicit HEAD_NECK_SPACING greater than standard segmentSpacing");
+        assertNear(dragon.getHeadNeckSpacing(), initNeckDist, 0.08f,
+            "Segment 0 attaches at HEAD_NECK_SPACING behind head center on init");
+        assertNear(dragon.getSegmentSpacing(), segGap, 0.08f,
+            "Trailing segments keep standard inter-segment spacing");
+
+        PlayerController player = new PlayerController();
+        player.getMotor().setSolids(room.getBlocks());
+        player.getMotor().teleport(8f, 12f);
+        dragon.setCurrentHeadingRad(-0.9f); // Steep diagonal dive
+        for (int i = 0; i < 30; i++) {
+            dragon.updateBoss(1f / 60f, player, bm);
+        }
+        float diveNeckDist = (float) Math.hypot(
+            dragon.getHeadCenterX() - neckSeg.getCenterX(),
+            dragon.getHeadCenterY() - neckSeg.getCenterY()
+        );
+        assertTrue(diveNeckDist >= dragon.getHeadNeckSpacing() * 0.90f,
+            "Segment 0 preserves clear neck offset behind head during steep dives");
+        float headDirDotPivot = (dragon.getHeadNeckPivotX() - dragon.getHeadCenterX())
+            * com.badlogic.gdx.math.MathUtils.cos(dragon.getCurrentHeadingRad())
+            + (dragon.getHeadNeckPivotY() - dragon.getHeadCenterY())
+            * com.badlogic.gdx.math.MathUtils.sin(dragon.getCurrentHeadingRad());
+        assertTrue(headDirDotPivot < -0.1f,
+            "Head neck pivot lies behind head center along -heading vector");
+
+        // 2. Rock solid collision & downward pogo safety
+        java.util.List<SolidBlock> rockSolids = new java.util.ArrayList<>();
+        OneWayPlatform bridge = new OneWayPlatform(0f, 5.0f, 10f, 0.5f, Color.GRAY); // top = 5.5f
+        SolidBlock wall = new SolidBlock(8.0f, 5.5f, 2.0f, 6.0f, Color.DARK_GRAY);
+        rockSolids.add(bridge);
+        rockSolids.add(wall);
+
+        Rock pogoRock = new Rock(4.0f, 5.5f, 1.2f, 1.2f, 5, ItemType.LIFE, Color.GRAY);
+        pogoRock.setSolids(rockSolids);
+        assertTrue(pogoRock.isRestingOnSolid(), "Rock detects supporting OneWayPlatform below");
+
+        player.getMotor().setSolids(rockSolids);
+        player.getMotor().teleport(4.6f, 8.0f);
+        player.setVelocity(0f, -6.0f);
+        player.setHasPickaxe(true);
+        player.getInput().setMoveInputForTest(0, -1);
+        player.getStateMachine().changeState(player.getSwingState());
+        pogoRock.onCollision(player);
+        assertTrue(player.getVelocity().y >= 17.0f,
+            "Player still receives full upward pogo bounce off Rock");
+        for (int i = 0; i < 30; i++) {
+            pogoRock.update(1f / 60f);
+        }
+        assertNear(5.5f, pogoRock.getY(), 0.001f,
+            "Downward pogo off Rock does NOT push it through supporting platform");
+
+        pogoRock.onSwingHit(SwingState.SwingDirection.DIAGONAL_DOWN, 1);
+        for (int i = 0; i < 40; i++) {
+            pogoRock.update(1f / 60f);
+        }
+        assertTrue(pogoRock.getY() >= 5.5f - 0.001f && pogoRock.getX() + pogoRock.getWidth() <= wall.getBounds().x + 0.001f,
+            "Diagonal-down pogo keeps Rock atop platform and stops horizontally at wall");
+
+        // 3. ItemType cleanup, sprite coverage & findSafeItemSpawn relocation
+        for (ItemType type : ItemType.values()) {
+            assertTrue(Item.getSpriteAssetKey(type) != null && !Item.getSpriteAssetKey(type).isEmpty(),
+                "Active ItemType " + type + " has a non-null pixel-art sprite mapping");
+        }
+        for (ItemType type : ItemType.values()) {
+            assertTrue(!"POWER".equals(type.name()) && !"POINT".equals(type.name()),
+                "Legacy untextured ItemType removed: " + type);
+        }
+        assertTrue(Barrels.rollDrop(false, 0.99) != null && Item.getSpriteAssetKey(Barrels.rollDrop(false, 0.99)) != null,
+            "Barrel non-boss fallback drop maps to a textured ItemType");
+
+        BoxRoom crystalRoom = new BoxRoom(1337L);
+        crystalRoom.loadLayout(BoxRoom.ArenaLayout.STAGE_1_CRYSTAL_CAVERN);
+        java.util.List<SpikeHazard> s1Spikes = crystalRoom.createSpikeHazards(null, null);
+        CrystalStalactite buriedCrystal = new CrystalStalactite(-17.0f, 12.0f);
+        buriedCrystal.setDropRoomContext(crystalRoom, s1Spikes, null);
+        final Item[] capturedCrystalDrop = new Item[1];
+        GameEventBus.GameEventListener dropCap = (ev, payload) -> {
+            if (ev == GameEventBus.GameEvent.CRYSTAL_SHATTERED && payload instanceof Item it) {
+                capturedCrystalDrop[0] = it;
+            }
+        };
+        GameEventBus.getInstance().subscribe(GameEventBus.GameEvent.CRYSTAL_SHATTERED, dropCap);
+        buriedCrystal.trigger();
+        for (int i = 0; i < 120 && buriedCrystal.isActive(); i++) {
+            buriedCrystal.update(1f / 60f, crystalRoom.getBlocks());
+        }
+        GameEventBus.getInstance().unsubscribe(GameEventBus.GameEvent.CRYSTAL_SHATTERED, dropCap);
+
+        Item cDrop = capturedCrystalDrop[0];
+        assertTrue(!buriedCrystal.isActive() && cDrop != null && cDrop.getItemTypeEnum() != ItemType.MANTIS_CLAW,
+            "Falling CrystalStalactite shatters on floor and drops valid textured pickup (never untextured MANTIS_CLAW)");
+        cDrop.update(0.5f); // Confirm bob cycle stays clear of solids and spikes
+        boolean dropOverlapsSolid = false;
+        for (SolidBlock sb : crystalRoom.getBlocks()) {
+            if (cDrop.getCoreHitbox().overlaps(sb.getBounds())) {
+                dropOverlapsSolid = true;
+                break;
+            }
+        }
+        boolean dropNearSpike = false;
+        for (SpikeHazard sh : s1Spikes) {
+            if (cDrop.getX() + cDrop.getWidth() > sh.getX() - BoxRoom.ITEM_SPIKE_MARGIN_X
+                && cDrop.getX() < sh.getX() + sh.getWidth() + BoxRoom.ITEM_SPIKE_MARGIN_X
+                && cDrop.getY() < sh.getY() + sh.getHeight() + BoxRoom.ITEM_SPIKE_MARGIN_Y) {
+                dropNearSpike = true;
+                break;
+            }
+        }
+        SpikeHazard pitSpike = s1Spikes.get(0);
+        boolean relocatedHorizontallyOutOfPit = cDrop.getX() >= pitSpike.getX() + pitSpike.getWidth()
+            || cDrop.getX() + cDrop.getWidth() <= pitSpike.getX();
+        assertTrue(!dropOverlapsSolid && !dropNearSpike && relocatedHorizontallyOutOfPit && cDrop.getY() >= 1.4f,
+            "CrystalStalactite falling into spike pit relocates drop cleanly onto nearest spike-free, solid-free ledge (x="
+                + cDrop.getX() + ", y=" + cDrop.getY() + ")");
+
+        Vector2 buriedPos = new Vector2();
+        crystalRoom.findSafeItemSpawn(0f, -1.0f, 0.6f, 0.6f, s1Spikes, null, buriedPos);
+        assertTrue(buriedPos.y >= 1.5f + BoxRoom.ITEM_SURFACE_CLEARANCE - 0.01f,
+            "Buried item spawn inside floor snaps upward above floor plateau top");
+
+        // 4. SlimeHazard auto-deletes over spikes & lava, and clamps outside vertical walls
+        SlimeHazard spikeSlime = new SlimeHazard(s1Spikes.get(0).getX() + s1Spikes.get(0).getWidth() * 0.5f - 0.45f, 3.0f, 0.90f, 0.70f, 0.45f, 5.0f);
+        spikeSlime.setSolids(crystalRoom.getBlocks());
+        spikeSlime.setHazardLists(s1Spikes, null);
+        for (int i = 0; i < 60 && spikeSlime.isActive(); i++) {
+            spikeSlime.update(1f / 60f);
+        }
+        assertTrue(!spikeSlime.isActive() && !spikeSlime.isLanded(),
+            "SlimeHazard falling onto SpikeHazard auto-deletes instead of forming a puddle");
+        assertNear(0f, fx.getCameraShake().getTrauma(), 0.0001f,
+            "SlimeHazard spike fizzle adds zero camera trauma");
+
+        crystalRoom.loadLayout(BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM);
+        java.util.List<LavaHazard> s3Lavas = crystalRoom.createLavaHazards();
+        SlimeHazard lavaSlime = new SlimeHazard(s3Lavas.get(0).getX() + s3Lavas.get(0).getWidth() * 0.5f - 0.45f, BoxRoom.STAGE3_MIN_Y + 3.5f, 0.90f, 0.70f, 0.45f, 5.0f);
+        lavaSlime.setSolids(crystalRoom.getBlocks());
+        lavaSlime.setHazardLists(null, s3Lavas);
+        for (int i = 0; i < 60 && lavaSlime.isActive(); i++) {
+            lavaSlime.update(1f / 60f);
+        }
+        assertTrue(!lavaSlime.isActive() && !lavaSlime.isLanded(),
+            "SlimeHazard falling onto LavaHazard auto-deletes cleanly");
+
+        java.util.List<SolidBlock> walledSolids = new java.util.ArrayList<>();
+        SolidBlock floor = new SolidBlock(0f, 0f, 12f, 2f, Color.GRAY); // top = 2f
+        SolidBlock leftWall = new SolidBlock(0f, 2f, 2f, 10f, Color.DARK_GRAY); // right edge = 2f
+        walledSolids.add(floor);
+        walledSolids.add(leftWall);
+        SlimeHazard nearWallSlime = new SlimeHazard(2.4f, 6.0f, 0.90f, 0.70f, 0.45f, 5.0f);
+        nearWallSlime.setSolids(walledSolids);
+        for (int i = 0; i < 90 && !nearWallSlime.isLanded(); i++) {
+            nearWallSlime.update(1f / 60f);
+        }
+        assertTrue(nearWallSlime.isLanded() && nearWallSlime.getX() >= leftWall.getBounds().x + leftWall.getBounds().width,
+            "SlimeHazard near vertical wall clamps puddle strictly outside the wall without clipping into bricks");
+
+        // 5. Stage 2 faster mucus drop cadence
+        crystalRoom.loadLayout(BoxRoom.ArenaLayout.STAGE_2_CRYSTAL_CHAMBER);
+        FakeDragon slimeDragon = EntityFactory.createFakeDragon(
+            BoxRoom.STAGE2_CENTER_X, 24f, "MucusCadenceDragon", FakeDragon.DEFAULT_MAX_HP, crystalRoom.getArenaBounds()
+        );
+        slimeDragon.setArenaSolids(crystalRoom.getBlocks());
+        slimeDragon.startAtStage(2);
+        assertTrue(slimeDragon.getSlimeDropInterval() <= 0.30f && slimeDragon.getMaxActiveSlimes() >= 24,
+            "Stage 2 mucus drop cooldown shortened significantly with increased concurrent cap");
+        player.getMotor().setSolids(crystalRoom.getBlocks());
+        player.getMotor().teleport(BoxRoom.STAGE2_CENTER_X, 3.0f);
+        int maxSlimesObserved = 0;
+        for (int i = 0; i < 180; i++) {
+            slimeDragon.updateBoss(1f / 60f, player, bm);
+            maxSlimesObserved = Math.max(maxSlimesObserved, slimeDragon.getSlimeHazards().size());
+        }
+        assertTrue(maxSlimesObserved >= 6 && maxSlimesObserved <= FakeDragon.STAGE_2_MAX_ACTIVE_SLIMES,
+            "Stage 2 spawns frequent mucus hazards across 3s window (observed=" + maxSlimesObserved + ")");
 
         bm.clearAll();
         fx.clearAll();

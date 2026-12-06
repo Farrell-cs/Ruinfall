@@ -98,7 +98,7 @@ public class DragonSegment extends GameObject {
         if (bodyFrame != null) {
             float aspect = bodyFrame.getRegionWidth() / (float) Math.max(1, bodyFrame.getRegionHeight());
             float taper = uprightFront ? 1.0f : Math.max(0.45f, tailTaperScale);
-            float drawH = height * (uprightFront ? 1.15f : 1.45f) * taper;
+            float drawH = height * (uprightFront ? 1.15f : 1.32f) * taper;
             float drawW = drawH * aspect;
             float drawRot = uprightFront ? 0f : FakeDragon.computeLeftFacingSpriteRotationDeg(tangentDeg);
             float scaleY = uprightFront ? 1f : (FakeDragon.shouldFlipLeftFacingSpriteY(tangentDeg) ? -1f : 1f);
@@ -237,19 +237,47 @@ public class DragonSegment extends GameObject {
         boolean volcanicForm,
         float magmaPulse
     ) {
-        float drawX = cx - drawW * 0.5f;
-        float drawY = cy - drawH * 0.5f;
+        drawTintedBossSprite(
+            batch, frame, whiteFrame,
+            cx, cy, drawW, drawH,
+            0.5f, 0.5f,
+            rotationDeg, scaleY,
+            hitFlashTimer, telegraphPulse, volcanicForm, magmaPulse
+        );
+    }
+
+    public static void drawTintedBossSprite(
+        SpriteBatch batch,
+        TextureRegion frame,
+        TextureRegion whiteFrame,
+        float pivotX,
+        float pivotY,
+        float drawW,
+        float drawH,
+        float originXRatio,
+        float originYRatio,
+        float rotationDeg,
+        float scaleY,
+        float hitFlashTimer,
+        float telegraphPulse,
+        boolean volcanicForm,
+        float magmaPulse
+    ) {
+        float originX = drawW * originXRatio;
+        float originY = drawH * originYRatio;
+        float drawX = pivotX - originX;
+        float drawY = pivotY - originY;
         if (hitFlashTimer > 0f) {
             TextureRegion flashRegion = (whiteFrame != null) ? whiteFrame : frame;
             batch.setColor(Color.WHITE);
-            batch.draw(flashRegion, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, scaleY, rotationDeg);
+            batch.draw(flashRegion, drawX, drawY, originX, originY, drawW, drawH, 1f, scaleY, rotationDeg);
         } else if (volcanicForm) {
             batch.setColor(1.0f, 0.40f + 0.16f * magmaPulse, 0.20f + 0.08f * magmaPulse, 1.0f);
-            batch.draw(frame, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, scaleY, rotationDeg);
+            batch.draw(frame, drawX, drawY, originX, originY, drawW, drawH, 1f, scaleY, rotationDeg);
             if (whiteFrame != null) {
                 batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
                 batch.setColor(0.95f, 0.20f + 0.16f * magmaPulse, 0.04f, 0.48f);
-                batch.draw(whiteFrame, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, scaleY, rotationDeg);
+                batch.draw(whiteFrame, drawX, drawY, originX, originY, drawW, drawH, 1f, scaleY, rotationDeg);
                 batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
             }
         } else if (telegraphPulse > 0f) {
@@ -259,10 +287,10 @@ public class DragonSegment extends GameObject {
                 1.0f,
                 1.0f
             );
-            batch.draw(frame, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, scaleY, rotationDeg);
+            batch.draw(frame, drawX, drawY, originX, originY, drawW, drawH, 1f, scaleY, rotationDeg);
         } else {
             batch.setColor(Color.WHITE);
-            batch.draw(frame, drawX, drawY, drawW * 0.5f, drawH * 0.5f, drawW, drawH, 1f, scaleY, rotationDeg);
+            batch.draw(frame, drawX, drawY, originX, originY, drawW, drawH, 1f, scaleY, rotationDeg);
         }
     }
 

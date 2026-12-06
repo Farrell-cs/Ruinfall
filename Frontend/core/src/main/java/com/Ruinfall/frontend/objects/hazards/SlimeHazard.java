@@ -34,6 +34,8 @@ public class SlimeHazard extends GameObject {
     private final float gravity = 28.0f;
     private boolean landed = false;
     private List<? extends ISolid> solids;
+    private List<SpikeHazard> spikeHazards;
+    private List<LavaHazard> lavaHazards;
     private final Color prevBatchColor = new Color();
 
     public SlimeHazard(float x, float y, float width, float height) {
@@ -48,6 +50,48 @@ public class SlimeHazard extends GameObject {
 
     public void setSolids(List<? extends ISolid> solids) {
         this.solids = solids;
+    }
+
+    public void setHazardLists(List<SpikeHazard> spikes, List<LavaHazard> lavas) {
+        this.spikeHazards = spikes;
+        this.lavaHazards = lavas;
+    }
+
+    public void setSpikeHazards(List<SpikeHazard> spikes) {
+        this.spikeHazards = spikes;
+    }
+
+    public void setLavaHazards(List<LavaHazard> lavas) {
+        this.lavaHazards = lavas;
+    }
+
+    private boolean overlapsHazardAt(float left, float bottom, float right, float top) {
+        if (spikeHazards != null) {
+            for (int i = 0, n = spikeHazards.size(); i < n; i++) {
+                SpikeHazard s = spikeHazards.get(i);
+                if (s == null || !s.isActive()) continue;
+                if (right > s.getX() - 0.10f && left < s.getX() + s.getWidth() + 0.10f
+                    && top > s.getY() - 0.15f && bottom < s.getY() + s.getHeight() + 0.15f) {
+                    return true;
+                }
+            }
+        }
+        if (lavaHazards != null) {
+            for (int i = 0, n = lavaHazards.size(); i < n; i++) {
+                LavaHazard l = lavaHazards.get(i);
+                if (l == null || !l.isActive()) continue;
+                if (right > l.getX() - 0.10f && left < l.getX() + l.getWidth() + 0.10f
+                    && top > l.getY() - 0.15f && bottom < l.getY() + l.getHeight() + 0.15f) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void fizzleAndDestroy(float fx, float fy) {
+        EffectManager.getInstance().onSlimeFizzle(fx, fy);
+        destroy();
     }
 
     @Override
@@ -68,11 +112,18 @@ public class SlimeHazard extends GameObject {
             float nextY = y + vy * delta;
             float centerX = x + width * 0.5f;
 
+            if (overlapsHazardAt(x, Math.min(prevY, nextY), x + width, prevY + height)) {
+                fizzleAndDestroy(centerX, nextY);
+                return;
+            }
+
             float landingY = Float.NEGATIVE_INFINITY;
             Rectangle landingSurface = null;
 
             if (solids != null) {
-                for (ISolid solid : solids) {
+                for (int i = 0, n = solids.size(); i < n; i++) {
+                    ISolid solid = solids.get(i);
+                    if (solid == null) continue;
                     Rectangle sb = solid.getBounds();
                     float topY = sb.y + sb.height;
                     if (centerX >= sb.x && centerX <= sb.x + sb.width
@@ -87,7 +138,7 @@ public class SlimeHazard extends GameObject {
 
             if (landingSurface != null) {
                 landOnSurface(landingY, landingSurface);
-            } else if (nextY <= 0f) {
+            } else if ((solids == null || solids.isEmpty()) && nextY <= 0f) {
                 landOnSurface(0f, null);
             } else {
                 y = nextY;
@@ -98,21 +149,83 @@ public class SlimeHazard extends GameObject {
     }
 
     private void landOnSurface(float surfaceY, Rectangle surfaceBounds) {
+        float centerX = x + width * 0.5f;
+        if (overlapsHazardAt(centerX - 0.18f, surfaceY - 0.15f, centerX + 0.18f, surfaceY + PUDDLE_HEIGHT + 0.15f)) {
+            fizzleAndDestroy(centerX, surfaceY);
+            return;
+        }
+
+        float targetW = PUDDLE_WIDTH;
+        float finalX = centerX - targetW * 0.5f;
+
+        if (surfaceBounds != null) {
+            float minAllowedX = surfaceBounds.x + 0.12f;
+            float maxAllowedX = surfaceBounds.x + surfaceBounds.width - 0.12f;
+
+            if (solids != null) {
+                for (int i = 0, n = solids.size(); i < n; i++) {
+                    ISolid solid = solids.get(i);
+                    if (solid == null || solid.isOneWay()) continue;
+                    Rectangle sb = solid.getBounds();
+                    if (sb == surfaceBounds) continue;
+                    // Check neighboring vertical walls / stepped plateaus rising above this landing surface
+                    if (sb.y < surfaceY + PUDDLE_HEIGHT + 0.05f && sb.y + sb.height > surfaceY + 0.05f) {
+                        if (centerX >= sb.x && centerX <= sb.x + sb.width) {
+                            fizzleAndDestroy(centerX, surfaceY);
+                            return;
+                        }
+                        if (sb.x + sb.width <= centerX + 0.01f) {
+                            minAllowedX = Math.max(minAllowedX, sb.x + sb.width + 0.08f);
+                        } else if (sb.x >= centerX - 0.01f) {
+                            maxAllowedX = Math.min(maxAllowedX, sb.x - 0.08f);
+                        }
+                    }
+                }
+            }
+
+            if (spikeHazards != null) {
+                for (int i = 0, n = spikeHazards.size(); i < n; i++) {
+                    SpikeHazard s = spikeHazards.get(i);
+                    if (s == null || !s.isActive()) continue;
+                    if (s.getY() < surfaceY + PUDDLE_HEIGHT + 0.35f && s.getY() + s.getHeight() > surfaceY - 0.55f) {
+                        if (s.getX() + s.getWidth() <= centerX + 0.01f) {
+                            minAllowedX = Math.max(minAllowedX, s.getX() + s.getWidth() + 0.15f);
+                        } else if (s.getX() >= centerX - 0.01f) {
+                            maxAllowedX = Math.min(maxAllowedX, s.getX() - 0.15f);
+                        }
+                    }
+                }
+            }
+
+            if (lavaHazards != null) {
+                for (int i = 0, n = lavaHazards.size(); i < n; i++) {
+                    LavaHazard l = lavaHazards.get(i);
+                    if (l == null || !l.isActive()) continue;
+                    if (l.getY() < surfaceY + PUDDLE_HEIGHT + 0.35f && l.getY() + l.getHeight() > surfaceY - 0.55f) {
+                        if (l.getX() + l.getWidth() <= centerX + 0.01f) {
+                            minAllowedX = Math.max(minAllowedX, l.getX() + l.getWidth() + 0.15f);
+                        } else if (l.getX() >= centerX - 0.01f) {
+                            maxAllowedX = Math.min(maxAllowedX, l.getX() - 0.15f);
+                        }
+                    }
+                }
+            }
+
+            float availW = maxAllowedX - minAllowedX;
+            if (availW < 0.85f) {
+                fizzleAndDestroy(centerX, surfaceY);
+                return;
+            }
+            targetW = Math.min(PUDDLE_WIDTH, availW);
+            finalX = MathUtils.clamp(centerX - targetW * 0.5f, minAllowedX, maxAllowedX - targetW);
+        }
+
         landed = true;
         landedAge = 0f;
         vy = 0f;
-        float centerX = x + width * 0.5f;
-        float targetW = PUDDLE_WIDTH;
-        if (surfaceBounds != null) {
-            targetW = Math.min(PUDDLE_WIDTH, Math.max(1.4f, surfaceBounds.width - 0.3f));
-        }
         this.width = targetW;
         this.height = PUDDLE_HEIGHT;
-        float newX = centerX - this.width * 0.5f;
-        if (surfaceBounds != null) {
-            newX = Math.max(surfaceBounds.x + 0.1f, Math.min(newX, surfaceBounds.x + surfaceBounds.width - this.width - 0.1f));
-        }
-        this.x = newX;
+        this.x = finalX;
         this.y = surfaceY;
         EffectManager.getInstance().onSlimeSplash(this.x + this.width * 0.5f, surfaceY);
     }

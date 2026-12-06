@@ -181,6 +181,7 @@ public class Main extends ApplicationAdapter {
     private final List<SpikeHazard> stage2SpikeHazards = new ArrayList<>();
     private final List<LavaHazard> stage2LavaHazards = new ArrayList<>();
     private final List<PlayerBomb> playerBombs = new ArrayList<>();
+    private final Vector2 scratchSafeItemPos = new Vector2();
     private int stage2LayoutEpoch = 0;
 
     private final List<Item> activeItems = new ArrayList<>();
@@ -387,14 +388,14 @@ public class Main extends ApplicationAdapter {
         GameEventBus bus = GameEventBus.getInstance();
         bus.subscribe(GameEventBus.GameEvent.ROCK_SHATTERED, (event, payload) -> {
             if (payload instanceof Item item) {
-                activeItems.add(item);
+                addSafeItem(item);
                 emitShatterBurst(item.getX() + 0.3f, item.getY() + 0.3f, COLOR_ROCK_SHATTER, 12);
                 AssetManager.getInstance().playSound("sfx_rock_break");
             }
         });
         bus.subscribe(GameEventBus.GameEvent.CRYSTAL_SHATTERED, (event, payload) -> {
             if (payload instanceof Item item) {
-                activeItems.add(item);
+                addSafeItem(item);
                 emitSparkBurst(item.getX() + 0.3f, item.getY() + 0.3f, COLOR_CYAN_SPARK, Color.WHITE, 16);
                 AssetManager.getInstance().playSound("sfx_crystal");
             }
@@ -422,7 +423,9 @@ public class Main extends ApplicationAdapter {
                     } catch (NumberFormatException ignored) {}
                 }
             } else if (payload instanceof Rock rock) {
-                activeItems.addAll(rock.getDrops());
+                for (Item drop : rock.getDrops()) {
+                    addSafeItem(drop);
+                }
                 emitShatterBurst(rock.getX() + rock.getWidth() * 0.5f, rock.getY() + rock.getHeight() * 0.5f,
                         COLOR_ROCK_BREAK, 16);
                 AssetManager.getInstance().playSound("sfx_rock_break");
@@ -430,7 +433,9 @@ public class Main extends ApplicationAdapter {
         });
         bus.subscribe(GameEventBus.GameEvent.BARREL_EXPLODED, (event, payload) -> {
             if (payload instanceof Barrels.BarrelExplosionPayload p) {
-                activeItems.addAll(p.items);
+                for (Item drop : p.items) {
+                    addSafeItem(drop);
+                }
                 AssetManager.getInstance().playSound("sfx_explosion");
             }
         });
@@ -629,6 +634,7 @@ public class Main extends ApplicationAdapter {
                     fakeDragon.setMapBounds(boxRoom.getArenaBounds());
                     fakeDragon.setArenaSolids(boxRoom.getBlocks());
                     fakeDragon.setArenaStalactites(stage2Stalactites);
+                    fakeDragon.setArenaHazards(stage2SpikeHazards, stage2LavaHazards);
                     if (targetLayout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM) {
                         fakeDragon.rebuildShieldPillars();
                         syncShieldPillars();
@@ -680,6 +686,7 @@ public class Main extends ApplicationAdapter {
             fakeDragon.setMapBounds(boxRoom.getArenaBounds());
             fakeDragon.setArenaSolids(boxRoom.getBlocks());
             fakeDragon.setArenaStalactites(stage2Stalactites);
+            fakeDragon.setArenaHazards(stage2SpikeHazards, stage2LavaHazards);
             if (layout == BoxRoom.ArenaLayout.STAGE_3_VOLCANIC_SANCTUM) {
                 fakeDragon.rebuildShieldPillars();
                 syncShieldPillars();
@@ -828,6 +835,7 @@ public class Main extends ApplicationAdapter {
         );
         dragon.setArenaStalactites(stage2Stalactites);
         dragon.setArenaSolids(boxRoom.getBlocks());
+        dragon.setArenaHazards(stage2SpikeHazards, stage2LavaHazards);
         dragon.setShieldPillarSupplier(boxRoom::createShieldPillars);
         if (stageNumber > 1) {
             dragon.startAtStage(stageNumber);
@@ -1959,10 +1967,13 @@ public class Main extends ApplicationAdapter {
             if (!s.isActive()) continue;
             if (s instanceof RegeneratingStalactite rs) {
                 rs.checkProximityTrigger(px, py);
-            } else if (!s.isTriggered() && Math.abs(px - (s.getX() + s.getWidth() * 0.5f)) < 1.5f && py < s.getY()) {
-                s.trigger();
+                rs.update(dt);
+            } else {
+                if (!s.isTriggered() && Math.abs(px - (s.getX() + s.getWidth() * 0.5f)) < 1.5f && py < s.getY()) {
+                    s.trigger();
+                }
+                s.update(dt, boxRoom.getBlocks());
             }
-            s.update(dt);
             if (stage2LayoutEpoch != epoch) {
                 return;
             }
@@ -2634,8 +2645,31 @@ public class Main extends ApplicationAdapter {
             stage2SpikeHazards.addAll(boxRoom.createSpikeHazards(generatedBarrels, stage2GrapplePoints));
         }
 
+        for (int i = 0; i < stage2Stalactites.size(); i++) {
+            stage2Stalactites.get(i).setDropRoomContext(boxRoom, stage2SpikeHazards, stage2LavaHazards);
+        }
+        for (int i = 0; i < stage2Breakables.size(); i++) {
+            Rock r = stage2Breakables.get(i);
+            r.setSolids(boxRoom.getBlocks());
+            r.setDropRoomContext(boxRoom, stage2SpikeHazards, stage2LavaHazards);
+        }
+
         playerBombs.clear();
         activeItems.clear();
+    }
+
+    private void addSafeItem(Item item) {
+        if (item == null) return;
+        if (inStage2 && boxRoom != null) {
+            boxRoom.findSafeItemSpawn(
+                item.getX(), item.getY(),
+                item.getWidth(), item.getHeight(),
+                stage2SpikeHazards, stage2LavaHazards,
+                scratchSafeItemPos
+            );
+            item.setSpawnPosition(scratchSafeItemPos.x, scratchSafeItemPos.y);
+        }
+        activeItems.add(item);
     }
 
     private void updateGrappleNetwork(List<GrapplePoint> grapples, float dt, float px, float py) {
@@ -2681,6 +2715,7 @@ public class Main extends ApplicationAdapter {
         if (fakeDragon != null) {
             fakeDragon.setArenaStalactites(stage2Stalactites);
             fakeDragon.setArenaSolids(boxRoom.getBlocks());
+            fakeDragon.setArenaHazards(stage2SpikeHazards, stage2LavaHazards);
             fakeDragon.rebuildShieldPillars();
             syncShieldPillars();
         }

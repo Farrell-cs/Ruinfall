@@ -88,6 +88,10 @@ public class BoxRoom {
     private static final Color ALCOVE_STONE_COLOR = new Color(0.19f, 0.14f, 0.22f, 1.0f);
 
     public static final float TILE_WORLD_SIZE = 0.5f;
+    public static final float ITEM_SURFACE_CLEARANCE = 0.28f;
+    public static final float ITEM_SPIKE_MARGIN_X = 1.05f;
+    public static final float ITEM_SPIKE_MARGIN_Y = 0.85f;
+    public static final float ITEM_LAVA_MARGIN_Y = 1.25f;
     private static final Color CRYSTAL_TILE_TINT = new Color(0.94f, 0.96f, 1.0f, 1.0f);
     private static final Color CRYSTAL_PLATFORM_TINT = new Color(1.0f, 1.0f, 1.0f, 1.0f);
     private static final Color CRYSTAL_BREAKAWAY_TINT = new Color(0.84f, 0.94f, 1.0f, 1.0f);
@@ -1017,10 +1021,159 @@ public class BoxRoom {
             Rectangle pb = platforms.get(i).getBounds();
             float rx = pb.x + (count == 0 ? pb.width * 0.24f : pb.width * 0.68f) - 0.6f;
             ItemType drop = (count == 0) ? ItemType.LIFE : ItemType.SHIELD;
-            rocks.add(EntityFactory.createRock(rx, pb.y + pb.height, drop));
+            Rock rock = EntityFactory.createRock(rx, pb.y + pb.height, drop);
+            rock.setSolids(this.blocks);
+            rocks.add(rock);
             count++;
         }
         return rocks;
+    }
+
+    /**
+     * Zero-allocation safe item drop resolver: rejects any spot overlapping SolidBlocks (including
+     * the ±0.15u vertical item bob), SpikeHazards (with safety margin), or LavaHazards, and snaps
+     * invalid positions horizontally/outward to the nearest clear, spike-free, lava-free surface.
+     */
+    public Vector2 findSafeItemSpawn(
+        float desiredX,
+        float desiredY,
+        float itemW,
+        float itemH,
+        List<SpikeHazard> spikes,
+        List<LavaHazard> lavas,
+        Vector2 outPos
+    ) {
+        if (outPos == null) return null;
+        float w = Math.max(0.2f, itemW);
+        float h = Math.max(0.2f, itemH);
+        Rectangle arena = transitionOpen ? cachedTransitionUnionArena : getArenaBounds();
+
+        if (isSafeItemCandidate(desiredX, desiredY, w, h, arena, spikes, lavas)) {
+            return outPos.set(desiredX, desiredY);
+        }
+
+        boolean bestFound = false;
+        float bestDistSq = Float.MAX_VALUE;
+        float bestX = playerSpawnX;
+        float bestY = playerSpawnY + ITEM_SURFACE_CLEARANCE;
+
+        for (int i = 0, n = blocks.size(); i < n; i++) {
+            SolidBlock sb = blocks.get(i);
+            if (sb == null || sb.isBreakable()) continue;
+            Rectangle r = sb.getBounds();
+            if (r.width < w + 0.30f) continue;
+
+            float surfaceY = r.y + r.height;
+            if (surfaceY < arena.y - 0.05f || surfaceY > arena.y + arena.height - h - 0.60f) {
+                continue;
+            }
+            float candY = surfaceY + ITEM_SURFACE_CLEARANCE;
+            float edgeMargin = (r.width >= w + 0.70f) ? 0.35f : 0.15f;
+            float minX = r.x + edgeMargin;
+            float maxX = r.x + r.width - w - edgeMargin;
+            if (maxX < minX) continue;
+
+            float baseX = MathUtils.clamp(desiredX, minX, maxX);
+            if (isSafeItemCandidate(baseX, candY, w, h, arena, spikes, lavas)) {
+                float dx = baseX - desiredX;
+                float dy = candY - desiredY;
+                float distSq = dx * dx + dy * dy;
+                if (!bestFound || distSq < bestDistSq) {
+                    bestFound = true;
+                    bestDistSq = distSq;
+                    bestX = baseX;
+                    bestY = candY;
+                }
+                continue;
+            }
+
+            for (float step = 0.5f; step <= r.width; step += 0.5f) {
+                float rightX = Math.min(maxX, baseX + step);
+                float leftX = Math.max(minX, baseX - step);
+                boolean hitOnStep = false;
+
+                if (isSafeItemCandidate(rightX, candY, w, h, arena, spikes, lavas)) {
+                    float dx = rightX - desiredX;
+                    float dy = candY - desiredY;
+                    float distSq = dx * dx + dy * dy;
+                    if (!bestFound || distSq < bestDistSq) {
+                        bestFound = true;
+                        bestDistSq = distSq;
+                        bestX = rightX;
+                        bestY = candY;
+                    }
+                    hitOnStep = true;
+                }
+                if (leftX != rightX && isSafeItemCandidate(leftX, candY, w, h, arena, spikes, lavas)) {
+                    float dx = leftX - desiredX;
+                    float dy = candY - desiredY;
+                    float distSq = dx * dx + dy * dy;
+                    if (!bestFound || distSq < bestDistSq) {
+                        bestFound = true;
+                        bestDistSq = distSq;
+                        bestX = leftX;
+                        bestY = candY;
+                    }
+                    hitOnStep = true;
+                }
+                if (hitOnStep || (rightX >= maxX && leftX <= minX)) {
+                    break;
+                }
+            }
+        }
+
+        if (bestFound) {
+            return outPos.set(bestX, bestY);
+        }
+        return outPos.set(playerSpawnX, playerSpawnY + ITEM_SURFACE_CLEARANCE);
+    }
+
+    private boolean isSafeItemCandidate(
+        float cx,
+        float cy,
+        float w,
+        float h,
+        Rectangle arena,
+        List<SpikeHazard> spikes,
+        List<LavaHazard> lavas
+    ) {
+        if (cx < arena.x + 0.25f || cx + w > arena.x + arena.width - 0.25f
+            || cy < arena.y + 0.05f || cy + h > arena.y + arena.height - 0.25f) {
+            return false;
+        }
+        // Account for Item's +-0.15u vertical floating bob so items never dip into SolidBlocks
+        cachedOverlapProbe.set(cx - 0.04f, cy - 0.16f, w + 0.08f, h + 0.20f);
+        for (int i = 0, n = blocks.size(); i < n; i++) {
+            SolidBlock sb = blocks.get(i);
+            if (sb != null && cachedOverlapProbe.overlaps(sb.getBounds())) {
+                return false;
+            }
+        }
+        if (spikes != null) {
+            for (int i = 0, n = spikes.size(); i < n; i++) {
+                SpikeHazard s = spikes.get(i);
+                if (s == null || !s.isActive()) continue;
+                if (cx + w > s.getX() - ITEM_SPIKE_MARGIN_X
+                    && cx < s.getX() + s.getWidth() + ITEM_SPIKE_MARGIN_X
+                    && cy + h > s.getY() - 0.25f
+                    && cy < s.getY() + s.getHeight() + ITEM_SPIKE_MARGIN_Y) {
+                    return false;
+                }
+            }
+        }
+        if (lavas != null) {
+            for (int i = 0, n = lavas.size(); i < n; i++) {
+                LavaHazard l = lavas.get(i);
+                if (l == null || !l.isActive()) continue;
+                if (cx + w > l.getX() - ITEM_SPIKE_MARGIN_X
+                    && cx < l.getX() + l.getWidth() + ITEM_SPIKE_MARGIN_X
+                    && cy + h > l.getY() - 0.25f
+                    && cy < l.getY() + l.getHeight() + ITEM_LAVA_MARGIN_Y) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private float findOpenAirY(float cx, float preferredY, float size, float minY, float maxY) {

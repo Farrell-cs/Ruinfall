@@ -86,8 +86,27 @@ public class Item extends GameObject {
             case SHIELD -> new Color(0.32f, 0.88f, 1.0f, 1.0f);
             case BOMB -> new Color(1.0f, 0.68f, 0.18f, 1.0f);
             case MANTIS_CLAW -> new Color(0.35f, 1.0f, 0.72f, 1.0f);
-            default -> Color.GOLD;
         };
+    }
+
+    public static String getSpriteAssetKey(ItemType type) {
+        if (type == null) return null;
+        return switch (type) {
+            case LIFE -> "item_strawberry_life";
+            case SHIELD -> "item_strawberry_shield";
+            case BOMB -> "item_bomb";
+            case MANTIS_CLAW -> "item_mantis_claw";
+        };
+    }
+
+    public void setSpawnPosition(float newX, float newY) {
+        this.x = newX;
+        this.y = newY;
+        this.initialY = newY;
+    }
+
+    public float getInitialY() {
+        return initialY;
     }
 
     @Override
@@ -134,8 +153,6 @@ public class Item extends GameObject {
                     System.out.println("[Item] Collected SHIELD! Shield barrier active");
                 }
                 case MANTIS_CLAW -> System.out.println("[Item] Collected MANTIS CLAW! Wall-reach upgraded");
-                case POWER -> System.out.println("[Item] Collected POWER! +Power level");
-                case POINT -> System.out.println("[Item] Collected POINT! +" + scoreValue + " score");
             }
         }
     }
@@ -172,12 +189,11 @@ public class Item extends GameObject {
         float cx = x + width * 0.5f;
         float cy = y + height * 0.5f;
 
-        Color glow = switch (itemTypeEnum != null ? itemTypeEnum : ItemType.POINT) {
+        Color glow = switch (itemTypeEnum != null ? itemTypeEnum : ItemType.LIFE) {
             case LIFE -> GLOW_LIFE;
             case SHIELD -> GLOW_SHIELD;
             case BOMB -> GLOW_BOMB;
             case MANTIS_CLAW -> GLOW_CLAW;
-            default -> (color != null ? color : Color.YELLOW);
         };
 
         if (blockTexture != null) {
@@ -188,19 +204,27 @@ public class Item extends GameObject {
 
         AssetManager assets = AssetManager.getInstance();
         TextureRegion drawnRegion = null;
+        float sampleTime = Math.max(0f, stateTime);
+        float heightScale = 1.25f;
         if (itemTypeEnum == ItemType.LIFE) {
             Animation<TextureRegion> anim = assets.getItemAnimation("item_strawberry_life");
-            if (anim != null) drawnRegion = anim.getKeyFrame(stateTime, true);
+            if (anim != null) drawnRegion = anim.getKeyFrame(sampleTime, true);
         } else if (itemTypeEnum == ItemType.SHIELD) {
             Animation<TextureRegion> anim = assets.getItemAnimation("item_strawberry_shield");
-            if (anim != null) drawnRegion = anim.getKeyFrame(stateTime, true);
+            if (anim != null) drawnRegion = anim.getKeyFrame(sampleTime, true);
         } else if (itemTypeEnum == ItemType.BOMB) {
             drawnRegion = assets.getItemRegion("item_bomb");
+        } else if (itemTypeEnum == ItemType.MANTIS_CLAW) {
+            Animation<TextureRegion> anim = assets.getItemAnimation("item_mantis_claw");
+            if (anim != null) {
+                drawnRegion = anim.getKeyFrame(sampleTime, true);
+                heightScale = 1.45f;
+            }
         }
 
         if (drawnRegion != null) {
             float aspect = drawnRegion.getRegionWidth() / (float) Math.max(1, drawnRegion.getRegionHeight());
-            float drawH = height * 1.25f;
+            float drawH = height * heightScale;
             float drawW = drawH * aspect;
             batch.setColor(Color.WHITE);
             batch.draw(drawnRegion, cx - drawW * 0.5f, cy - drawH * 0.5f, drawW, drawH);

@@ -5,6 +5,8 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
+import com.Ruinfall.frontend.world.BoxRoom;
 import com.Ruinfall.frontend.objects.Collidable;
 import com.Ruinfall.frontend.objects.bullets.Bullet;
 import com.Ruinfall.frontend.objects.enemies.DragonSegment;
@@ -480,18 +482,22 @@ public class Barrels extends Rock {
         }
         if (roll < 0.45) return ItemType.LIFE;
         if (roll < 0.70) return ItemType.SHIELD;
-        return ItemType.POINT;
+        return ItemType.BOMB;
     }
 
     @Override
     protected void spawnDrops() {
         drops.clear();
 
-        // Spawn drops cleanly in place at the barrel's anchor coordinates using EntityFactory
-        float dropY = initialY + 0.25f;
+        // Spawn drops cleanly in place at the barrel's anchor coordinates using safe drop placement
+        Vector2 dropPos = resolveSafeDropPosition(
+            initialX + width * 0.55f,
+            initialY + BoxRoom.ITEM_SURFACE_CLEARANCE,
+            0.6f, 0.6f
+        );
 
         ItemType item = rollDrop(bossStage, Math.random());
-        Item itemDrop = EntityFactory.createItem(initialX + width * 0.55f, dropY, item);
+        Item itemDrop = EntityFactory.createItem(dropPos.x, dropPos.y, item);
         drops.add(itemDrop);
 
         // Notify: barrel exploded (visual effect hook)
@@ -500,7 +506,7 @@ public class Barrels extends Rock {
                 new BarrelExplosionPayload(drops, initialX, initialY));
 
         System.out.println("[Barrel] EXPLODED — dropped BOMB + " + item
-                + " at (" + initialX + ", " + initialY + ")");
+                + " at (" + dropPos.x + ", " + dropPos.y + ")");
     }
 
     // ------------------------------------------------------------------ //

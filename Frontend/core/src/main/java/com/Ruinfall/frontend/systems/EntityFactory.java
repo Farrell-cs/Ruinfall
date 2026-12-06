@@ -17,7 +17,11 @@ import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
 import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.items.Item;
 import com.Ruinfall.frontend.objects.items.ItemType;
+import com.Ruinfall.frontend.world.BoxRoom;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
+
+import java.util.List;
 
 /**
  * Unified Factory pattern for instantiating bosses, enemies, arena interactables,
@@ -128,5 +132,22 @@ public final class EntityFactory {
 
     public static Item createItem(float x, float y, ItemType type) {
         return ItemFactory.createItem(x, y, type);
+    }
+
+    public static Item createSafeItem(
+        BoxRoom room,
+        float desiredX,
+        float desiredY,
+        ItemType type,
+        List<SpikeHazard> spikes,
+        List<LavaHazard> lavas,
+        Vector2 scratch
+    ) {
+        if (room != null) {
+            Vector2 out = (scratch != null) ? scratch : new Vector2();
+            room.findSafeItemSpawn(desiredX, desiredY, 0.6f, 0.6f, spikes, lavas, out);
+            return ItemFactory.createItem(out.x, out.y, type);
+        }
+        return ItemFactory.createItem(desiredX, desiredY, type);
     }
 }

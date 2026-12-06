@@ -685,6 +685,21 @@ public class AssetManager {
             itemRegions.put("item_bomb", new TextureRegion(bombPair[0]));
             itemRegions.put("item_bomb_white", new TextureRegion(bombPair[1]));
         }
+
+        // Mantis Claw pickup sprite (emerald crescent blade from Green Effect and Bullet 16x16.png)
+        Texture greenSheet = textures.get("bullet_sheet_green");
+        if (greenSheet == null) {
+            greenSheet = loadNearestTexture("bullet_sheet_green", "bullet/Green Effect and Bullet 16x16.png");
+        }
+        if (greenSheet != null) {
+            Animation<TextureRegion> clawAnim = new Animation<>(0.09f,
+                new TextureRegion(greenSheet, 10 * 16, 3 * 16, 16, 32),
+                new TextureRegion(greenSheet, 11 * 16, 3 * 16, 16, 32),
+                new TextureRegion(greenSheet, 12 * 16, 3 * 16, 16, 32)
+            );
+            clawAnim.setPlayMode(Animation.PlayMode.LOOP_PINGPONG);
+            itemAnimations.put("item_mantis_claw", clawAnim);
+        }
     }
 
     /**
@@ -695,7 +710,10 @@ public class AssetManager {
         bulletSpritesLoaded = true;
 
         Texture fireSheet = loadNearestTexture("bullet_sheet_fire", "bullet/Fire Effect and Bullet 16x16.png");
-        Texture greenSheet = loadNearestTexture("bullet_sheet_green", "bullet/Green Effect and Bullet 16x16.png");
+        Texture greenSheet = textures.get("bullet_sheet_green");
+        if (greenSheet == null) {
+            greenSheet = loadNearestTexture("bullet_sheet_green", "bullet/Green Effect and Bullet 16x16.png");
+        }
         Texture purpleSheet = loadNearestTexture("bullet_sheet_purple", "bullet/Purple Effect and Bullet 16x16.png");
         Texture waterSheet = loadNearestTexture("bullet_sheet_water", "bullet/Water Effect and Bullet 16x16.png");
 

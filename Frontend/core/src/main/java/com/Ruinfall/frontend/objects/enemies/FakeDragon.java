@@ -7,7 +7,9 @@ import com.Ruinfall.frontend.objects.Interactables.RegeneratingStalactite;
 import com.Ruinfall.frontend.objects.Interactables.ShieldPillar;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.Player;
+import com.Ruinfall.frontend.objects.hazards.LavaHazard;
 import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
+import com.Ruinfall.frontend.objects.hazards.SpikeHazard;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.BossStageStrategy;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonBurrowMovement;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonCoreColumnMovement;
@@ -102,6 +104,11 @@ public class FakeDragon extends Boss {
     public static final int DEFAULT_MAX_HP = 2500;
     public static final int DEFAULT_SEGMENT_COUNT = 60;
     public static final float DEFAULT_SEGMENT_SPACING = 0.62f;
+    public static final float HEAD_NECK_SPACING = 1.65f;
+    public static final float HEAD_PIVOT_ORIGIN_X_RATIO = 0.72f;
+    public static final float HEAD_PIVOT_ORIGIN_Y_RATIO = 0.50f;
+    public static final float STAGE_2_SLIME_DROP_INTERVAL = 0.26f;
+    public static final int STAGE_2_MAX_ACTIVE_SLIMES = 28;
     public static final float STAGE_3_SURVIVAL_DURATION = 40.0f;
     public static final float STAGE_3_SURVIVAL_SECONDS = STAGE_3_SURVIVAL_DURATION;
     private static final int HISTORY_CAPACITY = 2048;
@@ -195,7 +202,7 @@ public class FakeDragon extends Boss {
     private final GameHUD.BossHudState bossHudPayload = new GameHUD.BossHudState();
 
     // Mucus drop, HomingOrb spawner & trailing burst state (Stages 1 & 2)
-    private float slimeDropInterval = 0.48f;
+    private float slimeDropInterval = STAGE_2_SLIME_DROP_INTERVAL;
     private float slimeDropTimer = 0f;
     private int nextSlimeSegmentIndex = 0;
     private float orbSpawnTimer = STAGE_2_FIRST_ORB_DELAY;
@@ -277,6 +284,8 @@ public class FakeDragon extends Boss {
     private PlayerController lastPlayer;
     private List<Stalactite> arenaStalactites;
     private List<? extends ISolid> arenaSolids;
+    private List<SpikeHazard> arenaSpikes;
+    private List<LavaHazard> arenaLavas;
 
     public FakeDragon(String name, int hp) {
         this(BoxRoom.ARENA_MIN_X + 4.0f, BoxRoom.ARENA_MIN_Y + BoxRoom.ARENA_HEIGHT * 0.5f, name, hp);
@@ -333,7 +342,7 @@ public class FakeDragon extends Boss {
             float t = i / (float) Math.max(1, count - 1);
             // Imposing Eocaecilia torso tapering smoothly toward the tail tip
             float segSize = MathUtils.lerp(1.70f, 0.80f, t);
-            float cx = getHeadCenterX() - (i + 1) * segmentSpacing;
+            float cx = getHeadCenterX() - (getHeadNeckSpacing() + i * segmentSpacing);
             float cy = getHeadCenterY();
             Color segColor = (i % 2 == 0) ? EVEN_SEG_COLOR : ODD_SEG_COLOR;
             boolean hasLimbs = (count >= 8)
@@ -373,7 +382,7 @@ public class FakeDragon extends Boss {
     private void initHistoryBuffer() {
         historyStart = 0;
         historyCount = 0;
-        float totalLen = (segments.size() + 10) * segmentSpacing;
+        float totalLen = getHeadNeckSpacing() + (segments.size() + 10) * segmentSpacing;
         int steps = Math.min(HISTORY_CAPACITY - 1, Math.max(128, (int) Math.ceil(totalLen / 0.04f)));
         float stepDist = totalLen / steps;
         float hx = getHeadCenterX();
@@ -424,6 +433,17 @@ public class FakeDragon extends Boss {
 
     public void setArenaSolids(List<? extends ISolid> solids) {
         this.arenaSolids = solids;
+        for (int i = 0; i < slimeHazards.size(); i++) {
+            slimeHazards.get(i).setSolids(solids);
+        }
+    }
+
+    public void setArenaHazards(List<SpikeHazard> spikes, List<LavaHazard> lavas) {
+        this.arenaSpikes = spikes;
+        this.arenaLavas = lavas;
+        for (int i = 0; i < slimeHazards.size(); i++) {
+            slimeHazards.get(i).setHazardLists(spikes, lavas);
+        }
     }
 
     public void setStage1Strategy(IShootingPattern pattern, IBulletBehavior behavior) {
@@ -708,10 +728,12 @@ public class FakeDragon extends Boss {
 
         // 2. Trailing segments drop gravity-driven SlimeHazard blobs that flatten into wide puddles
         float slimeStep = (stage2Movement.getPhase() == DragonDashSweepMovement.Phase.HYPER_DASH)
-            ? dt * 1.55f
+            ? dt * 1.65f
             : dt;
         slimeDropTimer += slimeStep;
-        if (slimeDropTimer >= slimeDropInterval && !segments.isEmpty()) {
+        if (slimeDropTimer >= slimeDropInterval
+                && !segments.isEmpty()
+                && slimeHazards.size() < STAGE_2_MAX_ACTIVE_SLIMES) {
             int segCount = segments.size();
             boolean dropped = false;
             for (int attempt = 0; attempt < segCount; attempt++) {
@@ -723,8 +745,9 @@ public class FakeDragon extends Boss {
                     float slimeLifetime = Math.max(4.5f, (mapBounds.width / 18.0f) * 1.4f);
                     SlimeHazard glob = EntityFactory.createSlimeHazard(sx - 0.45f, sy - 0.35f, 0.90f, 0.70f, 0.45f, slimeLifetime);
                     glob.setSolids(arenaSolids);
+                    glob.setHazardLists(arenaSpikes, arenaLavas);
                     slimeHazards.add(glob);
-                    nextSlimeSegmentIndex = (idx + 1) % segCount;
+                    nextSlimeSegmentIndex = (idx + 3) % segCount;
                     slimeDropTimer = 0f;
                     dropped = true;
                     break;
@@ -733,6 +756,8 @@ public class FakeDragon extends Boss {
             if (!dropped) {
                 slimeDropTimer = slimeDropInterval;
             }
+        } else if (slimeHazards.size() >= STAGE_2_MAX_ACTIVE_SLIMES) {
+            slimeDropTimer = Math.min(slimeDropTimer, slimeDropInterval);
         }
 
         // 2b. High-speed diagonal/straight darts shed flanking burst projectiles along their trajectory
@@ -1558,23 +1583,28 @@ public class FakeDragon extends Boss {
             stage3VerticalAlignCount++;
         }
         useSegmentedHitboxes = false;
-        // Compact vertical spacing inside the cavern so even 60+ segments stay accessible above the spawn plateau
+        // Compact vertical spacing inside the cavern with a clear neck offset below the front head
         float maxSpan = Math.max(6.0f, mapBounds.height - 5.0f);
-        float effectiveSpacing = Math.min(segmentSpacing, maxSpan / Math.max(1, segments.size()));
+        int tailLinks = Math.max(0, segments.size() - 1);
+        float verticalNeckGap = Math.min(Math.max(segmentSpacing, 1.15f), maxSpan * 0.35f);
+        float effectiveSpacing = (tailLinks > 0)
+            ? Math.min(segmentSpacing, Math.max(0.15f, maxSpan - verticalNeckGap) / tailLinks)
+            : segmentSpacing;
+        float totalTailDrop = segments.isEmpty() ? 0f : (verticalNeckGap + tailLinks * effectiveSpacing);
         float maxHeadY = mapBounds.y + mapBounds.height - 1.5f;
-        float fullMinHeadY = Math.min(maxHeadY, mapBounds.y + 2.0f + segments.size() * effectiveSpacing);
+        float fullMinHeadY = Math.min(maxHeadY, mapBounds.y + 2.0f + totalTailDrop);
         float minHeadY = emerging ? Math.min(maxHeadY, mapBounds.y + 2.5f) : fullMinHeadY;
         float clampedHeadY = MathUtils.clamp(headCenterY, minHeadY, maxHeadY);
         setHeadCenter(centerX, clampedHeadY);
 
         for (int i = 0; i < segments.size(); i++) {
             DragonSegment seg = segments.get(i);
-            float sy = clampedHeadY - (i + 1) * effectiveSpacing;
+            float sy = clampedHeadY - verticalNeckGap - i * effectiveSpacing;
             seg.setCenter(centerX, sy);
             seg.setRotationDeg(270f);
         }
 
-        float bottomY = Math.max(mapBounds.y + 1.5f, clampedHeadY - segments.size() * effectiveSpacing - height * 0.5f);
+        float bottomY = Math.max(mapBounds.y + 1.5f, clampedHeadY - totalTailDrop - height * 0.5f);
         float topEdge = clampedHeadY + height * 0.5f;
         float colWidth = Math.max(width, 1.85f);
         coreColumnHitbox.set(centerX - colWidth * 0.5f, bottomY, colWidth, Math.max(height, topEdge - bottomY));
@@ -1645,8 +1675,9 @@ public class FakeDragon extends Boss {
         if (historyCount < 2) {
             return;
         }
+        float headNeckSpacing = getHeadNeckSpacing();
         for (int s = 0; s < segments.size(); s++) {
-            float targetDist = (s + 1) * segmentSpacing;
+            float targetDist = headNeckSpacing + s * segmentSpacing;
             float accumulated = 0f;
             boolean placed = false;
 
@@ -1685,7 +1716,7 @@ public class FakeDragon extends Boss {
     }
 
     private void trimHistoryBuffer() {
-        float maxDist = (segments.size() + 10) * segmentSpacing;
+        float maxDist = getHeadNeckSpacing() + (segments.size() + 10) * segmentSpacing;
         float accumulated = 0f;
         int keepFrom = 0;
         for (int i = historyCount - 1; i > 0; i--) {
@@ -2258,11 +2289,13 @@ public class FakeDragon extends Boss {
         }
 
         int segCount = segments.size();
+        float neckPivotX = isVerticalColumn ? getHeadCenterX() : getHeadNeckPivotX();
+        float neckPivotY = isVerticalColumn ? getHeadCenterY() : getHeadNeckPivotY();
         for (int i = segCount - 1; i >= 0; i--) {
             DragonSegment seg = segments.get(i);
             if (bodyAnim != null) {
-                float prevX = (i == 0) ? getHeadCenterX() : segments.get(i - 1).getCenterX();
-                float prevY = (i == 0) ? getHeadCenterY() : segments.get(i - 1).getCenterY();
+                float prevX = (i == 0) ? neckPivotX : segments.get(i - 1).getCenterX();
+                float prevY = (i == 0) ? neckPivotY : segments.get(i - 1).getCenterY();
                 float dx = prevX - seg.getCenterX();
                 float dy = prevY - seg.getCenterY();
                 float tangentDeg = (dx * dx + dy * dy > 0.0001f)
@@ -2362,14 +2395,20 @@ public class FakeDragon extends Boss {
             float headDrawW = headDrawH * aspect;
             float drawRot = isVerticalColumn ? 0f : computeLeftFacingSpriteRotationDeg(headDeg);
             float scaleY = isVerticalColumn ? 1f : (shouldFlipLeftFacingSpriteY(headDeg) ? -1f : 1f);
+            float originXRatio = isVerticalColumn ? 0.5f : HEAD_PIVOT_ORIGIN_X_RATIO;
+            float originYRatio = isVerticalColumn ? 0.5f : HEAD_PIVOT_ORIGIN_Y_RATIO;
+            float pivotX = isVerticalColumn ? getHeadCenterX() : getHeadNeckPivotX();
+            float pivotY = isVerticalColumn ? getHeadCenterY() : getHeadNeckPivotY();
             DragonSegment.drawTintedBossSprite(
                 batch,
                 headFrame,
                 whiteHeadFrame,
-                getHeadCenterX(),
-                getHeadCenterY(),
+                pivotX,
+                pivotY,
                 headDrawW,
                 headDrawH,
+                originXRatio,
+                originYRatio,
                 drawRot,
                 scaleY,
                 effectiveFlash,
@@ -2991,6 +3030,30 @@ public class FakeDragon extends Boss {
 
     public float getSegmentSpacing() {
         return segmentSpacing;
+    }
+
+    public float getHeadNeckSpacing() {
+        return Math.max(segmentSpacing, HEAD_NECK_SPACING);
+    }
+
+    public float getHeadNeckPivotX() {
+        float headDrawW = height * 1.62f;
+        float neckShift = headDrawW * (HEAD_PIVOT_ORIGIN_X_RATIO - 0.5f);
+        return getHeadCenterX() - MathUtils.cos(currentHeadingRad) * neckShift;
+    }
+
+    public float getHeadNeckPivotY() {
+        float headDrawW = height * 1.62f;
+        float neckShift = headDrawW * (HEAD_PIVOT_ORIGIN_X_RATIO - 0.5f);
+        return getHeadCenterY() - MathUtils.sin(currentHeadingRad) * neckShift;
+    }
+
+    public float getSlimeDropInterval() {
+        return slimeDropInterval;
+    }
+
+    public int getMaxActiveSlimes() {
+        return STAGE_2_MAX_ACTIVE_SLIMES;
     }
 
     public List<SlimeHazard> getSlimeHazards() {
