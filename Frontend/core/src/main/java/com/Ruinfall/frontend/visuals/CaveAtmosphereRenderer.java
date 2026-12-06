@@ -235,59 +235,45 @@ public class CaveAtmosphereRenderer {
     }
 
     public void render(SpriteBatch batch, Texture blockTexture, OrthographicCamera camera) {
+        ReflectionTileSheets.ensureLoaded();
         float camX = camera.position.x;
         float camY = camera.position.y;
         float viewW = camera.viewportWidth;
         float viewH = camera.viewportHeight;
-        float left = camX - viewW * 0.65f;
-        float right = camX + viewW * 0.65f;
+        float left = camX - viewW * 0.60f;
+        float right = camX + viewW * 0.60f;
+        float bottom = camY - viewH * 0.60f;
 
-        // --- Layer 1: Far parallax cavern pillars (0.25x scroll) ---
-        batch.setColor(farRockColor);
-        float farShift = camX * 0.75f;
-        int startFar = (int) Math.floor((left - farShift) / 9.0f) - 1;
-        int endFar = (int) Math.ceil((right - farShift) / 9.0f) + 1;
-        for (int i = startFar; i <= endFar; i++) {
-            float px = farShift + i * 9.0f;
-            float w = 3.2f + Math.abs(MathUtils.sin(i * 1.7f)) * 2.5f;
-            float h = 18.0f;
-            batch.draw(blockTexture, px, camY - viewH * 0.65f, w, h);
+        // Boss-arena mood shift: warm sunset in Rooms 1-4 -> moody obsidian-violet in Wave Mantis Lair (x >= 74)
+        float bossBlend = MathUtils.clamp((camX - 68.0f) / 14.0f, 0f, 1f);
+
+        // --- Layer 0: Chapter 6 warm fiery orange-amber sunset sky (bgs/06/bg0) ---
+        batch.setColor(1.0f - 0.62f * bossBlend, 1.0f - 0.74f * bossBlend, 1.0f - 0.58f * bossBlend, 1.0f);
+        batch.draw(ReflectionTileSheets.bg0Sunset, left, bottom, right - left, viewH * 1.2f);
+
+        // --- Layer 1: Far dark-burgundy crystal-spike arch silhouette (bgs/06/bg1, 0.20x scroll) ---
+        batch.setColor(1f, 1f, 1f, 0.90f);
+        float farShift = camX * 0.80f;
+        float tileW1 = viewW * 1.05f;
+        int start1 = (int) Math.floor((left - farShift) / tileW1) - 1;
+        int end1 = (int) Math.ceil((right - farShift) / tileW1) + 1;
+        for (int i = start1; i <= end1; i++) {
+            float px = farShift + i * tileW1;
+            batch.draw(ReflectionTileSheets.bg1CrystalArch, px, bottom + viewH * 0.14f, tileW1, viewH * 0.85f);
         }
 
-        // --- Layer 2: Mid parallax mossy stalagmites & ceiling arches (0.5x scroll) ---
-        batch.setColor(midRockColor);
-        float midShift = camX * 0.50f;
-        int startMid = (int) Math.floor((left - midShift) / 6.5f) - 1;
-        int endMid = (int) Math.ceil((right - midShift) / 6.5f) + 1;
-        for (int i = startMid; i <= endMid; i++) {
-            float px = midShift + i * 6.5f;
-            float w = 1.9f + Math.abs(MathUtils.cos(i * 2.3f)) * 1.6f;
-            float baseH = 3.5f + Math.abs(MathUtils.sin(i * 3.1f)) * 5.0f;
-            batch.draw(blockTexture, px, -4.0f, w, baseH);
-            float topH = 2.0f + Math.abs(MathUtils.cos(i * 1.9f)) * 3.6f;
-            batch.draw(blockTexture, px + 1.8f, 14.0f - topH, w * 0.75f, topH);
+        // --- Layer 2: Mid dark-burgundy crystal-spike arch silhouette (bgs/06/bg2, 0.40x scroll) ---
+        batch.setColor(1f, 1f, 1f, 0.96f);
+        float midShift = camX * 0.60f;
+        float tileW2 = viewW * 1.05f;
+        int start2 = (int) Math.floor((left - midShift) / tileW2) - 1;
+        int end2 = (int) Math.ceil((right - midShift) / tileW2) + 1;
+        for (int i = start2; i <= end2; i++) {
+            float px = midShift + i * tileW2;
+            batch.draw(ReflectionTileSheets.bg2CrystalArch, px, bottom + viewH * 0.02f, tileW2, viewH * 0.96f);
         }
 
-        // --- Layer 3: World-space glowing jade-amber crystal clusters ---
-        int startCrys = (int) Math.floor(left / 12.0f) - 1;
-        int endCrys = (int) Math.ceil(right / 12.0f) + 1;
-        for (int i = startCrys; i <= endCrys; i++) {
-            float cx = i * 12.0f + MathUtils.sin(i * 4.3f) * 2.2f;
-            float cy = 0.0f + Math.abs(MathUtils.cos(i * 2.7f)) * 2.0f;
-            float pulse = 0.85f + 0.15f * MathUtils.sin(time * 2.2f + i * 1.3f);
-
-            // Warm golden-amber outer glow halo
-            batch.setColor(crystalGlow.r, crystalGlow.g, crystalGlow.b, crystalGlow.a * pulse);
-            batch.draw(blockTexture, cx - 1.2f, cy - 0.5f, 2.8f, 3.2f);
-
-            // Jade crystal shards
-            batch.setColor(crystalCore.r, crystalCore.g, crystalCore.b, crystalCore.a * pulse);
-            batch.draw(blockTexture, cx, cy, 0.34f, 1.4f);
-            batch.draw(blockTexture, cx + 0.40f, cy, 0.24f, 0.92f);
-            batch.draw(blockTexture, cx - 0.28f, cy, 0.22f, 0.72f);
-        }
-
-        // --- Layer 4: Swaying mossy hanging vines from ceiling ---
+        // --- Layer 3: World-space swaying mossy hanging vines from ceiling ---
         int startVine = (int) Math.floor(left / 5.0f) - 1;
         int endVine = (int) Math.ceil(right / 5.0f) + 1;
         for (int i = startVine; i <= endVine; i++) {

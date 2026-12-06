@@ -17,6 +17,7 @@ import com.Ruinfall.frontend.systems.BulletManager;
 import com.Ruinfall.frontend.systems.GameEventBus;
 import com.Ruinfall.frontend.visuals.CameraFollow;
 import com.Ruinfall.frontend.visuals.CaveAtmosphereRenderer;
+import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
 import com.Ruinfall.frontend.visuals.EffectManager;
 import com.Ruinfall.frontend.visuals.ParticleSystem;
 import com.Ruinfall.frontend.visuals.PlayerVisuals;
@@ -362,19 +363,19 @@ public class Main extends ApplicationAdapter {
                 gp.renderTether(batch, blockTexture, px, py);
             }
 
-            // Render stalactites
+            // Render pixel-art stalactites
+            ReflectionTileSheets.ensureLoaded();
+            batch.setColor(Color.WHITE);
             for (Stalactite s : stage.getStalactites()) {
                 if (s.isActive()) {
-                    batch.setColor(s.getColor() != null ? s.getColor() : Color.GRAY);
-                    batch.draw(blockTexture, s.getX(), s.getY(), s.getWidth(), s.getHeight());
+                    batch.draw(ReflectionTileSheets.stalactiteSprite, s.getX(), s.getY(), s.getWidth(), s.getHeight());
                 }
             }
 
-            // Render breakables
+            // Render pixel-art breakable boulders
             for (Rock r : stage.getBreakables()) {
                 if (r.isActive()) {
-                    batch.setColor(r.getColor() != null ? r.getColor() : Color.DARK_GRAY);
-                    batch.draw(blockTexture, r.getX(), r.getY(), r.getWidth(), r.getHeight());
+                    batch.draw(ReflectionTileSheets.boulderSprite, r.getX(), r.getY(), r.getWidth(), r.getHeight());
                 }
             }
 
@@ -1116,6 +1117,7 @@ public class Main extends ApplicationAdapter {
         batch.dispose();
         vfx.dispose();
         atmosphere.dispose();
+        ReflectionTileSheets.dispose();
         hintRenderer.dispose();
         AssetManager.getInstance().dispose();
         ProceduralTextures.dispose();

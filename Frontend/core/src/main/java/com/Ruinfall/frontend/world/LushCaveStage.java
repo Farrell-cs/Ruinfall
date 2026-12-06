@@ -6,9 +6,12 @@ import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
 import com.Ruinfall.frontend.objects.items.ItemType;
 import com.Ruinfall.frontend.systems.StalactiteFactory;
+import com.Ruinfall.frontend.visuals.CelesteAutotiler;
+import com.Ruinfall.frontend.visuals.ReflectionTileSheets;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 
@@ -114,6 +117,17 @@ public class LushCaveStage {
     private boolean lavaShaftOpen = false;
     private float waterTime = 0f;
 
+    // 0.5-world-unit Celeste 3x3 autotile grid (x in [-16..108], y in [-10..17])
+    private static final float TILE_UNIT = 0.5f;
+    private static final float GRID_ORIGIN_X = -16.0f;
+    private static final float GRID_ORIGIN_Y = -10.0f;
+    private static final int GRID_W = 248;
+    private static final int GRID_H = 54;
+    private final byte[][] tileGrid = new byte[GRID_W][GRID_H];
+    private final int[][] resolvedTiles = new int[GRID_W][GRID_H];
+    private final boolean[][] grassOverlay = new boolean[GRID_W][GRID_H];
+    private final List<float[]> decals = new ArrayList<>(); // {x, y, type(0=mush,1=crystal)}
+
     // Lush Mossy Caverns palette (deep forest teal stone + bright jade moss + warm amber hints)
     private final Color stoneDeep = new Color(0.08f, 0.17f, 0.19f, 1.0f);
     private final Color stoneMid = new Color(0.12f, 0.24f, 0.26f, 1.0f);
@@ -129,6 +143,7 @@ public class LushCaveStage {
         buildGeometry();
         buildInteractables();
         buildHints();
+        buildAutotileGrid();
     }
 
     private void buildRooms() {
@@ -160,9 +175,13 @@ public class LushCaveStage {
         // Cozy ceiling overhang above Room 1 entry alcove
         blocks.add(new SolidBlock(-14.0f, 10.5f, 7.0f, 3.0f, stoneDeep));
 
-        // --- Room 1: Mossy Alcove -> Vertical Drop into Shimmering Pool Basin (-14 to 16) ---
-        // Cozy elevated entry ledge (drops down into the cave like Reflection)
+        // --- Room 1: Mossy Alcove (0-Intro lvl_-1 & lvl_0 inspired stepped descent + optional upper perch, -14 to 16) ---
+        // Stepped elevated entry slope (matching 0-Intro lvl_-1 organic steps)
         blocks.add(new SolidBlock(-14.0f, 0.0f, 7.5f, 4.5f, stoneMid));
+        blocks.add(new SolidBlock(-6.5f, 0.0f, 2.0f, 2.5f, stoneMid));
+        blocks.add(new SolidBlock(-4.5f, 0.0f, 1.5f, 1.0f, stoneMid));
+        // Optional upper breather perch (0-Intro lvl_0b inspired)
+        blocks.add(new SolidBlock(-2.5f, 6.5f, 4.5f, 1.0f, stoneMid));
         // Lower cavern floor under the drop
         blocks.add(new SolidBlock(-14.0f, -3.5f, 20.0f, 3.5f, stoneMid));
         // Recessed shimmering reflective water basin (x = 6 to 14, bed top = -1.8, safe 0.54x jump-out)
@@ -170,22 +189,26 @@ public class LushCaveStage {
         waterPools.add(new WaterPool(6.0f, -1.8f, 8.0f, 1.2f));
         // Cozy moss-capped stepping stone over the pool (top = 2.0, <= 0.60x real vertical reach)
         blocks.add(new SolidBlock(8.0f, 1.0f, 4.2f, 1.0f, stoneMid));
-        // Exit ledge into Room 2
+        // Exit ledge into Room 2 with stepped ceiling arch
         blocks.add(new SolidBlock(14.0f, -3.5f, 10.0f, 3.5f, stoneMid));
+        blocks.add(new SolidBlock(10.5f, 11.5f, 5.5f, 2.0f, stoneDeep));
 
-        // --- Room 2: Sunken Moss Shaft (Vertical climb + cozy side alcoves, 16 to 38) ---
-        // Ceiling dip creating a snug shaft entrance
+        // --- Room 2: Sunken Moss Shaft (0-Intro lvl_1 staggered climb outcrops & ceiling spire, 16 to 38) ---
+        // Angled/stepped ceiling dip creating a snug shaft entrance
         blocks.add(new SolidBlock(16.0f, 11.2f, 6.5f, 2.3f, stoneDeep));
-        // Main climbable mossy stone wall
+        blocks.add(new SolidBlock(22.5f, 12.2f, 3.5f, 1.3f, stoneDeep));
+        // Main climbable mossy stone wall with lower stepped rock base
         blocks.add(new SolidBlock(24.0f, 0.0f, 2.6f, 7.2f, stoneMid));
+        blocks.add(new SolidBlock(22.5f, 0.0f, 1.5f, 1.5f, stoneMid));
         // Cozy breather alcove on left of shaft
         blocks.add(new SolidBlock(19.0f, 3.6f, 3.2f, 0.9f, stoneMid));
         // Sunken floor under upper ledge with shallow reflective pool + spikes
         blocks.add(new SolidBlock(24.0f, -3.5f, 14.0f, 2.5f, stoneMid));
         waterPools.add(new WaterPool(26.6f, -1.0f, 11.4f, 1.1f));
         spikes.add(new SpikeHazard(27.2f, -1.0f, 8.8f, 0.55f));
-        // Upper moss landing overlooking the Reflection Lake
+        // Upper moss landing overlooking the Reflection Lake (0-Intro lvl_3 tapered cliff edge)
         blocks.add(new SolidBlock(29.2f, 6.2f, 6.5f, 1.1f, stoneMid));
+        blocks.add(new SolidBlock(30.2f, 5.2f, 4.5f, 1.0f, stoneDeep));
         // Safe Room 3 entry perch inside [38.0, 58.0) (gap from 35.7 is 1.9 <= 0.25x reach)
         blocks.add(new SolidBlock(37.6f, 6.2f, 2.2f, 1.1f, stoneMid));
 
@@ -341,7 +364,68 @@ public class LushCaveStage {
         return lavaShaftOpen;
     }
 
+    private void buildAutotileGrid() {
+        for (int x = 0; x < GRID_W; x++) {
+            for (int y = 0; y < GRID_H; y++) {
+                tileGrid[x][y] = CelesteAutotiler.EMPTY;
+                resolvedTiles[x][y] = -1;
+                grassOverlay[x][y] = false;
+            }
+        }
+
+        // Rasterize static SolidBlocks: floating mossy islands & top ledges use GRASS (id="h"),
+        // cavern walls/ceilings/deep rock use REFLECTION crystal rock (id="g")
+        for (SolidBlock block : blocks) {
+            if (block == arenaLeftGate || block == lavaShaftSeal) continue;
+            Rectangle b = block.getBounds();
+            boolean isGrassIsland = (b.y + b.height < 11.5f && b.height <= 2.2f && b.width >= 1.8f);
+            boolean hasGrassCrust = (!isGrassIsland && b.y + b.height < 11.5f && b.y + b.height >= -0.5f && b.width >= 2.0f);
+
+            int x0 = Math.max(0, Math.round((b.x - GRID_ORIGIN_X) / TILE_UNIT));
+            int x1 = Math.min(GRID_W, Math.round((b.x + b.width - GRID_ORIGIN_X) / TILE_UNIT));
+            int y0 = Math.max(0, Math.round((b.y - GRID_ORIGIN_Y) / TILE_UNIT));
+            int y1 = Math.min(GRID_H, Math.round((b.y + b.height - GRID_ORIGIN_Y) / TILE_UNIT));
+
+            for (int gx = x0; gx < x1; gx++) {
+                for (int gy = y0; gy < y1; gy++) {
+                    if (isGrassIsland) {
+                        tileGrid[gx][gy] = CelesteAutotiler.GRASS;
+                    } else if (hasGrassCrust && gy >= y1 - 2) {
+                        tileGrid[gx][gy] = CelesteAutotiler.GRASS;
+                    } else {
+                        tileGrid[gx][gy] = CelesteAutotiler.REFLECTION;
+                    }
+                }
+            }
+        }
+
+        // Run exact Celeste ForegroundTiles.xml 3x3 autotiler pass
+        for (int x = 0; x < GRID_W; x++) {
+            for (int y = 0; y < GRID_H; y++) {
+                if (tileGrid[x][y] != CelesteAutotiler.EMPTY) {
+                    resolvedTiles[x][y] = CelesteAutotiler.resolveTile(tileGrid, GRID_W, GRID_H, x, y);
+                    grassOverlay[x][y] = CelesteAutotiler.needsGrassOverlay(tileGrid, GRID_W, GRID_H, x, y);
+                }
+            }
+        }
+
+        // Place Chapter 6 environmental decals (mushrooms & emerald crystal shards) on walkable tops
+        decals.clear();
+        decals.add(new float[]{-11.8f, 4.5f, 0f});
+        decals.add(new float[]{-8.2f, 4.5f, 1f});
+        decals.add(new float[]{1.5f, 0.0f, 0f});
+        decals.add(new float[]{9.5f, 2.0f, 1f});
+        decals.add(new float[]{16.2f, 0.0f, 0f});
+        decals.add(new float[]{20.2f, 4.5f, 1f});
+        decals.add(new float[]{31.5f, 7.3f, 0f});
+        decals.add(new float[]{47.2f, 3.2f, 1f});
+        decals.add(new float[]{60.0f, 2.2f, 0f});
+        decals.add(new float[]{75.4f, 5.45f, 1f});
+    }
+
     public void render(SpriteBatch batch, Texture blockTexture) {
+        ReflectionTileSheets.ensureLoaded();
+
         // Render warm lava glow at the bottom of the shaft
         batch.setColor(lavaGlowColor);
         batch.draw(blockTexture, LAVA_SHAFT_X, -10.0f, LAVA_SHAFT_WIDTH, 2.8f);
@@ -351,46 +435,52 @@ public class LushCaveStage {
         // Render shimmering reflective cave water pools (behind terrain edges)
         renderWaterPools(batch, blockTexture);
 
-        // Render solid geometry with procedural mossy cavern stone trim
-        for (SolidBlock block : blocks) {
-            Rectangle b = block.getBounds();
-            block.render(batch, blockTexture);
+        // Render 3x3 auto-tiled Celeste Chapter 6 Reflection & Grass terrain
+        batch.setColor(Color.WHITE);
+        for (int gx = 0; gx < GRID_W; gx++) {
+            float wx = GRID_ORIGIN_X + gx * TILE_UNIT;
+            for (int gy = 0; gy < GRID_H; gy++) {
+                int packed = resolvedTiles[gx][gy];
+                if (packed < 0) continue;
+                float wy = GRID_ORIGIN_Y + gy * TILE_UNIT;
+                int col = CelesteAutotiler.unpackCol(packed);
+                int row = CelesteAutotiler.unpackRow(packed);
+                TextureRegion reg = (tileGrid[gx][gy] == CelesteAutotiler.GRASS)
+                        ? ReflectionTileSheets.grassTiles[col][row]
+                        : ReflectionTileSheets.reflectionTiles[col][row];
+                batch.draw(reg, wx, wy, TILE_UNIT, TILE_UNIT);
 
-            // Subtle carved stone bevel & bright jade moss cap on walkable tops (below ceiling)
-            if (block != arenaLeftGate && block != lavaShaftSeal && b.y + b.height < 12.5f && b.width >= 2.0f) {
-                // Inner lighter stone rim
-                batch.setColor(stoneHighlight);
-                batch.draw(blockTexture, b.x + 0.08f, b.y + b.height - 0.45f, b.width - 0.16f, 0.22f);
-
-                // Lush jade moss top layer
-                batch.setColor(jadeMoss);
-                batch.draw(blockTexture, b.x, b.y + b.height - 0.24f, b.width, 0.24f);
-
-                // Bright jade moss highlight & small organic overhanging moss tufts
-                batch.setColor(jadeMossBright);
-                batch.draw(blockTexture, b.x + 0.05f, b.y + b.height - 0.09f, b.width - 0.1f, 0.09f);
-
-                int tufts = Math.max(2, (int) (b.width * 1.1f));
-                float step = b.width / tufts;
-                for (int i = 0; i < tufts; i++) {
-                    float tx = b.x + i * step + 0.12f;
-                    float drop = 0.16f + Math.abs(MathUtils.sin(tx * 2.3f)) * 0.26f;
-                    batch.setColor(jadeMoss);
-                    batch.draw(blockTexture, tx, b.y + b.height - 0.24f - drop, 0.22f, drop);
+                // Overlay grass_top_a blades sticking above top-exposed grass tiles
+                if (grassOverlay[gx][gy]) {
+                    batch.draw(ReflectionTileSheets.grassTopBlades, wx, wy + TILE_UNIT, TILE_UNIT, TILE_UNIT * 0.625f);
                 }
             }
         }
 
-        // Render spikes as procedural jagged crimson bars
-        batch.setColor(spikeColor);
+        // Render dynamic gates/seals
+        for (SolidBlock block : blocks) {
+            if (block == arenaLeftGate || block == lavaShaftSeal) {
+                Rectangle b = block.getBounds();
+                batch.draw(ReflectionTileSheets.gateTile, b.x, b.y, b.width, b.height);
+            }
+        }
+
+        // Render Chapter 6 environmental decals (mushrooms & crystal shards)
+        for (float[] d : decals) {
+            if (d[2] < 0.5f) {
+                batch.draw(ReflectionTileSheets.decalMushroom, d[0], d[1], 0.75f, 0.75f);
+            } else {
+                batch.draw(ReflectionTileSheets.decalCrystal, d[0], d[1], 0.75f, 1.0f);
+            }
+        }
+
+        // Render crisp pixel-art crimson-magenta crystal spikes
         for (SpikeHazard spike : spikes) {
             Rectangle r = spike.bounds;
-            int teeth = Math.max(2, (int) (r.width * 2.0f));
-            float toothW = r.width / teeth;
-            for (int i = 0; i < teeth; i++) {
-                float tx = r.x + i * toothW;
-                batch.draw(blockTexture, tx + toothW * 0.15f, r.y, toothW * 0.7f, r.height * 0.65f);
-                batch.draw(blockTexture, tx + toothW * 0.30f, r.y + r.height * 0.65f, toothW * 0.4f, r.height * 0.35f);
+            int count = Math.max(1, (int) Math.round(r.width));
+            float tw = r.width / count;
+            for (int i = 0; i < count; i++) {
+                batch.draw(ReflectionTileSheets.spikeSprite, r.x + i * tw, r.y, tw, Math.max(0.75f, r.height));
             }
         }
         batch.setColor(Color.WHITE);

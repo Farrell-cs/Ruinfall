@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: com.badlogicgames.gdx-controllers:gdx-controllers-core:2.2.3" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="com.badlogicgames.gdx-controllers" artifactId="gdx-controllers-core" version="2.2.3" baseVersion="2.2.3" />
+    <CLASSES>
+      <root url="jar://$USER_HOME$/.gradle/caches/modules-2/files-2.1/com.badlogicgames.gdx-controllers/gdx-controllers-core/2.2.3/82b77d6cb6394420cdd480fc2ab373f7ba5e0e45/gdx-controllers-core-2.2.3.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$USER_HOME$/.gradle/caches/modules-2/files-2.1/com.badlogicgames.gdx-controllers/gdx-controllers-core/2.2.3/a057a7450550ce337ac1cff81301c11f41d29731/gdx-controllers-core-2.2.3-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>
