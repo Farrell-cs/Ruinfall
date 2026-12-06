@@ -15,8 +15,18 @@ public class KinematicMotor2D {
     private final Vector2 standingSize = new Vector2(0.8f, 1.375f);
     private final Vector2 duckingSize = new Vector2(0.8f, 0.75f);
 
+    private static final int[] DIRS_POS = {1};
+    private static final int[] DIRS_NEG = {-1};
+    private static final int[] DIRS_BOTH = {-1, 1};
+
     private final List<ISolid> solids = new ArrayList<>();
     private final Rectangle scratchEdgeProbe = new Rectangle();
+    private final Rectangle scratchBounds = new Rectangle();
+    private final Rectangle scratchBoxAt = new Rectangle();
+    private final Rectangle scratchCastRect = new Rectangle();
+    private final Rectangle scratchUnduckRect = new Rectangle();
+    private final Vector2 scratchLiftBoost = new Vector2();
+    private final SolidHit scratchSolidHit = new SolidHit();
     private final Vector2 rawLiftSpeed = new Vector2();
     private final Vector2 maxLiftBoost = new Vector2(31.25f, 16.25f);
 
@@ -99,11 +109,11 @@ public class KinematicMotor2D {
 
     public Vector2 getClampedLiftBoost() {
         if (liftBoostTimer <= 0.0f) {
-            return new Vector2();
+            return scratchLiftBoost.setZero();
         }
         float bx = MathUtils.clamp(rawLiftSpeed.x, -maxLiftBoost.x, maxLiftBoost.x);
         float by = MathUtils.clamp(Math.max(0.0f, rawLiftSpeed.y), 0.0f, maxLiftBoost.y);
-        return new Vector2(bx, by);
+        return scratchLiftBoost.set(bx, by);
     }
 
     public void tickTimers(float dt) {
@@ -144,7 +154,13 @@ public class KinematicMotor2D {
         if (!isDucking) {
             return true;
         }
-        Rectangle testBox = getBoxAt(position.x, position.y, standingSize.x - SKIN_WIDTH * 2.0f, standingSize.y - SKIN_WIDTH * 2.0f);
+        Rectangle testBox = getBoxAt(
+            position.x,
+            position.y,
+            standingSize.x - SKIN_WIDTH * 2.0f,
+            standingSize.y - SKIN_WIDTH * 2.0f,
+            scratchUnduckRect
+        );
         return !overlapsAnySolid(testBox);
     }
 
@@ -244,7 +260,8 @@ public class KinematicMotor2D {
             position.x + offsetX,
             position.y + offsetY,
             currentColliderSize.x - SKIN_WIDTH * 2.0f,
-            currentColliderSize.y - SKIN_WIDTH * 2.0f
+            currentColliderSize.y - SKIN_WIDTH * 2.0f,
+            scratchBoxAt
         );
         return !overlapsAnySolid(testBox);
     }
@@ -317,7 +334,7 @@ public class KinematicMotor2D {
     }
 
     public Rectangle getBounds() {
-        return new Rectangle(
+        return scratchBounds.set(
             position.x - currentColliderSize.x * 0.5f,
             position.y,
             currentColliderSize.x,
@@ -328,10 +345,10 @@ public class KinematicMotor2D {
     private boolean tryNudgePastCeilingCorner(float remainingY) {
         float step = 0.05f;
         int[] dirs = preferredCeilingNudgeDir > 0
-            ? new int[]{1}
+            ? DIRS_POS
             : preferredCeilingNudgeDir < 0
-                ? new int[]{-1}
-                : new int[]{-1, 1};
+                ? DIRS_NEG
+                : DIRS_BOTH;
 
         for (float offset = step; offset <= cornerCorrectionDistance + 0.001f; offset += step) {
             for (int dir : dirs) {
@@ -370,9 +387,17 @@ public class KinematicMotor2D {
     }
 
     private SolidHit castSolid(float originX, float originY, int dirX, int dirY, float distance) {
-        Rectangle box = getBoxAt(originX, originY, currentColliderSize.x - SKIN_WIDTH * 2.0f, currentColliderSize.y - SKIN_WIDTH * 2.0f);
-        SolidHit closest = new SolidHit();
+        Rectangle box = getBoxAt(
+            originX,
+            originY,
+            currentColliderSize.x - SKIN_WIDTH * 2.0f,
+            currentColliderSize.y - SKIN_WIDTH * 2.0f,
+            scratchCastRect
+        );
+        SolidHit closest = scratchSolidHit;
+        closest.hit = false;
         closest.distance = Float.MAX_VALUE;
+        closest.solid = null;
 
         for (ISolid solid : solids) {
             Rectangle s = solid.getBounds();
@@ -456,8 +481,8 @@ public class KinematicMotor2D {
         }
     }
 
-    private Rectangle getBoxAt(float x, float y, float width, float height) {
-        return new Rectangle(x - width * 0.5f, y, width, height);
+    private Rectangle getBoxAt(float x, float y, float width, float height, Rectangle out) {
+        return out.set(x - width * 0.5f, y, width, height);
     }
 
     private static class SolidHit {

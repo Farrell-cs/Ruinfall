@@ -60,6 +60,7 @@ public class WaveMantis extends Boss {
 
     private State state = State.SLEEPING;
     private float stateTimer = 0f;
+    private float animTime = 0f;
     private int facing = -1; // -1 left, +1 right
     private float dashSpeed = 24.0f;
     private float stalkSpeed = 4.2f;
@@ -69,11 +70,12 @@ public class WaveMantis extends Boss {
 
     private final List<Shockwave> shockwaves = new ArrayList<>();
 
-    private final Color bodyNormal = new Color(0.18f, 0.72f, 0.56f, 1.0f);
-    private final Color bodyWindupShock = new Color(0.25f, 0.92f, 0.98f, 1.0f);
-    private final Color bodyWindupDash = new Color(1.0f, 0.84f, 0.25f, 1.0f);
-    private final Color bodyDash = new Color(1.0f, 0.45f, 0.20f, 1.0f);
-    private final Color bodyDazed = new Color(0.75f, 0.55f, 0.95f, 1.0f);
+    private final Color bodySleeping = new Color(0.58f, 0.72f, 0.65f, 1.0f);
+    private final Color bodyNormal = new Color(0.95f, 1.0f, 0.96f, 1.0f);
+    private final Color bodyWindupShock = new Color(0.45f, 1.0f, 0.90f, 1.0f);
+    private final Color bodyWindupDash = new Color(1.0f, 0.88f, 0.36f, 1.0f);
+    private final Color bodyDash = new Color(0.55f, 1.0f, 0.92f, 1.0f);
+    private final Color bodyDazed = new Color(0.68f, 0.56f, 0.94f, 1.0f);
     private final Color shockwaveColor = new Color(0.32f, 0.95f, 0.85f, 0.95f);
     private final Color prevBatchColor = new Color();
 
@@ -94,6 +96,7 @@ public class WaveMantis extends Boss {
         this.active = true;
         this.state = State.SLEEPING;
         this.stateTimer = 0f;
+        this.animTime = 0f;
         this.facing = -1;
         this.attackToggle = 0;
         this.hitFlashTimer = 0f;
@@ -117,6 +120,7 @@ public class WaveMantis extends Boss {
 
         if (hitFlashTimer > 0f) hitFlashTimer -= dt;
         if (swingHurtCooldown > 0f) swingHurtCooldown -= dt;
+        animTime += dt;
 
         updateShockwaves(dt);
 
@@ -317,14 +321,16 @@ public class WaveMantis extends Boss {
             return;
         }
 
-        // Determine body color based on state & hit flash
+        // Determine sprite tint based on state & hit flash (Stage 1 Lush Caves palette)
         Color drawColor = bodyNormal;
         if (hitFlashTimer > 0f) {
             drawColor = Color.WHITE;
-        } else if (state == State.SHOCKWAVE_WINDUP) {
+        } else if (state == State.SLEEPING) {
+            drawColor = bodySleeping;
+        } else if (state == State.SHOCKWAVE_WINDUP || state == State.SHOCKWAVE_RECOVER) {
             drawColor = bodyWindupShock;
         } else if (state == State.DASH_WINDUP) {
-            // Rapid amber-white telegraph pulse for parry timing
+            // Rapid sunlit amber-gold telegraph pulse for parry timing
             drawColor = ((int) (stateTimer * 20f) % 2 == 0) ? Color.WHITE : bodyWindupDash;
         } else if (state == State.DASH_ATTACK) {
             drawColor = bodyDash;
@@ -332,12 +338,83 @@ public class WaveMantis extends Boss {
             drawColor = bodyDazed;
         }
 
-        if (blockTexture != null) {
-            // Main torso
+        Animation<TextureRegion> bodyWalkAnim = assets.getMantisBodyWalkAnim();
+        Animation<TextureRegion> headAnim = assets.getMantisHeadAnim();
+        Animation<TextureRegion> tailAttackAnim = assets.getMantisTailAttackAnim();
+        TextureRegion tailSilentRegion = assets.getMantisTailSilentRegion();
+
+        if (bodyWalkAnim != null) {
+            // Native boss tutorial/ sheets face LEFT (facing == -1); mirror when facing RIGHT
+            float dirSign = (facing > 0) ? -1f : 1f;
+            float drawW = 4.65f;
+            float drawH = 3.10f;
+            float crouchScaleY = (state == State.DASH_WINDUP) ? 0.90f : 1.0f;
+            float dazedWobbleX = (state == State.DAZED) ? MathUtils.sin(animTime * 16f) * 0.08f : 0f;
+            float baseCenterX = getCenterX() + dazedWobbleX;
+            float baseFloorY = arenaFloorY - 0.06f;
+
+            // Select body walk frame
+            TextureRegion bodyFrame;
+            if (state == State.DASH_ATTACK) {
+                bodyFrame = bodyWalkAnim.getKeyFrame(animTime * 2.4f, true);
+            } else if (state == State.STALK) {
+                bodyFrame = bodyWalkAnim.getKeyFrame(animTime, true);
+            } else {
+                bodyFrame = bodyWalkAnim.getKeyFrame(0f, false);
+            }
+
+            // Select tail frame (active snapping pincer during windups/attacks, resting otherwise)
+            TextureRegion tailFrame;
+            boolean attackingTail = (state == State.DASH_WINDUP
+                || state == State.DASH_ATTACK
+                || state == State.SHOCKWAVE_WINDUP
+                || state == State.SHOCKWAVE_RECOVER);
+            if (attackingTail && tailAttackAnim != null) {
+                tailFrame = tailAttackAnim.getKeyFrame(animTime * 1.4f, true);
+            } else {
+                tailFrame = (tailSilentRegion != null)
+                    ? tailSilentRegion
+                    : (tailAttackAnim != null ? tailAttackAnim.getKeyFrame(0f, false) : null);
+            }
+
+            // Select head frame (0 = calm, 1 = growl, 2 = roaring)
+            TextureRegion headFrame = null;
+            if (headAnim != null) {
+                TextureRegion[] headFrames = headAnim.getKeyFrames();
+                if (headFrames.length > 0) {
+                    int headIdx = 0;
+                    if (state == State.DASH_WINDUP || state == State.DASH_ATTACK || state == State.SHOCKWAVE_WINDUP) {
+                        headIdx = Math.min(2, headFrames.length - 1);
+                    } else if (state == State.SHOCKWAVE_RECOVER) {
+                        headIdx = Math.min(1, headFrames.length - 1);
+                    }
+                    headFrame = headFrames[headIdx];
+                }
+            }
+
+            batch.setColor(drawColor);
+
+            // 1. Tail (back layer, arched over rear of body)
+            if (tailFrame != null) {
+                float tailOffX = 0.42f * dirSign;
+                float tailOffY = 0.52f * crouchScaleY;
+                drawMantisPart(batch, tailFrame, baseCenterX + tailOffX, baseFloorY + tailOffY, drawW, drawH, dirSign, crouchScaleY);
+            }
+
+            // 2. Body (middle layer, anchored flush to arenaFloorY)
+            drawMantisPart(batch, bodyFrame, baseCenterX, baseFloorY, drawW, drawH, dirSign, crouchScaleY);
+
+            // 3. Head (front layer, mounted on front shoulders)
+            if (headFrame != null) {
+                float headOffX = -0.98f * dirSign;
+                float headOffY = 0.36f * crouchScaleY;
+                drawMantisPart(batch, headFrame, baseCenterX + headOffX, baseFloorY + headOffY, drawW, drawH, dirSign, crouchScaleY);
+            }
+        } else if (blockTexture != null) {
+            // Headless / fallback rectangle rendering
             batch.setColor(drawColor);
             batch.draw(blockTexture, x, y, width, height);
 
-            // Mantis scythe-arms accent
             batch.setColor(0.90f, 0.98f, 0.92f, 0.9f);
             float armX = (facing > 0) ? (x + width - 0.1f) : (x - 0.7f);
             batch.draw(blockTexture, armX, y + height * 0.45f, 0.8f, 0.35f);
@@ -378,5 +455,29 @@ public class WaveMantis extends Boss {
         }
 
         batch.setColor(prevBatchColor);
+    }
+
+    private void drawMantisPart(
+        SpriteBatch batch,
+        TextureRegion region,
+        float centerX,
+        float bottomY,
+        float drawW,
+        float drawH,
+        float scaleX,
+        float scaleY
+    ) {
+        batch.draw(
+            region,
+            centerX - drawW * 0.5f,
+            bottomY,
+            drawW * 0.5f,
+            0f,
+            drawW,
+            drawH,
+            scaleX,
+            scaleY,
+            0f
+        );
     }
 }

@@ -26,7 +26,7 @@ public class Enemy extends EntityShooter {
         this.name = name;
         this.hp = hp;
         this.maxHP = hp;
-        this.ScoreValue = 100;
+        this.ScoreValue = scoreValue;
     }
 
     public Enemy(float x, float y, float width, float height, Color color, String name, int hp, long scoreValue, ShootingPattern shootingPattern, EntityMovementPattern movementPattern) {
@@ -44,9 +44,7 @@ public class Enemy extends EntityShooter {
         if (this.hp < 0) {
             this.hp = 0;
         }
-        System.out.println(name + " took " + damage + " damage! HP: " + this.hp + "/" + this.maxHP);
         if (wasAlive && this.hp == 0) {
-            System.out.println(name + " was defeated!");
             AssetManager.getInstance().playSound("sfx_dead");
             destroy();
             return true;
@@ -55,19 +53,11 @@ public class Enemy extends EntityShooter {
     }
 
     public void attack(Player player, int damage) {
-        // 1. Tampilkan informasi bahwa Enemy menyerang Player dalam format: [EnemyName] unleashes bullet barrage on [PlayerName]!
-        System.out.println(name + " unleashes bullet barrage on " + player.getName() + "!");
-
-        // 2. Panggil takeDamage() milik Player menggunakan damage yang diberikan.
         player.takeDamage(damage);
     }
 
     public boolean isAlive() {
-        // 1. Kembalikan true jika hp > 0 dan false jika sebaliknya
-        if(hp > 0)
-            return true;
-        else
-            return false;
+        return hp > 0;
     }
 
     public void setHp(int hp) {

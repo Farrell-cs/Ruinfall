@@ -136,6 +136,7 @@ public class FakeDragon extends Boss {
     public static final float STAGE_2_HP_RATIO = 0.60f;
     public static final float STAGE_3_HP_RATIO = 0.20f;
     private static final float PILLAR_BREAK_ACCEL_SECONDS = 2.0f;
+    private static final float[] RUNE_FRACS = {0.22f, 0.50f, 0.78f};
 
     private final Rectangle mapBounds;
     private final Rectangle scratchReturnMapBounds = new Rectangle();
@@ -554,6 +555,26 @@ public class FakeDragon extends Boss {
 
     public float getHeadAnimTimer() {
         return headAnimTimer;
+    }
+
+    /**
+     * Advances intro roar visuals (stateTime & head fire-breath jaw state machine)
+     * without running movement, shooting, or hazard logic.
+     */
+    public void updateIntroVisuals(float dt) {
+        if (dt <= 0f) return;
+        this.stateTime += dt;
+        tickCooldowns(dt);
+    }
+
+    /**
+     * Cleanly resets the intro roar jaw animation state and sustain timers
+     * so skipping the intro never leaves Eocaecilia's jaw stuck open.
+     */
+    public void resetIntroRoar() {
+        headFireAnimTimer = 0f;
+        headAnimState = HeadAnimState.IDLE_CLOSED;
+        headAnimTimer = 0f;
     }
 
     private void tickCooldowns(float dt) {
@@ -2579,9 +2600,8 @@ public class FakeDragon extends Boss {
 
         float runeRadius = Math.min(fw * 0.36f, 1.35f) * (0.94f + 0.08f * pulse);
         if (runeRadius >= 0.30f) {
-            float[] runeFracs = {0.22f, 0.50f, 0.78f};
-            for (int r = 0; r < runeFracs.length; r++) {
-                float ry = fy + fh * runeFracs[r];
+            for (int r = 0; r < RUNE_FRACS.length; r++) {
+                float ry = fy + fh * RUNE_FRACS[r];
                 float rotDeg = stateTime * (r % 2 == 0 ? 28f : -22f) + r * 20f;
                 if (r % 2 == 0) {
                     batch.setColor(0.64f, 0.94f, 1.0f, (0.16f + 0.10f * pulse) * opacityScale + 0.18f * flash);

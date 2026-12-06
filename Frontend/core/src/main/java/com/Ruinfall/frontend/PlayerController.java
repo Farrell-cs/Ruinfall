@@ -90,11 +90,13 @@ public class PlayerController extends GameObject implements Player {
     private float invulnerabilityTimer = 0.0f;
     private boolean dashInvulnerable = false;
     private boolean grabbedByBoss = false;
+    private boolean introLocked = false;
     private boolean shieldActive = false;
     private boolean grappleMomentumActive = false;
     private int currentAirJumps = 1;
     private float ultimateCooldownTimer = 0.0f;
     private final Rectangle cachedSwingHitbox = new Rectangle();
+    private final Vector2 scratchMoveInput = new Vector2();
     private final java.util.List<PlayerBomb> pendingDroppedBombs = new java.util.ArrayList<>();
     private final GameHUD.PlayerHudState hudStatePayload = new GameHUD.PlayerHudState();
     private boolean hudShowBombs = false;
@@ -148,7 +150,15 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public void updateInput() {
+        updateInput(1.0f / 60.0f);
+    }
+
+    public void updateInput(float dt) {
         if (grabbedByBoss) {
+            return;
+        }
+        if (introLocked) {
+            input.clearAllInputs();
             return;
         }
         input.update();
@@ -159,7 +169,7 @@ public class PlayerController extends GameObject implements Player {
         }
 
         if (stateMachine.getCurrentState() != null) {
-            stateMachine.getCurrentState().logicUpdate(0.0166667f);
+            stateMachine.getCurrentState().logicUpdate(dt);
         }
     }
 
@@ -358,7 +368,18 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public boolean isInvulnerable() {
-        return grabbedByBoss || invulnerabilityTimer > 0.0f || dashInvulnerable;
+        return grabbedByBoss || introLocked || invulnerabilityTimer > 0.0f || dashInvulnerable;
+    }
+
+    public boolean isIntroLocked() {
+        return introLocked;
+    }
+
+    public void setIntroLocked(boolean introLocked) {
+        this.introLocked = introLocked;
+        if (introLocked) {
+            input.clearAllInputs();
+        }
     }
 
     public boolean isGrabbedByBoss() {
@@ -640,6 +661,7 @@ public class PlayerController extends GameObject implements Player {
         invulnerabilityTimer = 0.0f;
         dashInvulnerable = false;
         grabbedByBoss = false;
+        introLocked = false;
         shieldActive = false;
         resetGrappleNetworkCooldowns();
         nearbyGrapplePoint = null;
@@ -925,7 +947,7 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public Vector2 getMoveInput() {
-        return new Vector2(input.getMoveX(), input.getMoveY());
+        return scratchMoveInput.set(input.getMoveX(), input.getMoveY());
     }
 
     @Override
@@ -1057,11 +1079,20 @@ public class PlayerController extends GameObject implements Player {
 
     @Override
     public void takeDamage(int damage) {
-        if (damage <= 0 || hp <= 0 || grabbedByBoss) return;
+        tryTakeDamage(damage);
+    }
+
+    /**
+     * Applies damage to the player and returns {@code true} only if HP actually decreased.
+     * Returns {@code false} if ignored by invulnerability, intro lock, dash i-frames,
+     * or absorbed by an active shield (which is cleanly deactivated on hit).
+     */
+    public boolean tryTakeDamage(int amount) {
+        if (amount <= 0 || hp <= 0 || grabbedByBoss || introLocked) return false;
         // True dash invincibility: completely ignore damage without consuming active shield
-        if (dashInvulnerable) return;
+        if (dashInvulnerable) return false;
         // Boss-arena mode: honor i-frames (boss-death grace, shield-break grace, post-hit grace)
-        if (hitInvulnerabilityEnabled && invulnerabilityTimer > 0.0f) return;
+        if (hitInvulnerabilityEnabled && invulnerabilityTimer > 0.0f) return false;
 
         if (shieldActive) {
             shieldActive = false;
@@ -1074,16 +1105,16 @@ public class PlayerController extends GameObject implements Player {
                 new EffectManager.PointPayload(cx, cy)
             );
             notifyHudObservers();
-            System.out.println("Player shield absorbed hit!");
-            return;
+            return false;
         }
 
-        hp = Math.max(0, hp - damage);
-        System.out.println("Player took " + damage + " damage! HP: " + hp + "/" + maxHp);
+        int prevHp = hp;
+        hp = Math.max(0, hp - amount);
         if (hitInvulnerabilityEnabled && hp > 0) {
             triggerInvulnerability(HIT_INVULNERABILITY_SECONDS);
         }
         notifyHudObservers();
+        return hp < prevHp;
     }
 
     public static final float HIT_INVULNERABILITY_SECONDS = 0.8f;

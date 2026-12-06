@@ -22,6 +22,16 @@ public class LevelTimer {
         completed = false;
     }
 
+    public void pause() {
+        running = false;
+    }
+
+    public void resume() {
+        if (!completed) {
+            running = true;
+        }
+    }
+
     public void tick(float dt) {
         if (running && dt > 0f) {
             elapsedSeconds += Math.min(dt, 0.25f);

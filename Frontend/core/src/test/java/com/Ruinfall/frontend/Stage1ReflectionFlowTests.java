@@ -7,11 +7,14 @@ import com.Ruinfall.frontend.objects.Interactables.GrapplePoint;
 import com.Ruinfall.frontend.objects.Interactables.PickaxePickup;
 import com.Ruinfall.frontend.objects.Interactables.Rock;
 import com.Ruinfall.frontend.objects.Interactables.Stalactite;
+import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.enemies.WaveMantis;
 import com.Ruinfall.frontend.states.SwingState;
 import com.Ruinfall.frontend.systems.AssetManager;
 import com.Ruinfall.frontend.systems.StalactiteFactory;
 import com.Ruinfall.frontend.visuals.PrologueCutsceneRenderer;
+import com.Ruinfall.frontend.visuals.StageIntroSequencer;
+import com.Ruinfall.frontend.visuals.StageTransitionRenderer;
 import com.Ruinfall.frontend.world.LushCaveStage;
 import com.Ruinfall.frontend.world.SolidBlock;
 import com.badlogic.gdx.Gdx;
@@ -51,6 +54,10 @@ public class Stage1ReflectionFlowTests {
         testDebugCheatDashToggleGated();
         testHeadlessAudioNoOpSafety();
         testPrologueCutsceneFlowAndSkip();
+        testStage1To2TransitionFlowAndSkip();
+        testStageIntroSequencerAndIntroLock();
+        testRoom1RoofEntryShaftClearAndSealsAfterLanding();
+        testFakeDragonIntroVisualsRoarAndReset();
     }
 
     private static void testPickaxeUnlockAndRoom6Discovery() {
@@ -164,8 +171,8 @@ public class Stage1ReflectionFlowTests {
         try {
             PlayerInputHandler input = new PlayerInputHandler();
 
-            // 1. Grab keys (SHIFT_LEFT, SHIFT_RIGHT, J, L) NEVER trigger Swing, Grapple, or Dash
-            for (int grabKey : new int[]{Input.Keys.SHIFT_LEFT, Input.Keys.SHIFT_RIGHT, Input.Keys.J, Input.Keys.L}) {
+            // 1. Grab keys (SHIFT_LEFT, SHIFT_RIGHT) NEVER trigger Swing, Grapple, or Dash
+            for (int grabKey : new int[]{Input.Keys.SHIFT_LEFT, Input.Keys.SHIFT_RIGHT}) {
                 heldKeys.clear();
                 justPressedKeys.clear();
                 justPressedButtons.clear();
@@ -178,8 +185,8 @@ public class Stage1ReflectionFlowTests {
                 assertTrue(!input.hasBufferedDash(), "Grab key " + grabKey + " must NOT trigger dash");
             }
 
-            // 2. Swing keys (F, Z, LMB) NEVER trigger Grab or Grapple
-            for (int swingKey : new int[]{Input.Keys.F, Input.Keys.Z}) {
+            // 2. Swing keys (F, LMB) NEVER trigger Grab or Grapple
+            for (int swingKey : new int[]{Input.Keys.F}) {
                 heldKeys.clear();
                 justPressedKeys.clear();
                 justPressedButtons.clear();
@@ -222,7 +229,7 @@ public class Stage1ReflectionFlowTests {
             assertTrue(!input.isGrabActive(), "X must NOT trigger grab");
             assertTrue(!input.isSwingPressed(), "X must NOT trigger swing");
 
-            // 5. W sets BOTH jumpPressed (jump buffer) AND jumpHeld when not grabbing (variable jump height)
+            // 5. W is strictly directional UP (moveY=+1) and does NOT hijack jump; SPACE sets BOTH jumpPressed and jumpHeld
             PlayerInputHandler jumpInput = new PlayerInputHandler();
             heldKeys.clear();
             justPressedKeys.clear();
@@ -230,8 +237,17 @@ public class Stage1ReflectionFlowTests {
             heldKeys.add(Input.Keys.W);
             justPressedKeys.add(Input.Keys.W);
             jumpInput.update();
-            assertTrue(jumpInput.hasBufferedJump(), "W sets jumpPressed/jumpBuffer when not grabbing");
-            assertTrue(jumpInput.isJumpHeld(), "W sets jumpHeld for variable-height jump");
+            assertEqual(1, jumpInput.getMoveY(), 0.0f, "W sets moveY=+1");
+            assertTrue(!jumpInput.hasBufferedJump(), "W must NOT hijack jumpPressed/jumpBuffer");
+            assertTrue(!jumpInput.isJumpHeld(), "W must NOT hijack jumpHeld");
+
+            heldKeys.clear();
+            justPressedKeys.clear();
+            heldKeys.add(Input.Keys.SPACE);
+            justPressedKeys.add(Input.Keys.SPACE);
+            jumpInput.update();
+            assertTrue(jumpInput.hasBufferedJump(), "SPACE sets jumpPressed/jumpBuffer");
+            assertTrue(jumpInput.isJumpHeld(), "SPACE sets jumpHeld for variable-height jump");
 
             // 6. Holding SHIFT + pressing W climbs upward WITHOUT triggering climb-jump
             PlayerInputHandler climbInput = new PlayerInputHandler();
@@ -694,6 +710,231 @@ public class Stage1ReflectionFlowTests {
 
         cutscene.dispose();
         System.out.println("[PASS] testPrologueCutsceneFlowAndSkip");
+    }
+
+    private static void testStage1To2TransitionFlowAndSkip() {
+        StageTransitionRenderer transition = new StageTransitionRenderer();
+        assertTrue(!transition.isActive(), "Transition starts inactive");
+        assertTrue(!transition.hasSwapped(), "Transition starts unswapped");
+        assertEqual(1.0f, transition.getRevealAlpha(), 0.001f, "Inactive transition has revealAlpha=1");
+
+        // Headless render safety (no GL context)
+        transition.render(null, 1280, 720);
+
+        final int[] swapCount = {0};
+        transition.start(() -> swapCount[0]++);
+        assertTrue(transition.isActive(), "start() activates transition");
+        assertTrue(!transition.hasSwapped(), "Midpoint swap has not fired immediately on start()");
+        assertEqual(0.0f, transition.getRevealAlpha(), 0.001f, "Reveal alpha starts at 0");
+
+        // Advance through Phase 1 + early Phase 2 (1.0s < 1.35s midpoint)
+        for (int i = 0; i < 60; i++) {
+            boolean done = transition.update(1.0f / 60.0f, false);
+            assertTrue(!done, "Transition should not finish at 1.0s");
+        }
+        assertEqual(0, swapCount[0], 0.0f, "Midpoint callback must not fire before 1.35s");
+        assertTrue(!transition.hasSwapped(), "hasSwapped() remains false before midpoint");
+
+        // Advance past midpoint (to ~1.8s)
+        for (int i = 0; i < 48; i++) {
+            boolean done = transition.update(1.0f / 60.0f, false);
+            assertTrue(!done, "Transition should not finish before 2.65s");
+        }
+        assertEqual(1, swapCount[0], 0.0f, "Midpoint callback fires exactly once after 1.35s");
+        assertTrue(transition.hasSwapped(), "hasSwapped() is true after midpoint");
+
+        // Advance through Phase 3 fade-in to smooth completion
+        boolean finished = false;
+        boolean sawPartialReveal = false;
+        for (int i = 0; i < 80; i++) {
+            if (transition.update(1.0f / 60.0f, false)) {
+                finished = true;
+                break;
+            }
+            float reveal = transition.getRevealAlpha();
+            if (reveal > 0.05f && reveal < 0.95f) {
+                sawPartialReveal = true;
+            }
+        }
+        assertTrue(finished, "Transition completes smoothly within ~2.65s");
+        assertTrue(sawPartialReveal, "Phase 3 smoothly ramps revealAlpha from 0 -> 1");
+        assertTrue(!transition.isActive(), "Completed transition becomes inactive");
+        assertEqual(1, swapCount[0], 0.0f, "Midpoint callback never fires more than once");
+
+        // Test immediate skip before midpoint: fires midpoint callback once and finishes immediately
+        final int[] skipSwapCount = {0};
+        transition.start(() -> skipSwapCount[0]++);
+        assertTrue(transition.isActive() && !transition.hasSwapped(), "Restarted transition resets state");
+        boolean skipped = transition.update(1.0f / 60.0f, true);
+        assertTrue(skipped, "skipPressed = true completes transition immediately");
+        assertTrue(!transition.isActive(), "Skipped transition is inactive");
+        assertTrue(transition.hasSwapped(), "Skipped transition marks hasSwapped()");
+        assertEqual(1, skipSwapCount[0], 0.0f, "Skip fires midpoint callback exactly once if not yet fired");
+
+        transition.dispose();
+        System.out.println("[PASS] testStage1To2TransitionFlowAndSkip");
+    }
+
+    private static void testStageIntroSequencerAndIntroLock() {
+        // 1. 4-phase StageIntroSequencer progression: ROOF_DROP -> IMPACT_RECOVER -> BOSS_REVEAL -> HAND_OFF -> IDLE
+        StageIntroSequencer seq = new StageIntroSequencer();
+        final int[] impactCount = {0};
+        final int[] revealStartCount = {0};
+        final int[] completeCount = {0};
+
+        seq.startStageIntro(
+                10f, 5f,
+                true, 30f, 12f, 0.85f, 1.0f,
+                "EOCAECILIA", "SUBTERRANEAN GUARDIAN",
+                () -> impactCount[0]++,
+                () -> revealStartCount[0]++,
+                () -> completeCount[0]++
+        );
+        assertTrue(seq.isActive(), "StageIntroSequencer active after startStageIntro");
+        assertTrue(seq.getPhase() == StageIntroSequencer.Phase.ROOF_DROP, "Starts in ROOF_DROP");
+
+        // Still airborne for a moment
+        seq.update(0.1f, false, false, null);
+        assertTrue(seq.getPhase() == StageIntroSequencer.Phase.ROOF_DROP, "Remains in ROOF_DROP while airborne");
+        assertEqual(0, impactCount[0], 0f, "onImpact not fired while airborne");
+
+        // Ground contact transitions to IMPACT_RECOVER and fires onImpact once
+        seq.update(0.05f, true, false, null);
+        assertTrue(seq.getPhase() == StageIntroSequencer.Phase.IMPACT_RECOVER, "Ground contact enters IMPACT_RECOVER");
+        assertEqual(1, impactCount[0], 0f, "onImpact fires once on landing");
+
+        // Wait through IMPACT_RECOVER_DURATION -> BOSS_REVEAL
+        for (int i = 0; i < 6; i++) {
+            seq.update(0.12f, true, false, null);
+        }
+        assertTrue(seq.getPhase() == StageIntroSequencer.Phase.BOSS_REVEAL, "Enters BOSS_REVEAL after IMPACT_RECOVER");
+        assertEqual(1, revealStartCount[0], 0f, "onBossRevealStart fires once when entering BOSS_REVEAL");
+
+        // Wait through bossRevealDuration (1.0s) -> HAND_OFF
+        for (int i = 0; i < 12; i++) {
+            seq.update(0.1f, true, false, null);
+        }
+        assertTrue(seq.getPhase() == StageIntroSequencer.Phase.HAND_OFF
+                || seq.getPhase() == StageIntroSequencer.Phase.IDLE, "Transitions to HAND_OFF / IDLE after boss reveal");
+
+        // Finish HAND_OFF
+        for (int i = 0; i < 10; i++) {
+            seq.update(0.1f, true, false, null);
+        }
+        assertTrue(!seq.isActive(), "Returns to IDLE after HAND_OFF");
+        assertEqual(1, completeCount[0], 0f, "onComplete fires exactly once");
+
+        // 2. Standalone startBossReveal jumps straight to BOSS_REVEAL -> HAND_OFF -> IDLE
+        final int[] bossRevealStart = {0};
+        final int[] bossRevealDone = {0};
+        seq.startBossReveal(
+                20f, 8f, 0.85f, 0.5f,
+                "WAVE MANTIS", "GUARDIAN OF THE LUSH CAVE",
+                () -> bossRevealStart[0]++,
+                () -> bossRevealDone[0]++
+        );
+        assertTrue(seq.getPhase() == StageIntroSequencer.Phase.BOSS_REVEAL, "startBossReveal starts in BOSS_REVEAL");
+        assertEqual(1, bossRevealStart[0], 0f, "startBossReveal fires onBossRevealStart immediately");
+        for (int i = 0; i < 15; i++) {
+            seq.update(0.1f, true, false, null);
+        }
+        assertTrue(!seq.isActive(), "startBossReveal completes to IDLE");
+        assertEqual(1, bossRevealDone[0], 0f, "startBossReveal fires onComplete once");
+
+        // 3. Skip from ROOF_DROP sets consumeSnapToSpawn() once and fires onComplete
+        final int[] skipDone = {0};
+        seq.startStageIntro(
+                14f, 6f,
+                false, 0f, 0f, 1f, 0f,
+                null, null,
+                null, null,
+                () -> skipDone[0]++
+        );
+        seq.update(0.05f, false, true, null);
+        assertTrue(!seq.isActive(), "Skip from ROOF_DROP immediately finishes intro");
+        assertTrue(seq.consumeSnapToSpawn(), "Skip from ROOF_DROP requests snap-to-spawn");
+        assertTrue(!seq.consumeSnapToSpawn(), "consumeSnapToSpawn() clears flag on read");
+        assertEqual(14f, seq.getSpawnX(), 0.001f, "getSpawnX() matches configured spawnX");
+        assertEqual(6f, seq.getSpawnY(), 0.001f, "getSpawnY() matches configured spawnY");
+        assertEqual(1, skipDone[0], 0f, "Skip fires onComplete once");
+
+        // 4. PlayerController.setIntroLocked(true): ignores input, gravity still falls, tryTakeDamage returns false
+        PlayerController player = new PlayerController();
+        LushCaveStage stage = new LushCaveStage();
+        player.getMotor().setSolids(stage.getBlocks());
+        float startX = stage.getStartSpawnX();
+        float startY = stage.getStartSpawnY() + 6.0f;
+        player.respawnAt(startX, startY);
+        player.setIntroLocked(true);
+        assertTrue(player.isIntroLocked(), "PlayerController reports isIntroLocked() == true");
+
+        int hpBefore = player.getHp();
+        assertTrue(!player.tryTakeDamage(1), "tryTakeDamage returns false while introLocked");
+        assertEqual(hpBefore, player.getHp(), 0f, "HP unchanged while introLocked");
+
+        // Feed horizontal move input while introLocked; updateInput(dt) clears it so player must NOT move horizontally, but MUST fall under gravity
+        for (int i = 0; i < 12; i++) {
+            player.getInput().setMoveInputForTest(1, 0);
+            player.updateInput(1.0f / 60.0f);
+            player.stepPhysics(1.0f / 60.0f);
+        }
+        assertEqual(startX, player.getMotor().getPosition().x, 0.01f, "Horizontal input ignored while introLocked");
+        assertTrue(player.getMotor().getPosition().y < startY - 0.1f, "Gravity still pulls player downward while introLocked");
+
+        player.setIntroLocked(false);
+        assertTrue(!player.isIntroLocked(), "setIntroLocked(false) unlocks player");
+
+        seq.dispose();
+        System.out.println("[PASS] testStageIntroSequencerAndIntroLock");
+    }
+
+    private static void testRoom1RoofEntryShaftClearAndSealsAfterLanding() {
+        LushCaveStage stage = new LushCaveStage();
+        assertTrue(!stage.isRoom1RoofSealed(), "Room 1 roof cap starts unsealed for intro roof drop");
+
+        float spawnX = stage.getStartSpawnX();
+        float spawnY = stage.getStartSpawnY();
+        Rectangle dropShaft = new Rectangle(spawnX - 1.2f, spawnY + 0.05f, 2.4f, 14.45f);
+        for (SolidBlock b : stage.getBlocks()) {
+            assertTrue(!dropShaft.overlaps(b.getBounds()),
+                    "Room 1 roof drop shaft must be 100% clear of solids initially, hit: " + b.getBounds());
+        }
+
+        stage.sealRoom1RoofCap();
+        assertTrue(stage.isRoom1RoofSealed(), "sealRoom1RoofCap() marks roof cap as sealed");
+        assertTrue(stage.consumeSolidsDirty(), "sealRoom1RoofCap() marks solidsDirty");
+
+        boolean blocked = false;
+        for (SolidBlock b : stage.getBlocks()) {
+            if (dropShaft.overlaps(b.getBounds())) {
+                blocked = true;
+                break;
+            }
+        }
+        assertTrue(blocked, "Room 1 roof drop shaft is blocked by solid roof cap after sealRoom1RoofCap()");
+        System.out.println("[PASS] testRoom1RoofEntryShaftClearAndSealsAfterLanding");
+    }
+
+    private static void testFakeDragonIntroVisualsRoarAndReset() {
+        FakeDragon dragon = new FakeDragon("Eocaecilia", FakeDragon.DEFAULT_MAX_HP);
+        float initX = dragon.getHeadCenterX();
+        float initY = dragon.getHeadCenterY();
+
+        dragon.triggerHeadFireBreath(1.35f);
+        for (int i = 0; i < 6; i++) {
+            dragon.updateIntroVisuals(0.05f);
+        }
+        assertEqual(initX, dragon.getHeadCenterX(), 0.0001f, "updateIntroVisuals() must not move FakeDragon X");
+        assertEqual(initY, dragon.getHeadCenterY(), 0.0001f, "updateIntroVisuals() must not move FakeDragon Y");
+        assertTrue(dragon.getHeadAnimState() != FakeDragon.HeadAnimState.IDLE_CLOSED,
+                "updateIntroVisuals() advances FakeDragon roar jaw animation");
+
+        dragon.resetIntroRoar();
+        assertTrue(dragon.getHeadAnimState() == FakeDragon.HeadAnimState.IDLE_CLOSED,
+                "resetIntroRoar() cleanly closes FakeDragon jaw");
+        assertEqual(0f, dragon.getHeadAnimTimer(), 0.0001f,
+                "resetIntroRoar() resets headAnimTimer to 0");
+        System.out.println("[PASS] testFakeDragonIntroVisualsRoarAndReset");
     }
 
     private static boolean hasSolidFloorAt(List<SolidBlock> blocks, float x, float y, float tol) {

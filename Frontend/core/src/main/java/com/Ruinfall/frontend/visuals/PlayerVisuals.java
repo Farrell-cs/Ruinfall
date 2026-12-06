@@ -67,6 +67,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
     private float hardLandRollTimer = 0f;
     private boolean wasInHighBigFall = false;
     private boolean dyingOverride = false;
+    private String introAnimOverride = null;
     private boolean animFrozen = false;
 
     private float flashTimer = 0f;
@@ -86,6 +87,10 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
 
     public void setDyingOverride(boolean dyingOverride) {
         this.dyingOverride = dyingOverride;
+    }
+
+    public void setIntroAnimOverride(String animKey) {
+        this.introAnimOverride = animKey;
     }
 
     public String getCurrentAnimKey() {
@@ -249,6 +254,9 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
     private String resolveAnimationKey() {
         if (!player.isAlive() || dyingOverride) {
             return "dead";
+        }
+        if (introAnimOverride != null && !introAnimOverride.isEmpty()) {
+            return introAnimOverride;
         }
         var state = player.getStateMachine().getCurrentState();
         if (player.isGrabbedByBoss() || state == player.getGrappleState()) {
@@ -738,6 +746,7 @@ public class PlayerVisuals implements PlayerController.PlayerEventListener {
         hardLandRollTimer = 0f;
         wasInHighBigFall = false;
         dyingOverride = false;
+        introAnimOverride = null;
         animFrozen = false;
         animTimer = 0f;
         staminaBarAlpha = 0f;

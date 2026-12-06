@@ -19,7 +19,7 @@ import java.util.Map;
 
 /**
  * Singleton pattern for managing audio, textures, procedural fallback textures,
- * and sprite-sheet animations for player1/, boss/, and sprites/ assets.
+ * and sprite-sheet animations for player1/, boss/, boss tutorial/, and sprites/ assets.
  */
 public class AssetManager {
     public static final int PLAYER_IDLE_START_FRAME = 8;
@@ -163,8 +163,13 @@ public class AssetManager {
     private Animation<TextureRegion> acidPuddleAnimation;
     private Animation<TextureRegion> acidPuddleEndAnimation;
     private Animation<TextureRegion> purpleGemAnimation;
+    private Animation<TextureRegion> mantisBodyWalkAnimation;
+    private Animation<TextureRegion> mantisHeadAnimation;
+    private Animation<TextureRegion> mantisTailAttackAnimation;
+    private TextureRegion mantisTailSilentRegion;
     private boolean spritesLoaded = false;
     private boolean bossSpritesLoaded = false;
+    private boolean mantisSpritesLoaded = false;
     private boolean environmentLoaded = false;
     private boolean itemSpritesLoaded = false;
     private boolean bulletSpritesLoaded = false;
@@ -248,6 +253,7 @@ public class AssetManager {
 
         loadPlayerSprites();
         loadBossSprites();
+        loadMantisBossSprites();
         loadEnvironmentAssets();
         loadItemSprites();
         loadBulletSprites();
@@ -449,7 +455,7 @@ public class AssetManager {
     }
 
     /**
-     * Loads all boss/head and boss/body sprite sheets (plus solid-white hit-flash silhouettes,
+     * Loads all boss/head, boss/body, and boss tutorial/ sprite sheets (plus solid-white hit-flash silhouettes,
      * closed-mouth idle frames, and reversible fire-breath sequences) with Nearest filtering
      * and headless-safe OpenGL guards.
      */
@@ -505,6 +511,20 @@ public class AssetManager {
         loadSpriteAsset(bossAnimations, "boss_body_front", null,
             "boss/body", "boss/body/bossfronybody.png",
             150, 0, 0.10f, Animation.PlayMode.LOOP_PINGPONG, true);
+
+        // Tutorial Boss Sprites (boss tutorial/ folder - terpisah dari Boss Utama)
+        loadSpriteAsset(bossAnimations, "tutorial_boss_body", null,
+            "boss tutorial", "boss tutorial/bodywalk.png",
+            0, 0, 0.10f, Animation.PlayMode.LOOP, true);
+        loadSpriteAsset(bossAnimations, "tutorial_boss_head", null,
+            "boss tutorial", "boss tutorial/bosstutorhead.png",
+            0, 0, 0.12f, Animation.PlayMode.LOOP, true);
+        loadSpriteAsset(bossAnimations, "tutorial_boss_tail_idle", null,
+            "boss tutorial", "boss tutorial/tailsilent.png",
+            0, 0, 0.12f, Animation.PlayMode.LOOP, true);
+        loadSpriteAsset(bossAnimations, "tutorial_boss_tail_attack", null,
+            "boss tutorial", "boss tutorial/tailattack.png",
+            0, 0, 0.08f, Animation.PlayMode.NORMAL, true);
     }
 
     private void registerBossSheetRange(
@@ -878,9 +898,9 @@ public class AssetManager {
                     int cellEnd = Math.min(w - 1, cellStart + cellW - 1);
                     boolean touchesFill =
                         (px > cellStart && isFillPixel[py * w + (px - 1)])
-                        || (px < cellEnd && isFillPixel[py * w + (px + 1)])
-                        || (py > 0 && isFillPixel[(py - 1) * w + px])
-                        || (py + 1 < h && isFillPixel[(py + 1) * w + px]);
+                            || (px < cellEnd && isFillPixel[py * w + (px + 1)])
+                            || (py > 0 && isFillPixel[(py - 1) * w + px])
+                            || (py + 1 < h && isFillPixel[(py + 1) * w + px]);
                     if (touchesFill) {
                         dst.drawPixel(px, py, outlineInk);
                     }
@@ -1353,6 +1373,117 @@ public class AssetManager {
             loadBossSprites();
         }
         return !bossAnimations.isEmpty();
+    }
+
+    /**
+     * Loads the Stage 1 Wave Mantis boss sprite sheets from {@code boss tutorial/}
+     * and harmonizes the carapace palette to Stage 1's Lush Caves emerald-jade theme.
+     * Strictly headless-safe when {@code Gdx.graphics == null || Gdx.files == null}.
+     */
+    public void loadMantisBossSprites() {
+        if (mantisSpritesLoaded || !canLoadTextures()) return;
+
+        FileHandle bodyFile = Gdx.files.internal("boss tutorial/bodywalk.png");
+        if (bodyFile.exists()) {
+            Texture bodyTex = loadLushMantisTexture(bodyFile);
+            textures.put("mantis_bodywalk_sheet", bodyTex);
+            mantisBodyWalkAnimation = sliceHorizontalSheet(bodyTex, 150, 3, 0.11f, Animation.PlayMode.LOOP);
+        }
+
+        FileHandle headFile = Gdx.files.internal("boss tutorial/bosstutorhead.png");
+        if (headFile.exists()) {
+            Texture headTex = loadLushMantisTexture(headFile);
+            textures.put("mantis_head_sheet", headTex);
+            mantisHeadAnimation = sliceHorizontalSheet(headTex, 150, 3, 0.14f, Animation.PlayMode.NORMAL);
+        }
+
+        FileHandle tailAttackFile = Gdx.files.internal("boss tutorial/tailattack.png");
+        if (tailAttackFile.exists()) {
+            Texture tailAttackTex = loadLushMantisTexture(tailAttackFile);
+            textures.put("mantis_tailattack_sheet", tailAttackTex);
+            mantisTailAttackAnimation = sliceHorizontalSheet(tailAttackTex, 150, 5, 0.08f, Animation.PlayMode.LOOP);
+        }
+
+        FileHandle tailSilentFile = Gdx.files.internal("boss tutorial/tailsilent.png");
+        if (tailSilentFile.exists()) {
+            Texture tailSilentTex = loadLushMantisTexture(tailSilentFile);
+            textures.put("mantis_tailsilent", tailSilentTex);
+            mantisTailSilentRegion = new TextureRegion(tailSilentTex);
+        }
+
+        mantisSpritesLoaded = true;
+    }
+
+    /**
+     * Remaps warm crimson carapace pixels of {@code boss tutorial/} sheets into a
+     * Stage 1 Lush Caves emerald-jade-teal palette while preserving dark outlines,
+     * black facial shadow, and white eyes/teeth.
+     */
+    private Texture loadLushMantisTexture(FileHandle file) {
+        Pixmap src = new Pixmap(file);
+        Pixmap dst = new Pixmap(src.getWidth(), src.getHeight(), Pixmap.Format.RGBA8888);
+        try {
+            dst.setBlending(Pixmap.Blending.None);
+            int w = src.getWidth();
+            int h = src.getHeight();
+            for (int py = 0; py < h; py++) {
+                for (int px = 0; px < w; px++) {
+                    int rgba = src.getPixel(px, py);
+                    int r = (rgba >>> 24) & 0xFF;
+                    int g = (rgba >>> 16) & 0xFF;
+                    int b = (rgba >>> 8) & 0xFF;
+                    int a = rgba & 0xFF;
+                    if (a < 24) continue;
+                    if (r > g + 20 && r > b + 20) {
+                        int nr = clampByte(Math.round(b * 0.72f + r * 0.14f));
+                        int ng = clampByte(Math.round(r * 0.88f + g * 0.18f));
+                        int nb = clampByte(Math.round(r * 0.62f + b * 0.35f));
+                        dst.drawPixel(px, py, (nr << 24) | (ng << 16) | (nb << 8) | 0xFF);
+                    } else {
+                        dst.drawPixel(px, py, (r << 24) | (g << 16) | (b << 8) | 0xFF);
+                    }
+                }
+            }
+            Texture tex = new Texture(dst);
+            tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            return tex;
+        } finally {
+            dst.dispose();
+            src.dispose();
+        }
+    }
+
+    public Animation<TextureRegion> getMantisBodyWalkAnim() {
+        if (!mantisSpritesLoaded) {
+            loadMantisBossSprites();
+        }
+        return mantisBodyWalkAnimation;
+    }
+
+    public Animation<TextureRegion> getMantisHeadAnim() {
+        if (!mantisSpritesLoaded) {
+            loadMantisBossSprites();
+        }
+        return mantisHeadAnimation;
+    }
+
+    public TextureRegion getMantisHeadRegion() {
+        Animation<TextureRegion> anim = getMantisHeadAnim();
+        return (anim != null) ? anim.getKeyFrame(0f, false) : null;
+    }
+
+    public Animation<TextureRegion> getMantisTailAttackAnim() {
+        if (!mantisSpritesLoaded) {
+            loadMantisBossSprites();
+        }
+        return mantisTailAttackAnimation;
+    }
+
+    public TextureRegion getMantisTailSilentRegion() {
+        if (!mantisSpritesLoaded) {
+            loadMantisBossSprites();
+        }
+        return mantisTailSilentRegion;
     }
 
     public TextureRegion getStageBackground(int stageNumber) {
@@ -2067,9 +2198,14 @@ public class AssetManager {
         acidPuddleAnimation = null;
         acidPuddleEndAnimation = null;
         purpleGemAnimation = null;
+        mantisBodyWalkAnimation = null;
+        mantisHeadAnimation = null;
+        mantisTailAttackAnimation = null;
+        mantisTailSilentRegion = null;
         soundMap.clear();
         spritesLoaded = false;
         bossSpritesLoaded = false;
+        mantisSpritesLoaded = false;
         environmentLoaded = false;
         itemSpritesLoaded = false;
         bulletSpritesLoaded = false;

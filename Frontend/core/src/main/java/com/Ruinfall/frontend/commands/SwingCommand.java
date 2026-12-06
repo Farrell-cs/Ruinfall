@@ -21,7 +21,6 @@ public class SwingCommand implements Command {
 
     private final SwingState  swingState;
     private final PlayerController player;
-    private final SwingState.SwingDirection direction;
 
     /** Velocity snapshot taken at the moment execute() is called. */
     private final Vector2 savedVelocity = new Vector2();
@@ -37,8 +36,6 @@ public class SwingCommand implements Command {
     public SwingCommand(SwingState swingState, PlayerController player) {
         this.swingState = swingState;
         this.player     = player;
-        // Capture direction at construction time (before anything changes)
-        this.direction  = swingState.getCurrentDirection();
     }
 
     // ------------------------------------------------------------------ //
@@ -50,25 +47,24 @@ public class SwingCommand implements Command {
         // Save pre-swing velocity for potential undo
         savedVelocity.set(player.getVelocity());
 
+        // Read live swing direction at execution time
+        swingState.getCurrentDirection();
+
         // Observer: broadcast that a swing was executed
         GameEventBus.getInstance().publish(
-                GameEventBus.GameEvent.SWING_EXECUTED, direction);
-
-        System.out.println("[SwingCommand] Executed swing: " + direction);
+                GameEventBus.GameEvent.SWING_EXECUTED, swingState);
     }
 
     @Override
     public void undo() {
         // Restore pre-swing velocity (rollback / replay use-case)
         player.setVelocity(savedVelocity.x, savedVelocity.y);
-        System.out.println("[SwingCommand] Undone swing: " + direction
-                + " — velocity restored to " + savedVelocity);
     }
 
     // ------------------------------------------------------------------ //
     //  Getters
     // ------------------------------------------------------------------ //
 
-    public SwingState.SwingDirection getDirection() { return direction; }
+    public SwingState.SwingDirection getDirection() { return swingState.getCurrentDirection(); }
     public Vector2 getSavedVelocity()               { return savedVelocity; }
 }
