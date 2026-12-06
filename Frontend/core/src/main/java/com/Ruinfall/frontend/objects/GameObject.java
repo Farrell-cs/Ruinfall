@@ -44,7 +44,7 @@ public abstract class GameObject implements Collidable {
 
     @Override
     public Rectangle getGrazeHitbox() {
-        cachedGrazeHitbox.set(x - 10, y - 10, width + 20, height + 20);
+        cachedGrazeHitbox.set(x - 0.2f, y - 0.2f, width + 0.4f, height + 0.4f);
         return cachedGrazeHitbox;
     }
 

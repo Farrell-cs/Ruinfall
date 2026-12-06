@@ -41,7 +41,7 @@ public class Bullet extends GameObject {
     private float vx = 20, vy = 20;
     private float angle = 90f;
     private float scale = 1.0f;
-    public boolean isPlayerBullet;
+    private boolean isPlayerBullet;
     private boolean convertedByUltimate;
     private boolean grazed;
     private BulletMovementPattern movementPattern;
@@ -91,13 +91,13 @@ public class Bullet extends GameObject {
         this.active = true;
     }
 
-    // Konstruktor dengan kecepatan default (speed = 400f)
+    // Default speed constructor (speed = 16f world units/s)
     public Bullet(float x, float y, BulletType bulletType, int damage) {
-        super(x, y, DEFAULT_BULLET_SIZE, DEFAULT_BULLET_SIZE, 400f, Color.YELLOW);
+        super(x, y, DEFAULT_BULLET_SIZE, DEFAULT_BULLET_SIZE, 16f, Color.YELLOW);
         this.bulletType = bulletType;
         this.damage = damage;
         this.vx = 0;
-        this.vy = 400f;
+        this.vy = 16f;
         this.angle = 90f;
         this.scale = 1.0f;
         this.isPlayerBullet = true;
@@ -147,10 +147,12 @@ public class Bullet extends GameObject {
         return bulletType;
     }
 
+    @Deprecated
     public boolean getIsPlayerBullet() {
         return isPlayerBullet;
     }
 
+    @Deprecated
     public boolean isPlayerOwned() {
         return isPlayerBullet;
     }
@@ -273,12 +275,6 @@ public class Bullet extends GameObject {
         this.destroyHookInvoked = false;
     }
 
-    // TODO:
-    // 1. Buat getter untuk isPlayerBullet, vx, dan vy
-    // 2. Buat getter dan setter untuk angle
-    // 3. Buat getter hasBeenGrazed() yang mengembalikan nilai atribut grazed
-    // 4. Buat setter setGrazed(boolean grazed)
-
     @Override
     public void render(SpriteBatch batch) {
         if (batch != null && active) {
@@ -300,15 +296,7 @@ public class Bullet extends GameObject {
             return;
         }
         if (isPlayerBullet && other instanceof Enemy enemy) {
-            // 1. Tampilkan pesan bahwa Bullet mengenai Enemy dalam format:
-            //    Bullet hit [EnemyName] for [damage] DMG!
-            System.out.println("Bullet hit " + enemy.getName() + " for " + damage + " DMG!");
-
-            // 2. Panggil takeDamage() milik Enemy dengan damage milik Bullet ini.
             enemy.takeDamage(damage);
-
-            // 3. Bikin si bullet hancur (destroy) setelah mengenai Enemy, apapun hasilnya
-            //    (baik enemy kalah atau masih hidup), krn satu bullet cuma boleh kena satu target.
             emitHitVfx();
             destroy();
         } else if (isPlayerBullet && other instanceof WormSegment segment) {

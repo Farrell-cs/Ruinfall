@@ -69,31 +69,16 @@ public class PlayerInputHandler {
         rawMove.set(moveX, moveY);
 
         grabActive = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||
-                     Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT) ||
-                     Gdx.input.isKeyPressed(Input.Keys.J) ||
-                     Gdx.input.isKeyPressed(Input.Keys.L);
+                     Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
 
-        boolean dedicatedJumpPressed = Gdx.input.isKeyJustPressed(jumpKey) ||
-                                       Gdx.input.isKeyJustPressed(Input.Keys.SPACE) ||
-                                       Gdx.input.isKeyJustPressed(Input.Keys.K);
-        boolean upKeyJumpPressed = !grabActive &&
-                                   (Gdx.input.isKeyJustPressed(Input.Keys.W) ||
-                                    Gdx.input.isKeyJustPressed(Input.Keys.UP));
-        boolean jumpPressed = dedicatedJumpPressed || upKeyJumpPressed;
-
-        jumpHeld = Gdx.input.isKeyPressed(jumpKey) ||
-                   Gdx.input.isKeyPressed(Input.Keys.SPACE) ||
-                   Gdx.input.isKeyPressed(Input.Keys.W) ||
-                   Gdx.input.isKeyPressed(Input.Keys.UP) ||
-                   Gdx.input.isKeyPressed(Input.Keys.K);
+        boolean jumpPressed = Gdx.input.isKeyJustPressed(jumpKey);
+        jumpHeld = Gdx.input.isKeyPressed(jumpKey);
 
         if (jumpPressed) {
             jumpBufferTimer = jumpBufferDuration;
         }
 
-        boolean normalDash = Gdx.input.isKeyJustPressed(Input.Keys.X) ||
-                            Gdx.input.isKeyJustPressed(dashKey) ||
-                            Gdx.input.isKeyJustPressed(Input.Keys.U);
+        boolean normalDash = Gdx.input.isKeyJustPressed(dashKey);
 
         boolean crouchDash = Gdx.input.isKeyJustPressed(Input.Keys.V) ||
                             Gdx.input.isKeyJustPressed(Input.Keys.CONTROL_LEFT);
@@ -103,21 +88,18 @@ public class PlayerInputHandler {
             crouchDashBuffered = crouchDash;
         }
 
-        boolean grappleJustPressed = Gdx.input.isKeyJustPressed(grappleKey) ||
-                                     Gdx.input.isKeyJustPressed(Input.Keys.E);
+        boolean grappleJustPressed = Gdx.input.isKeyJustPressed(grappleKey);
         if (grappleJustPressed) {
             grappleBufferTimer = ACTION_BUFFER_DURATION;
         }
 
         boolean swingJustPressed = Gdx.input.isKeyJustPressed(swingKey) ||
-                                   Gdx.input.isKeyJustPressed(Input.Keys.Z) ||
                                    Gdx.input.isButtonJustPressed(Input.Buttons.LEFT);
         if (swingJustPressed) {
             swingBufferTimer = ACTION_BUFFER_DURATION;
         }
 
-        boolean bombJustPressed = Gdx.input.isKeyJustPressed(Input.Keys.B) ||
-                                  Gdx.input.isKeyJustPressed(bombKey) ||
+        boolean bombJustPressed = Gdx.input.isKeyJustPressed(bombKey) ||
                                   Gdx.input.isButtonJustPressed(Input.Buttons.RIGHT);
         if (bombJustPressed) {
             bombBufferTimer = ACTION_BUFFER_DURATION;
@@ -128,6 +110,23 @@ public class PlayerInputHandler {
             ultimateBufferTimer = 0.12f;
         }
         toggleDashesPressedThisFrame = debugCheatsEnabled && Gdx.input.isKeyJustPressed(Input.Keys.T);
+    }
+
+    public void clearAllInputs() {
+        moveX = 0;
+        moveY = 0;
+        rawMove.setZero();
+        jumpHeld = false;
+        grabActive = false;
+        ultimatePressed = false;
+        toggleDashesPressedThisFrame = false;
+        jumpBufferTimer = 0.0f;
+        dashBufferTimer = 0.0f;
+        grappleBufferTimer = 0.0f;
+        swingBufferTimer = 0.0f;
+        bombBufferTimer = 0.0f;
+        ultimateBufferTimer = 0.0f;
+        crouchDashBuffered = false;
     }
 
     public boolean isPauseJustPressed() {

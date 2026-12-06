@@ -13,7 +13,6 @@ public class Fairy extends Enemy {
 
     public Fairy(String name, int hp) {
         super(150, 380, 24, 24, Color.PINK, name, hp, 500L);
-        // TODO (1 poin): Suntikkan strategi bawaan FrontShot(150f, 10) dan LinearEntityMovement(0f, -40f)
         setShootingPattern(new FrontShot(150f, 10));
         setMovementPattern(new LinearEntityMovement(0f, -40f));
         this.name = name;
@@ -22,7 +21,6 @@ public class Fairy extends Enemy {
 
     public Fairy(float x, float y, String name, int hp) {
         super(x, y, 24, 24, Color.PINK, name, hp, 500L);
-        // TODO: Suntikkan strategi bawaan yang sama
         setShootingPattern(new FrontShot(150f, 10));
         setMovementPattern(new LinearEntityMovement(0f, -40f));
         this.x = x;
@@ -36,7 +34,6 @@ public class Fairy extends Enemy {
         this.shootDelay = shootDelay;
         this.shootInterval = shootInterval;
         this.maxShots = maxShots;
-        // TODO (2 poin): Suntikkan strategi bawaan FrontShot dan LinearEntityMovement
         setShootingPattern(new FrontShot(150f, 10));
         setMovementPattern(new LinearEntityMovement(0f, -40f));
     }

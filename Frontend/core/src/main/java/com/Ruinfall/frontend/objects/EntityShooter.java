@@ -36,7 +36,7 @@ public abstract class EntityShooter extends GameObject {
     public void shootBullet(BulletManager bulletManager) {
         if (shootingPattern != null && active && !isDestroyed()) {
             boolean isPlayer = (this instanceof Player);
-            float originX = x + width / 2f - 8f;
+            float originX = x + width / 2f;
             float originY = y + (isPlayer ? height : 0f);
 
             shootingPattern.execute(originX, originY, bulletManager, isPlayer);
