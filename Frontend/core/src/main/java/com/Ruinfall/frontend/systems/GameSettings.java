@@ -135,7 +135,7 @@ public class GameSettings {
     private static final String PREFS_NAME = "ruinfall_settings";
     private static final String PREF_HAS_SHOCKWAVE_ULTIMATE = "hasShockwaveUltimate";
     private static final String PREF_BACKEND_BASE_URL = "backendBaseUrl";
-    private static GameSettings instance;
+    private static volatile GameSettings instance;
 
     private float masterVolume = 1.0f;
     private float musicVolume = 0.8f;
@@ -155,10 +155,17 @@ public class GameSettings {
     }
 
     public static GameSettings getInstance() {
-        if (instance == null) {
-            instance = new GameSettings();
+        GameSettings current = instance;
+        if (current == null) {
+            synchronized (GameSettings.class) {
+                current = instance;
+                if (current == null) {
+                    current = new GameSettings();
+                    instance = current;
+                }
+            }
         }
-        return instance;
+        return current;
     }
 
     public float getMasterVolume() {

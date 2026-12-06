@@ -125,7 +125,7 @@ public class AssetManager {
         }
     }
 
-    private static AssetManager instance;
+    private static volatile AssetManager instance;
 
     private final Map<String, Object> soundMap = new HashMap<>();
     private final Map<String, Music> musicMap = new HashMap<>();
@@ -181,10 +181,17 @@ public class AssetManager {
     private AssetManager() {}
 
     public static AssetManager getInstance() {
-        if (instance == null) {
-            instance = new AssetManager();
+        AssetManager current = instance;
+        if (current == null) {
+            synchronized (AssetManager.class) {
+                current = instance;
+                if (current == null) {
+                    current = new AssetManager();
+                    instance = current;
+                }
+            }
         }
-        return instance;
+        return current;
     }
 
     private static boolean canLoadTextures() {

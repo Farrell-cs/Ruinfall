@@ -218,7 +218,7 @@ public class Main extends ApplicationAdapter {
 
         LushCaveParallaxTextures.ensureLoaded();
         stage = new LushCaveStage();
-        player = new PlayerController();
+        player = EntityFactory.createPlayer();
         waveMantis = EntityFactory.createWaveMantis(stage.getBossSpawnX(), stage.getBossSpawnY());
         waveMantis.setArenaBounds(stage.getArenaMinX(), stage.getArenaMaxX());
         vfx = new VfxManager();

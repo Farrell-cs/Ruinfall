@@ -4,11 +4,13 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.Ruinfall.frontend.PlayerController;
+import com.Ruinfall.frontend.commands.Command;
 import com.Ruinfall.frontend.commands.SwingCommand;
 import com.Ruinfall.frontend.core.KinematicMotor2D;
 import com.Ruinfall.frontend.data.PlayerMovementStats;
 import com.Ruinfall.frontend.objects.enemies.Enemy;
 import com.Ruinfall.frontend.systems.GameEventBus;
+import com.Ruinfall.frontend.systems.GameSettings;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -62,8 +64,18 @@ public class SwingState extends PlayerState {
         determineSwingDirection();
         calculateHitboxOffset();
 
-        lastCommand = new SwingCommand(this, player);
-        lastCommand.execute();
+        Command bound = player.getInput().getCommand(GameSettings.Action.SWING);
+        if (bound != null) {
+            player.getInput().executeCommand(GameSettings.Action.SWING);
+            if (bound instanceof SwingCommand sc) {
+                lastCommand = sc;
+            }
+        } else {
+            if (lastCommand == null) {
+                lastCommand = new SwingCommand(this, player);
+            }
+            lastCommand.execute();
+        }
     }
 
     @Override
@@ -263,6 +275,10 @@ public class SwingState extends PlayerState {
 
     public int getSwingComboIndex() {
         return swingComboIndex;
+    }
+
+    public SwingCommand getLastCommand() {
+        return lastCommand;
     }
 
     /**

@@ -117,7 +117,7 @@ public abstract class GameObject implements Collidable {
 
     public void setSprite(TextureRegion sprite) {this.sprite = sprite;}
 
-    public void setAnimation(Animation animation) {
+    public void setAnimation(Animation<TextureRegion> animation) {
         this.animation = animation;
     }
 
@@ -147,7 +147,7 @@ public abstract class GameObject implements Collidable {
 
     public TextureRegion getSprite() {return sprite;}
 
-    public Animation getAnimation() {return animation;}
+    public Animation<TextureRegion> getAnimation() {return animation;}
 
     public float getStateTime() {return stateTime;}
 

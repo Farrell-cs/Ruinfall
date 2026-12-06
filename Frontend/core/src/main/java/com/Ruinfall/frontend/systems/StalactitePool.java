@@ -30,15 +30,22 @@ public class StalactitePool {
     //  Singleton
     // ------------------------------------------------------------------ //
 
-    private static StalactitePool instance;
+    private static volatile StalactitePool instance;
 
     private StalactitePool() {}
 
     public static StalactitePool getInstance() {
-        if (instance == null) {
-            instance = new StalactitePool();
+        StalactitePool current = instance;
+        if (current == null) {
+            synchronized (StalactitePool.class) {
+                current = instance;
+                if (current == null) {
+                    current = new StalactitePool();
+                    instance = current;
+                }
+            }
         }
-        return instance;
+        return current;
     }
 
     // ------------------------------------------------------------------ //

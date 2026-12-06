@@ -27,8 +27,10 @@ import com.Ruinfall.frontend.objects.enemies.FakeDragon;
 import com.Ruinfall.frontend.objects.enemies.HomingOrb;
 import com.Ruinfall.frontend.objects.enemies.WormBoss;
 import com.Ruinfall.frontend.objects.hazards.SlimeHazard;
+import com.Ruinfall.frontend.commands.BombCommand;
 import com.Ruinfall.frontend.commands.Command;
 import com.Ruinfall.frontend.commands.GrappleCommand;
+import com.Ruinfall.frontend.commands.SwingCommand;
 import com.Ruinfall.frontend.input.PlayerInputHandler;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.BossStageStrategy;
 import com.Ruinfall.frontend.objects.patterns.entityStrategy.DragonCoreColumnMovement;
@@ -2492,14 +2494,17 @@ public class WormBossAndProjectileTests {
                 && StalactitePool.getInstance() == StalactitePool.getInstance(),
             "Singleton pattern: core managers return single shared instances");
 
-        assertTrue(EntityFactory.createHomingOrb(0f, 5f, room.getArenaBounds()) != null
+        PlayerController createdPlayer = EntityFactory.createPlayer();
+        assertTrue(createdPlayer != null
+                && createdPlayer.getInput().getCommand(GameSettings.Action.DROP_BOMB) != null
+                && EntityFactory.createHomingOrb(0f, 5f, room.getArenaBounds()) != null
                 && EntityFactory.createBarrel(0f, 2f, true) != null
                 && EntityFactory.createCrystalStalactite(0f, 20f) != null
                 && EntityFactory.createShieldPillar(0f, 2f) != null
                 && EntityFactory.createLavaHazard(0f, 0f, 4f, 1f) != null
                 && EntityFactory.createSpikeHazard(0f, 0f, 4f, 0.5f, SpikeHazard.Orientation.UP) != null
                 && EntityFactory.createItem(0f, 2f, ItemType.SHIELD) != null,
-            "Factory pattern: EntityFactory instantiates enemies, interactables, hazards & items");
+            "Factory pattern: EntityFactory instantiates player, enemies, interactables, hazards & items");
 
         dragon.startAtStage(1);
         BossStageStrategy s1 = dragon.getActiveStageStrategy();
@@ -2537,6 +2542,35 @@ public class WormBossAndProjectileTests {
         assertNear(0f, player.getVelocity().y, 0.001f, "JumpCommand.undo() restores vertical velocity");
         assertTrue(!input.isJumpHeld() && !input.hasBufferedJump(),
             "JumpCommand.undo() clears jump input");
+
+        // Dynamic BombCommand spawn tracking & live bound Command dispatch (Bomb + Swing)
+        createdPlayer.respawnAt(12.5f, 4.0f);
+        createdPlayer.setVelocity(0f, 0f);
+        PlayerInputHandler createdInput = createdPlayer.getInput();
+        Command boundBombCmd = createdInput.getCommand(GameSettings.Action.DROP_BOMB);
+        assertTrue(boundBombCmd instanceof BombCommand,
+            "PlayerInputHandler binds DROP_BOMB to BombCommand");
+        createdInput.executeCommand(GameSettings.Action.DROP_BOMB);
+        PlayerBomb cmdBomb = ((BombCommand) boundBombCmd).getSpawnedBomb();
+        assertTrue(cmdBomb != null && Math.abs(cmdBomb.getX() - (12.5f - 0.34f)) < 0.05f,
+            "BombCommand.execute() reads player's current position rather than stale constructor coords");
+
+        createdPlayer.setBombsEnabled(true);
+        createdPlayer.setBombAmmo(3);
+        createdPlayer.resetBombCooldown();
+        createdInput.triggerBombForTest(true);
+        PlayerBomb droppedViaPlayer = createdPlayer.tryDropBomb();
+        assertTrue(droppedViaPlayer != null && droppedViaPlayer == ((BombCommand) boundBombCmd).getSpawnedBomb()
+                && createdPlayer.getBombAmmo() == 2,
+            "PlayerController.tryDropBomb() dispatches through bound BombCommand and decrements ammo");
+
+        createdPlayer.setHasPickaxe(true);
+        createdInput.setMoveInputForTest(1, 0);
+        createdPlayer.getStateMachine().changeState(createdPlayer.getSwingState());
+        Command boundSwingCmd = createdInput.getCommand(GameSettings.Action.SWING);
+        assertTrue(boundSwingCmd instanceof SwingCommand
+                && createdPlayer.getSwingState().getLastCommand() == boundSwingCmd,
+            "SwingState.enter() dispatches through the bound SwingCommand from PlayerInputHandler");
 
         GameHUD hud = new GameHUD();
         int beforeHudNotifs = hud.getNotificationCount();
