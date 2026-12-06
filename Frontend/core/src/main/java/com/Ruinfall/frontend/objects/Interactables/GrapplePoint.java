@@ -372,6 +372,7 @@ public class GrapplePoint extends GameObject {
         return centerPos;
     }
 
+
     public GrappleState getState() {
         return currentState;
     }

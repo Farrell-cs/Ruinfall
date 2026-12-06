@@ -41,7 +41,7 @@ public class Bullet extends GameObject {
     private float vx = 20, vy = 20;
     private float angle = 90f;
     private float scale = 1.0f;
-    private boolean isPlayerBullet;
+    public boolean isPlayerBullet;
     private boolean convertedByUltimate;
     private boolean grazed;
     private BulletMovementPattern movementPattern;
@@ -246,6 +246,10 @@ public class Bullet extends GameObject {
 
     public float getAngle() {
         return angle;
+    }
+
+    public boolean isPlayerBullet() {
+        return isPlayerBullet;
     }
 
     public void setAngle(float angle) {

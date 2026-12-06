@@ -62,10 +62,7 @@ public class PlayerController extends GameObject implements Player {
 
     private final Vector2 lastDashDirection = new Vector2();
     private boolean lastDashWasDemodash;
-    private final Vector2 spawnPosition = new Vector2(
-        com.Ruinfall.frontend.world.BoxRoom.PLAYER_SPAWN_X,
-        com.Ruinfall.frontend.world.BoxRoom.PLAYER_SPAWN_Y
-    );
+    private final Vector2 spawnPosition = new Vector2(-10.5f, 5.2f);
 
     private int maxHp = 5;
     private int hp = 5;
@@ -75,6 +72,7 @@ public class PlayerController extends GameObject implements Player {
     private boolean wasGroundedLastStep;
     private boolean pendingAirborneUltra;
     private int pendingUltraSignX;
+    private float grappleCoastTimer;
     private GrapplePoint nearbyGrapplePoint;
     private List<GrapplePoint> activeGrappleNetwork;
 
@@ -231,6 +229,7 @@ public class PlayerController extends GameObject implements Player {
         }
 
         clearPendingUltra();
+        clearGrappleCoast();
         dashState.prepareDash(crouchDash[0]);
         stateMachine.changeState(dashState);
         return true;
@@ -244,6 +243,7 @@ public class PlayerController extends GameObject implements Player {
             ? refreshNearestEligibleGrapple()
             : nearbyGrapplePoint;
         if (target != null && target.canGrapple() && !target.isRecentlyUsed()) {
+            input.consumeJumpBuffer();
             grappleState.prepareGrapple(target);
             stateMachine.changeState(grappleState);
             return true;
@@ -251,8 +251,18 @@ public class PlayerController extends GameObject implements Player {
         return false;
     }
 
+    public boolean hasFullDashes() {
+        return dashes.getCurrentDashes() >= dashes.getMaxDashes();
+    }
+
+    public void refillDashAndStamina() {
+        dashes.forceRefill();
+        stamina.refill();
+    }
+
     public boolean tryStartSwing() {
         if (input.isSwingPressed()) {
+            clearGrappleCoast();
             stateMachine.changeState(swingState);
             return true;
         }
@@ -575,7 +585,7 @@ public class PlayerController extends GameObject implements Player {
     }
 
     public void respawnAt(float x, float y) {
-        spawnPosition.set(x, y);
+        setSpawnPosition(x, y);
         respawn();
     }
 
@@ -583,8 +593,13 @@ public class PlayerController extends GameObject implements Player {
         velocity.setZero();
         cancelVarJump();
         clearPendingUltra();
+        clearGrappleCoast();
         forcedMoveXTimer = 0.0f;
         coyoteTimer = 0.0f;
+        grabCooldownTimer = 0.0f;
+        nearbyGrapplePoint = null;
+        input.consumeJumpBuffer();
+        input.consumeDashBuffer(null);
         motor.setDucking(false);
         motor.teleport(spawnPosition.x, spawnPosition.y);
         motor.updateGroundState(0.0f);
@@ -635,6 +650,23 @@ public class PlayerController extends GameObject implements Player {
         varJumpTimer = 0.0f;
     }
 
+    public void startVarJump(float speed, float duration) {
+        varJumpSpeed = speed;
+        varJumpTimer = duration;
+    }
+
+    public void startGrappleCoast(float duration) {
+        grappleCoastTimer = Math.max(grappleCoastTimer, duration);
+    }
+
+    public void clearGrappleCoast() {
+        grappleCoastTimer = 0.0f;
+    }
+
+    public boolean isGrappleCoasting() {
+        return grappleCoastTimer > 0.0f;
+    }
+
     public void markPendingAirborneUltra(int dirSignX) {
         pendingAirborneUltra = true;
         pendingUltraSignX = dirSignX;
@@ -666,10 +698,14 @@ public class PlayerController extends GameObject implements Player {
         if (ultimateCooldownTimer > 0.0f) {
             ultimateCooldownTimer = Math.max(0.0f, ultimateCooldownTimer - dt);
         }
+        if (grappleCoastTimer > 0.0f) {
+            grappleCoastTimer = Math.max(0.0f, grappleCoastTimer - dt);
+        }
     }
 
     private void handleHorizontalCollision() {
         clearPendingUltra();
+        clearGrappleCoast();
         velocity.x = 0.0f;
     }
 
@@ -984,6 +1020,10 @@ public class PlayerController extends GameObject implements Player {
 
     public void resetUltimateCooldown() {
         ultimateCooldownTimer = 0.0f;
+    }
+
+    public boolean canDash() {
+        return canDash;
     }
 
     public boolean isAlive() {

@@ -107,7 +107,7 @@ public class GameSettings {
         MOVE_LEFT("Move Left", Input.Keys.A),
         MOVE_RIGHT("Move Right", Input.Keys.D),
         JUMP("Jump", Input.Keys.SPACE),
-        DASH("Dash", Input.Keys.SHIFT_LEFT),
+        DASH("Dash", Input.Keys.X),
         SWING("Swing", Input.Keys.F),
         GRAPPLE("Grapple", Input.Keys.E),
         DROP_BOMB("Drop Bomb", Input.Keys.Q),
